@@ -97,6 +97,7 @@ datas_items = []
 
 HIDDEN_IMPORTS = [
     'PyQt5.QtSvg',
+    'PyQt5.QtNetwork',
     'PyQt5.QtWebEngineWidgets',
     'PyQt5.QtWebEngineCore',
     'json', 'sqlite3',
