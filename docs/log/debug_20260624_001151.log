@@ -1,0 +1,175 @@
+[00:11:51.760] [INFO] ═══ LogService 已启动 ═══
+[00:11:51.761] [INFO] 自动清理: 无过期日志文件
+[00:11:51.761] [INFO] 日志文件: e:\StarDebate\docs/log\debug_20260624_001151.log
+[00:11:51.764] [INFO] [SYS] 系统健康监视已启动 (监控 PID: 49004)
+[00:11:51.764] [INFO] [SYS] 日志服务进入主循环，等待指令...
+[00:11:53.055] [INFO] 开发者模式: 关闭 (禁用: ['debug_console'])
+[00:11:53.084] [INFO] ═══ StarDebate 启动 ═══
+[00:11:53.085] [INFO] 版本: 6.1.6
+[00:11:53.085] [INFO] 主题: notion_light
+[00:11:53.086] [INFO] 日志文件: e:\StarDebate\docs/log\debug_20260624_001151.log
+[00:11:53.087] [INFO] 日志服务: 独立进程 (LogService)
+[00:11:53.087] [INFO] [CRON] 起居注自动追踪已启用 (v2.0.0)
+[00:11:53.088] [INFO] [CRON] 追踪范围: 插件/API/AI/Qt错误/Worker线程  + traceback + 守护日志环 + 崩溃分析
+[00:11:53.093] [INFO] [NATIVE] 底层事件记录系统已启用 (v1.2.0 M3)
+[00:11:53.093] [INFO] [NATIVE] 钩子: Qt/excepthook/unraisable/audit/gc/c_exception
+[00:11:53.093] [INFO] [NATIVE] 监视: 线程健康/资源跟踪/起居注桥接
+[00:11:53.093] [INFO] [NATIVE] SQLite: e:\StarDebate\docs/log/native.db
+[00:11:53.093] [INFO] 调试监视已开启: 变量, 函数, 插件, API, AI
+[00:11:53.093] [INFO] [CFG] 已加载 log_settings.json，开始同步运行时配置
+[00:11:53.093] [ERROR] [NATIVE] [uncaught] <frozen os>:L225: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.093] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.097] [ERROR] [NATIVE] [uncaught] <frozen os>:L225: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.097] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.098] [ERROR] [NATIVE] [uncaught] <frozen os>:L225: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.098] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.098] [ERROR] [NATIVE] [uncaught] <frozen os>:L225: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.098] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.099] [ERROR] [NATIVE] [uncaught] <frozen os>:L225: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.099] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.100] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.100] [WARN] [NATIVE] [audit] e:\StarDebate\config\debug_monitor.json: open (e:\StarDebate\config\debug_monitor.json, w, 33665)
+[00:11:53.102] [INFO] [CFG] 调试监视: 已开启 → 变量, 函数, 插件, API, AI
+[00:11:53.102] [WARN] [NATIVE] [audit] e:\StarDebate\config/chronicle_config.json: open (e:\StarDebate\config/chronicle_config.json, w, 33665)
+[00:11:53.103] [INFO] [CFG] 起居注: 已开启
+[00:11:53.103] [INFO] [CFG] log_settings.json 同步完成
+[00:11:53.104] [ERROR] [NATIVE] [uncaught] spawn.py:L175: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.104] [WARN] [NATIVE] [audit] 3: open (3, w, 33665)
+[00:11:53.114] [INFO] 崩溃监控已启动 (PID: 49004)
+[00:11:53.114] [WARN] [NATIVE] [audit] e:\StarDebate\config/keyboard_shortcuts.json: open (e:\StarDebate\config/keyboard_shortcuts.json, r, 32896)
+[00:11:53.118] [INFO] [WELCOME] WelcomeGuideManager 初始化
+[00:11:53.118] [WARN] [NATIVE] [audit] e:\StarDebate\config/config.json: open (e:\StarDebate\config/config.json, r, 32896)
+[00:11:53.120] [WARN] [NATIVE] [audit] e:\StarDebate\config/config.json: open (e:\StarDebate\config/config.json, r, 32896)
+[00:11:53.120] [INFO] [WELCOME] 当前版本: 6.1.6, 上次查看引导版本: '6.1.6'
+[00:11:53.121] [WARN] [NATIVE] [audit] e:\StarDebate\config/config.json: open (e:\StarDebate\config/config.json, r, 32896)
+[00:11:53.121] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\theme.json: open (e:\StarDebate\style\themes\notion_light\theme.json, r, 32896)
+[00:11:53.165] [WARN] [NATIVE] [audit] e:\StarDebate\config/config.json: open (e:\StarDebate\config/config.json, r, 32896)
+[00:11:53.174] [WARN] [NATIVE] [audit] e:\StarDebate\workers\speech_editor\..\..\icon\index\has_material.svg: open (e:\StarDebate\workers\speech_editor\..\..\icon\index\has_material.svg, r, 32896)
+[00:11:53.217] [INFO] [WELCOME] WelcomeGuideStepPanel 创建完成
+[00:11:53.247] [WARN] [NATIVE] [audit] e:\StarDebate\config/changelog.html: open (e:\StarDebate\config/changelog.html, r, 32896)
+[00:11:53.256] [INFO] [WELCOME] 引导面板已注入 centre_stack (索引 10)
+[00:11:53.269] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\theme.json: open (e:\StarDebate\style\themes\notion_light\theme.json, r, 32896)
+[00:11:53.270] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\theme.json: open (e:\StarDebate\style\themes\notion_light\theme.json, r, 32896)
+[00:11:53.281] [ERROR] [NATIVE] [uncaught] <frozen importlib._bootstrap_external>:L147: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.281] [ERROR] [NATIVE] [uncaught] <frozen importlib._bootstrap_external>:L147: [C_EXCEPTION] builtin_function_or_method
+[00:11:53.281] [WARN] [NATIVE] [audit] e:\StarDebate\workers\training\quick_quiz\__pycache__\__init__.cpython-312.pyc: open (e:\StarDebate\workers\training\quick_quiz\__pycache__\__init__.cpython-312.pyc, r, 32896)
+[00:11:53.290] [WARN] [NATIVE] [audit] import workers.training.quick_quiz.quick_quiz_manager: import (workers.training.quick_quiz.quick_quiz_manager, None, ['e:\\StarDebate', 'C:\\Users\\Oblivion\\Python\\python312.zip', 'C:\\Users\\Obl)
+[00:11:53.290] [WARN] [NATIVE] [audit] e:\StarDebate\workers\training\quick_quiz\__pycache__\quick_quiz_manager.cpython-312.pyc: open (e:\StarDebate\workers\training\quick_quiz\__pycache__\quick_quiz_manager.cpython, r, 32896)
+[00:11:53.307] [WARN] [NATIVE] [audit] import workers.training.exercise.exercise_manager: import (workers.training.exercise.exercise_manager, None, ['e:\\StarDebate', 'C:\\Users\\Oblivion\\Python\\python312.zip', 'C:\\Users\\Obl)
+[00:11:53.307] [WARN] [NATIVE] [audit] e:\StarDebate\workers\training\exercise\__pycache__\exercise_manager.cpython-312.pyc: open (e:\StarDebate\workers\training\exercise\__pycache__\exercise_manager.cpython-312, r, 32896)
+[00:11:53.369] [INFO] [FUNC] material_pool:build_panel → ✅ 返回(0ms): ''
+[00:11:53.374] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\theme.json: open (e:\StarDebate\style\themes\notion_light\theme.json, r, 32896)
+[00:11:53.499] [WARN] [NATIVE] [audit] e:\StarDebate\config/config.json: open (e:\StarDebate\config/config.json, r, 32896)
+[00:11:53.555] [WARN] [NATIVE] [audit] e:\StarDebate\config/config.json: open (e:\StarDebate\config/config.json, r, 32896)
+[00:11:53.555] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\theme.json: open (e:\StarDebate\style\themes\notion_light\theme.json, r, 32896)
+[00:11:53.556] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\main.qss: open (e:\StarDebate\style\themes\notion_light\main.qss, r, 32896)
+[00:11:53.557] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\title_bar.qss: open (e:\StarDebate\style\themes\notion_light\title_bar.qss, r, 32896)
+[00:11:53.558] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\nav_bar.qss: open (e:\StarDebate\style\themes\notion_light\nav_bar.qss, r, 32896)
+[00:11:53.558] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\structure.qss: open (e:\StarDebate\style\themes\notion_light\structure.qss, r, 32896)
+[00:11:53.558] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\settings.qss: open (e:\StarDebate\style\themes\notion_light\settings.qss, r, 32896)
+[00:11:53.559] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\ref_doc.qss: open (e:\StarDebate\style\themes\notion_light\ref_doc.qss, r, 32896)
+[00:11:53.559] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\speech_editor.qss: open (e:\StarDebate\style\themes\notion_light\speech_editor.qss, r, 32896)
+[00:11:53.561] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\tournament.qss: open (e:\StarDebate\style\themes\notion_light\tournament.qss, r, 32896)
+[00:11:53.561] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\framework.qss: open (e:\StarDebate\style\themes\notion_light\framework.qss, r, 32896)
+[00:11:53.562] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\speech_writer.qss: open (e:\StarDebate\style\themes\notion_light\speech_writer.qss, r, 32896)
+[00:11:53.562] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\ai_expand.qss: open (e:\StarDebate\style\themes\notion_light\ai_expand.qss, r, 32896)
+[00:11:53.563] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\notes.qss: open (e:\StarDebate\style\themes\notion_light\notes.qss, r, 32896)
+[00:11:53.563] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\training.qss: open (e:\StarDebate\style\themes\notion_light\training.qss, r, 32896)
+[00:11:53.563] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\ai_analysis.qss: open (e:\StarDebate\style\themes\notion_light\ai_analysis.qss, r, 32896)
+[00:11:53.564] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\cross_examination.qss: open (e:\StarDebate\style\themes\notion_light\cross_examination.qss, r, 32896)
+[00:11:53.564] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\new_debate.qss: open (e:\StarDebate\style\themes\notion_light\new_debate.qss, r, 32896)
+[00:11:53.565] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\debug_console.qss: open (e:\StarDebate\style\themes\notion_light\debug_console.qss, r, 32896)
+[00:11:53.565] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\suggest_popup.qss: open (e:\StarDebate\style\themes\notion_light\suggest_popup.qss, r, 32896)
+[00:11:53.565] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\crash_monitor.qss: open (e:\StarDebate\style\themes\notion_light\crash_monitor.qss, r, 32896)
+[00:11:53.566] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\popup_dialog.qss: open (e:\StarDebate\style\themes\notion_light\popup_dialog.qss, r, 32896)
+[00:11:53.566] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\stardebate_format.qss: open (e:\StarDebate\style\themes\notion_light\stardebate_format.qss, r, 32896)
+[00:11:53.566] [WARN] [NATIVE] [audit] e:\StarDebate\style\themes\notion_light\stardebate_editor.qss: open (e:\StarDebate\style\themes\notion_light\stardebate_editor.qss, r, 32896)
+[00:11:53.679] [INFO] [FUNC] dpapi: load_index
+[00:11:53.680] [INFO] [SHORTCUT] 快捷键系统已初始化
+[00:11:53.681] [INFO] [VAR] dpapi: load_index → 3 files loaded
+[00:11:53.681] [INFO] [FUNC] auto_load_saved_files: 3 files in index
+[00:11:53.682] [INFO] [API] auto_load: 跳过不存在的文件 C:/Users/<user>/Desktop/1vs2_20260606.stardebate
+[00:11:53.683] [INFO] [FUNC] open_file_with_stored_password: 1vs2_20260606.stardebate
+[00:11:53.683] [INFO] [FUNC] dpapi: get_password_for_file → 1vs2_20260606.stardebate
+[00:11:53.684] [INFO] [FUNC] dpapi: load_index
+[00:11:53.685] [INFO] [VAR] dpapi: load_index → 3 files loaded
+[00:11:53.686] [INFO] [VAR] dpapi: get_password_for_file → no password set
+[00:11:53.686] [INFO] [FUNC] open_file: path=1vs2_20260606.stardebate
+[00:11:53.687] [INFO] [FUNC] StardebateCompiler.unpack(file_size=8593, has_pwd_input=False)
+[00:11:53.716] [INFO] [FUNC] StardebateCompiler: 第1层内置密钥解密成功
+[00:11:53.717] [INFO] [FUNC] StardebateCompiler.unpack: 解密成功, modules=6, app_version=2.3.0
+[00:11:53.719] [INFO] [FUNC] dpapi: add_file_to_index → 1vs2_20260606.stardebate
+[00:11:53.720] [INFO] [FUNC] dpapi: load_index
+[00:11:53.721] [INFO] [VAR] dpapi: load_index → 3 files loaded
+[00:11:53.722] [INFO] [VAR] dpapi: save_index → 3 files
+[00:11:53.725] [INFO] [VAR] _add_to_project_tree: 1vs2_20260606.stardebate
+[00:11:53.731] [INFO] [VAR] open_file: 解密成功, modules=6, file=1vs2_20260606.stardebate
+[00:11:53.732] [INFO] [API] auto_load: 成功加载 1vs2_20260606.stardebate
+[00:11:53.733] [INFO] [FUNC] open_file_with_stored_password: 1vs2_20260606_01.stardebate
+[00:11:53.734] [INFO] [FUNC] dpapi: get_password_for_file → 1vs2_20260606_01.stardebate
+[00:11:53.735] [INFO] [FUNC] dpapi: load_index
+[00:11:53.747] [INFO] [VAR] dpapi: load_index → 3 files loaded
+[00:11:53.749] [INFO] [FUNC] dpapi: decrypt_password
+[00:11:53.753] [INFO] [API] dpapi: decrypt_password → ok
+[00:11:53.755] [INFO] [API] dpapi: get_password_for_file → ok
+[00:11:53.756] [INFO] [FUNC] open_file: path=1vs2_20260606_01.stardebate
+[00:11:53.758] [INFO] [FUNC] StardebateCompiler.unpack(file_size=10782, has_pwd_input=True)
+[00:11:53.759] [INFO] [FUNC] StardebateCompiler: 第1层内置密钥解密成功
+[00:11:53.788] [INFO] [FUNC] StardebateCompiler: 第2层密码解密成功
+[00:11:53.790] [INFO] [FUNC] StardebateCompiler.unpack: 解密成功, modules=8, app_version=2.3.0
+[00:11:53.790] [INFO] [FUNC] dpapi: add_file_to_index → 1vs2_20260606_01.stardebate
+[00:11:53.791] [INFO] [FUNC] dpapi: load_index
+[00:11:53.792] [INFO] [VAR] dpapi: load_index → 3 files loaded
+[00:11:53.792] [INFO] [FUNC] dpapi: encrypt_password
+[00:11:53.793] [INFO] [API] dpapi: encrypt_password → ok
+[00:11:53.794] [INFO] [VAR] dpapi: save_index → 3 files
+[00:11:53.797] [INFO] [VAR] _add_to_project_tree: 1vs2_20260606_01.stardebate
+[00:11:53.801] [INFO] [VAR] open_file: 解密成功, modules=8, file=1vs2_20260606_01.stardebate
+[00:11:53.802] [INFO] [API] auto_load: 成功加载 1vs2_20260606_01.stardebate
+[00:11:53.804] [INFO] 自动加载 .stardebate: 2 个文件
+[00:11:54.598] [WARN] [NATIVE] [audit] e:\StarDebate\icon\top_nav_bar\minimise.svg: open (e:\StarDebate\icon\top_nav_bar\minimise.svg, r, 32896)
+[00:11:54.599] [WARN] [NATIVE] [audit] e:\StarDebate\icon\top_nav_bar\full_screen.svg: open (e:\StarDebate\icon\top_nav_bar\full_screen.svg, r, 32896)
+[00:11:54.600] [WARN] [NATIVE] [audit] e:\StarDebate\icon\top_nav_bar\close.svg: open (e:\StarDebate\icon\top_nav_bar\close.svg, r, 32896)
+[00:11:54.685] [INFO] [WELCOME] 启动检测结果: mode=None, last=6.1.6, current=6.1.6
+[00:11:56.317] [INFO] [FUNC] [崩溃模拟器] trigger_crash() 入口
+[00:11:56.319] [INFO] [VAR] [崩溃模拟器] 用户点击崩溃测试按钮，随机种子=3
+[00:11:56.319] [INFO] [PLUGIN] [崩溃模拟器] 随机选中 [Python] 📋 IndexError — 列表越界访问
+[00:11:56.320] [INFO] [VAR] [崩溃模拟器] 选中方式详情: name=IndexError, layer=Python, icon=📋
+[00:11:56.320] [INFO] [API] [崩溃模拟器] 即将执行: IndexError (层级=Python)
+[00:11:56.618] [INFO] [FUNC] [崩溃模拟器] 执行进程退出类崩溃: IndexError
+[00:11:56.619] [ERROR] Traceback (most recent call last):
+��口
+[00:11:56.619] [INFO] [VAR] [崩溃模拟器] 列表长度=3，访问索引=999
+[00:11:56.619] [ERROR]   File "e:\StarDebate\plugins\crash_simulator\main.py", line 81, in _crash_index_error
+[00:11:56.620] [WARN] [NATIVE] [audit] e:\StarDebate\plugins\crash_simulator\main.py: open (e:\StarDebate\plugins\crash_simulator\main.py, r, 32896)
+[00:11:56.620] [ERROR]     _ = arr[999]  # noqa: F841
+[00:11:56.620] [WARN] [NATIVE] [audit] e:\StarDebate\docs/log\debug_20260624_001151.log: open (e:\StarDebate\docs/log\debug_20260624_001151.log, a, 33161)
+[00:11:56.620] [ERROR]         ~~~^^^^^
+[00:11:56.620] [WARN] [NATIVE] [audit] e:\StarDebate\docs/log\debug_20260624_001151.log: open (e:\StarDebate\docs/log\debug_20260624_001151.log, a, 33161)
+[00:11:56.622] [ERROR] IndexError: list index out of range
+[00:11:56.622] [WARN] [NATIVE] [audit] e:\StarDebate\docs/log\debug_20260624_001151.log: open (e:\StarDebate\docs/log\debug_20260624_001151.log, a, 33161)
+[00:11:56.623] [WARN] [NATIVE] [audit] e:\StarDebate\docs/log\debug_20260624_001151.log: open (e:\StarDebate\docs/log\debug_20260624_001151.log, a, 33161)
+[00:11:56.623] [WARN] [NATIVE] [audit] e:\StarDebate\docs/log\debug_20260624_001151.log: open (e:\StarDebate\docs/log\debug_20260624_001151.log, a, 33161)
+[00:12:02.768] [ERROR] ════════════════════════════════════════════════════════════
+[00:12:02.768] [ERROR] ═══ [SYS] 主进程异常退出 ═══
+[00:12:02.768] [ERROR] ════════════════════════════════════════════════════════════
+[00:12:02.768] [ERROR]   PID: 49004
+[00:12:02.768] [ERROR]   退出时间: 2026-06-24 00:12:02
+[00:12:02.768] [ERROR]   队列残留条目（已排空）: 0 条
+[00:12:02.768] [ERROR]   应急写入次数: 0
+[00:12:02.768] [ERROR]   最后监视心跳: 00:11:56 (6秒前)
+[00:12:02.768] [ERROR] ────────────────────────────────────────
+[00:12:02.768] [ERROR] ═══ 💡 崩溃自动分析 ═══
+[00:12:02.779] [ERROR]   1. ⚪ 起居注未活跃（无 [CRON] 条目）
+[00:12:02.781] [ERROR]   2. 🟢 崩溃前无 ERROR 级别日志
+[00:12:02.781] [ERROR]   3. 🟡 无日志条目，最后心跳在 6秒前
+[00:12:02.781] [ERROR]   4. 📁 SQLite native.db 最近 5 条:
+[00:12:02.781] [ERROR]   5.     [00:11:54] [audit] sys.addaudithook: open (e:\StarDebate\icon\top_nav_bar\close.svg, r, 32896)
+[00:12:02.781] [ERROR]   6.     [00:11:54] [audit] sys.addaudithook: open (e:\StarDebate\icon\top_nav_bar\full_screen.svg, r, 32896)
+[00:12:02.781] [ERROR]   7.     [00:11:54] [audit] sys.addaudithook: open (e:\StarDebate\icon\top_nav_bar\minimise.svg, r, 32896)
+[00:12:02.781] [ERROR]   8.     [00:11:53] [audit] sys.addaudithook: open (e:\StarDebate\style\themes\notion_light\stardebate_editor.qss, r, 32896)
+[00:12:02.781] [ERROR]   9.     [00:11:53] [audit] sys.addaudithook: open (e:\StarDebate\style\themes\notion_light\stardebate_format.qss, r, 32896)
+[00:12:02.781] [ERROR]   ─── 建议 ───
+[00:12:02.781] [ERROR]   → 无声崩溃（无日志前兆）：可能为 kill/硬件/系统级终止
+[00:12:02.781] [ERROR] ════════════════════════════════════════════════════════════
+[00:12:03.667] [INFO] [SYS] LogService 进程退出
