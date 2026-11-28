@@ -114,11 +114,11 @@ class UpdateManager(QObject):
         # GitHub 更新检查器
         self._github_checker = None  # GitHubUpdateChecker | None
         self._github_dialog = None   # GitHubUpdateDialog | None
-        # 立即预加载 GitHubUpdateChecker（含 PyQt5.QtNetwork 的 C 扩展加载）。
-        # UpdateManager 在主窗口初始化早期创建，早于 native 钩子安装；
-        # 若留到运行时（如「检查更新」/「更新尝鲜」触发）再懒加载，
-        # c_exception profile(sys.setprofile) 活跃的主线程加载 QtNetwork.pyd
-        # 会触发 C 层崩溃且无任何 Python traceback（debug_20261128_180633.log）。
+        # 启动早期预加载 GitHubUpdateChecker（含 PyQt5.QtNetwork 的 C 扩展加载），
+        # 避免用户首次点「检查更新」/「更新尝鲜」时才在按钮回调里加载模块。
+        # 失败仅降级 GitHub 在线更新，本地补丁更新不受影响。
+        # 注：曾怀疑"钩子活跃期懒加载 pyd 会崩溃"，后被实验证伪；真正的
+        # 崩溃根因见 github_checker.check_for_updates 的说明。
         # 失败仅降级 GitHub 在线检查，本地补丁更新不受影响。
         try:
             self._init_github_checker()

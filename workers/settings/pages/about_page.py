@@ -506,11 +506,10 @@ def _on_beta_channel_toggled(checked: bool, checkbox, parent_dialog):
     检查一次（若已停在测试版且无更高正式版，由 UpdateManager 给出等待提示）。
     """
     if checked:
-        # ★ StarCheckBox.mousePressEvent 在 press 阶段同步 toggle()：
-        # 此处理器运行时鼠标仍处于按下状态、release 尚未派发。若在此同步
-        # 打开模态 exec_()，嵌套事件循环会横跨 press/release 序列并破坏
-        # Qt 鼠标 grab 状态，导致 C 层崩溃（debug_20261128_181254.log）。
-        # 模态弹窗必须推迟到鼠标事件序列结束后的事件循环空闲点。
+        # StarCheckBox.mousePressEvent 在 press 阶段同步 toggle()：此处理器运行时
+        # 鼠标仍处于按下状态、release 尚未派发。模态弹窗推迟到事件循环空闲点
+        # 打开，避免嵌套事件循环横跨 press/release 序列（通用的 Qt 防御性做法；
+        # 注：曾误以此为崩溃根因，真正根因见 github_checker.check_for_updates）。
         QTimer.singleShot(0, lambda: _confirm_and_enable_beta(checkbox, parent_dialog))
         return
     _write_config_flag("update_beta_channel", False)
