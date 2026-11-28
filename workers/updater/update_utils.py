@@ -771,3 +771,194 @@ def execute_deletes(delete_paths: list[str], root_dir: str) -> tuple[int, int]:
             failed += 1
 
     return deleted, failed
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  manifest 差分更新（v3.0 全量 ZIP + 成员级 Range 下载）
+# ════════════════════════════════════════════════════════════════════════
+
+# manifest 模式下跳过比对的路径：
+# - runtime 状态文件本地必然与构建时不同，纳入会导致每次更新都误判变更
+# - manifest.json 自身不是应用文件
+_SKIP_DIFF_PATHS = {
+    "config/installed_extensions.json",
+    "manifest.json",
+}
+
+# 已安装 manifest 持久化位置（记录上一次 manifest 更新安装了哪些文件，
+# 用于推导删除列表；不放进 _update_staging，因为软重启清理会删除该目录）
+_INSTALLED_MANIFEST_FILENAME = "_installed_manifest.json"
+
+
+def get_installed_manifest_path() -> str:
+    """返回已安装 manifest 的持久化路径（backups/ 下）。"""
+    return os.path.join(get_backups_dir(), _INSTALLED_MANIFEST_FILENAME)
+
+
+def load_installed_manifest() -> dict | None:
+    """读取上一次 manifest 更新的已安装清单。首次使用返回 None。"""
+    path = get_installed_manifest_path()
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        logger.warning(f"读取已安装 manifest 失败: {e}")
+        return None
+
+
+def save_installed_manifest(manifest: dict) -> bool:
+    """保存已安装 manifest（每次 manifest 更新应用成功后调用）。"""
+    try:
+        os.makedirs(get_backups_dir(), exist_ok=True)
+        with open(get_installed_manifest_path(), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, ensure_ascii=False)
+        return True
+    except Exception as e:
+        logger.error(f"保存已安装 manifest 失败: {e}")
+        return False
+
+
+def validate_full_manifest(manifest: dict) -> tuple[bool, str]:
+    """校验全量发布 manifest 的结构。
+
+    Returns:
+        (是否有效, 错误信息)
+    """
+    if manifest.get("kind") != "full_release":
+        return False, "manifest 缺少 kind=full_release 标识"
+    version = manifest.get("version", "")
+    if not version:
+        return False, "manifest 缺少 version 字段"
+    files = manifest.get("files", [])
+    if not isinstance(files, list) or not files:
+        return False, "manifest 的 files 字段为空"
+    for item in files:
+        for key in ("path", "sha256", "size", "zoff", "zsize"):
+            if item.get(key) is None:
+                return False, f"files 条目缺少 {key}: {item.get('path', '?')}"
+        if is_excluded_path(item["path"]):
+            return False, f"files 条目命中排除规则: {item['path']}"
+    return True, ""
+
+
+def compute_needed_files(manifest: dict, project_root: str) -> dict:
+    """比对本地文件与 manifest，计算差分下载所需成员。
+
+    对 manifest.files 中每个条目计算本地文件 sha256：
+    - 本地缺失或哈希不一致 → 需要下载
+    - _SKIP_DIFF_PATHS 中的路径 → 永不下载
+
+    注意：此函数为 CPU 密集型（全量哈希），应在工作线程中调用。
+
+    Returns:
+        {
+            "needed": [manifest.files 中的原始条目 dict, ...],
+            "needed_bytes": int,        # 需下载压缩字节数
+            "unchanged_count": int,
+        }
+    """
+    needed: list[dict] = []
+    unchanged = 0
+    for item in manifest.get("files", []):
+        rel = item["path"]
+        if rel in _SKIP_DIFF_PATHS:
+            continue
+        local_path = os.path.join(project_root, rel.replace("/", os.sep))
+        if not os.path.isfile(local_path):
+            needed.append(item)
+            continue
+        local_sha = compute_sha256(local_path)
+        if not local_sha or local_sha.lower() != item["sha256"].lower():
+            needed.append(item)
+        else:
+            unchanged += 1
+    return {
+        "needed": needed,
+        "needed_bytes": sum(int(e.get("zsize", 0)) for e in needed),
+        "unchanged_count": unchanged,
+    }
+
+
+def compute_deleted_files(new_manifest: dict, project_root: str) -> list[str]:
+    """推导需要删除的旧文件。
+
+    规则：已安装 manifest 中存在、新 manifest 中不存在、且不在跳过列表中的文件。
+    （首次 manifest 更新时无已安装 manifest → 无删除，符合桥接预期）
+    """
+    old = load_installed_manifest()
+    if not old:
+        return []
+    new_paths = {f["path"] for f in new_manifest.get("files", [])}
+    deleted = []
+    for item in old.get("files", []):
+        rel = item.get("path", "")
+        if rel in _SKIP_DIFF_PATHS:
+            continue
+        if rel not in new_paths and not is_excluded_path(rel):
+            deleted.append(rel)
+    return deleted
+
+
+def replace_locked_file(src_path: str, dst_path: str) -> tuple[bool, str]:
+    """覆盖文件，目标被锁定（如运行中的 EXE）时走改名延迟替换。
+
+    Windows 允许对运行中的可执行文件执行 rename：
+    1. 旧文件改名 <name>.old（解锁原路径）
+    2. 新文件写入原路径
+    3. 软重启后新文件生效，启动时由 cleanup_replaced_old_files 清理 .old 残留
+
+    Returns:
+        (是否成功, 模式: "direct" | "renamed" | "")
+    """
+    os.makedirs(os.path.dirname(dst_path) or ".", exist_ok=True)
+    try:
+        shutil.copy2(src_path, dst_path)
+        return True, "direct"
+    except PermissionError:
+        pass
+    except OSError as e:
+        logger.error(f"覆盖文件失败: {dst_path}: {e}")
+        return False, ""
+
+    old_path = dst_path + ".old"
+    try:
+        if os.path.exists(old_path):
+            os.remove(old_path)
+        os.rename(dst_path, old_path)
+        shutil.copy2(src_path, dst_path)
+        logger.info(f"锁定文件已改名延迟替换: {dst_path} → {old_path}")
+        return True, "renamed"
+    except OSError as e:
+        logger.error(f"改名延迟替换失败: {dst_path}: {e}")
+        # 尽力回滚：把 .old 还原
+        if not os.path.exists(dst_path) and os.path.exists(old_path):
+            try:
+                os.rename(old_path, dst_path)
+            except OSError:
+                pass
+        return False, ""
+
+
+def cleanup_replaced_old_files(project_root: str) -> int:
+    """清理改名延迟替换产生的 .old 残留（启动时调用）。
+
+    仅删除「存在对应原文件」的 .old 文件，避免误删用户数据。
+    """
+    count = 0
+    try:
+        for fname in os.listdir(project_root):
+            if not fname.endswith(".old"):
+                continue
+            base = fname[:-4]
+            if base and os.path.isfile(os.path.join(project_root, base)):
+                try:
+                    os.remove(os.path.join(project_root, fname))
+                    count += 1
+                    logger.info(f"清理延迟替换残留: {fname}")
+                except OSError as e:
+                    logger.warning(f"清理 .old 残留失败: {fname}: {e}")
+    except OSError:
+        pass
+    return count

@@ -137,22 +137,36 @@ class GitHubUpdateDialog(QDialog):
             )
             ver_row.addWidget(beta_badge)
 
-        # 补丁总数标签
-        patch_count_label = QLabel(
-            f"{chain_len} 个增量补丁" if chain_len > 1 else "增量补丁",
-            objectName="updateTypeLabel",
-        )
+        # 更新方式标签（manifest 差分模式 / 增量补丁）
+        is_manifest_mode = self._latest.get("diff_size") is not None
+        if is_manifest_mode:
+            type_text = "差分更新"
+        else:
+            type_text = f"{chain_len} 个增量补丁" if chain_len > 1 else "增量补丁"
+        patch_count_label = QLabel(type_text, objectName="updateTypeLabel")
         ver_row.addWidget(patch_count_label)
 
         cl.addLayout(ver_row)
 
         # ── 文件大小信息 ─────────────────────────────────────────
-        total_size = sum(e.get("size", 0) for e in self._chain)
-        size_label = QLabel(
-            f"总大小: {_fmt_size(total_size)} ({chain_len} 个补丁)" if chain_len > 1
-            else f"补丁大小: {_fmt_size(total_size)}",
-            objectName="updateFileLabel",
-        )
+        if is_manifest_mode:
+            # manifest 差分模式：显示「需下载 X MB（完整包 Y MB）」信息行
+            member_count = self._latest.get("member_count", 0)
+            deleted_count = self._latest.get("deleted_count", 0)
+            size_text = (
+                f"需下载 {_fmt_size(self._latest['diff_size'])}"
+                f"（{member_count} 个文件变更）"
+            )
+            if deleted_count:
+                size_text += f"，另删除 {deleted_count} 个旧文件"
+            size_text += f" · 完整包 {_fmt_size(self._latest.get('full_size', 0))}"
+        else:
+            total_size = sum(e.get("size", 0) for e in self._chain)
+            size_text = (
+                f"总大小: {_fmt_size(total_size)} ({chain_len} 个补丁)" if chain_len > 1
+                else f"补丁大小: {_fmt_size(total_size)}"
+            )
+        size_label = QLabel(size_text, objectName="updateFileLabel")
         cl.addWidget(size_label)
 
         # ── 更新说明区域 ───────────────────────────────────────
