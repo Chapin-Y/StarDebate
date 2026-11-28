@@ -397,23 +397,40 @@ class SettingsDialog(QDialog):
                 pass
 
         # 记录页面原始高度，钳制内容高度（窗口模式保持紧凑）
-        sh = widget.sizeHint()
-        self._page_sh = sh.height()
-        self._content_stack.setMinimumHeight(self._page_sh)
-        if not self.isMaximized():
-            self._content_stack.setMaximumHeight(self._page_sh)
-
-        # 沿父链向上传播 updateGeometry，触发布局重算
-        w: QWidget = self._content_stack
-        while w:
-            w.updateGeometry()
-            w = w.parentWidget()
+        self._update_content_height(widget)
 
         # 更新底部信息
         self._footer_info.setText(f"v{self._app_version}  |  {info.name}")
 
         # 测试按钮：仅在 API 配置页显示
         self._btn_test.setVisible(info.page_id == "api_config")
+
+    def _update_content_height(self, widget):
+        """按页面当前内容重算内容区高度钳制，并触发布局重算。"""
+        if widget is None:
+            return
+        lay = widget.layout()
+        if lay is not None:
+            lay.invalidate()
+            lay.activate()
+        self._page_sh = widget.sizeHint().height()
+        self._content_stack.setMinimumHeight(self._page_sh)
+        if not self.isMaximized():
+            self._content_stack.setMaximumHeight(self._page_sh)
+
+        w: QWidget = self._content_stack
+        while w:
+            w.updateGeometry()
+            w = w.parentWidget()
+
+    def refresh_content_height(self):
+        """页面内部可见性变化后由页面调用，重算内容区高度。
+
+        API 配置页切换 AI 来源会显示/隐藏 Web 与 Chromium 卡片，页面所需
+        高度变化约 244px。若不重算，内容区仍钳在旧高度，QVBoxLayout 会
+        压缩 SiPanelCard 的绝对定位子控件，造成文字重叠。
+        """
+        self._update_content_height(self._content_stack.currentWidget())
 
     # ═══════════════════════════════════════
     #  保存操作

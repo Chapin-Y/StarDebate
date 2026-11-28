@@ -144,6 +144,14 @@ def _web_ai_post(
 
     provider_id = api_config.get("provider_id", "deepseek")
 
+    # v3.1 守卫：网页版 Provider 目前仅存在 DeepSeek。
+    # 若配置指向其他服务商（异常配置），回退到 deepseek 网页版并记录警告。
+    if provider_id != "deepseek":
+        _logger.warning(
+            "provider_id=%s 无网页版支持，回退到 deepseek 网页版", provider_id
+        )
+        provider_id = "deepseek"
+
     try:
         from workers.web_ai.web_ai_manager import get_web_ai_manager
         wm = get_web_ai_manager()
@@ -208,7 +216,10 @@ def _api_post(
     mgr = _get_monitor_mgr()
     t0 = time.perf_counter()
 
-    req_summary = f"模型:{model} | Tokens:{max_tokens} | 温度:{temperature}"
+    req_summary = (
+        f"模型:{model} | Tokens:{max_tokens} | 温度:{temperature}"
+        f" | 服务商:{api_config.get('provider_id', 'deepseek')}"
+    )
 
     try:
         resp = requests.post(

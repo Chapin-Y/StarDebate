@@ -498,6 +498,9 @@ class GlueCodeMixin:
             theme_change_callback=self._app_cfg.switch_theme,
         )
         dialog.saved.connect(self._app_cfg.refresh_version_display)
+        # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
+        if hasattr(self, "_refresh_web_login_btn"):
+            dialog.saved.connect(self._refresh_web_login_btn)
         if dialog.exec_() == QDialog.Accepted:
             new_version = dialog.get_version_from_about()
             if new_version and new_version != current_version:

@@ -93,14 +93,19 @@ class AppConfigManager:
 
         透明加解密：调用方无需关心文件是明文还是密文，
         此方法始终返回可用的配置字典。
+
+        v3.1: 支持多服务商分桶存储。旧扁平结构自动迁移，
+        返回值仍为扁平视图（api_url / api_key / model 为活动服务商的值），
+        所有 Worker / 插件消费端零改动。
         """
+        from workers.settings.api_providers import migrate_config, expand_config
         config = self._api_encrypt.decrypted_load()
+        config = migrate_config(config)
+        config = expand_config(config)
         if not config.get("api_url"):
             config["api_url"] = ""
         if not config.get("api_key"):
             config["api_key"] = ""
-        if not config.get("model"):
-            config["model"] = "deepseek-v4-flash"
         return config
 
     def save_api_config(self, config: dict):
@@ -108,9 +113,13 @@ class AppConfigManager:
 
         自动加密后写入磁盘，文件内容为不可读的 Fernet 密文。
         若密钥文件 (.api_key_store) 不存在则自动生成。
+
+        v3.1: 若传入为扁平结构（无 providers 桶），自动合并进
+        现有分桶配置的活动服务商桶，避免其他写入方意外清空其他桶。
         """
         from components.popup_dialog import CustomDialog
         try:
+            config = self._normalize_api_config(config)
             success = self._api_encrypt.encrypted_save(config)
             if success:
                 self._mw._update_status("API 配置已保存（加密存储）")
@@ -121,6 +130,41 @@ class AppConfigManager:
                 )
         except Exception as e:
             CustomDialog.warning(self._mw, "保存失败", f"无法保存 API 配置:\n{str(e)}")
+
+    def _normalize_api_config(self, config: dict) -> dict:
+        """将传入配置归一化为分桶结构。
+
+        - 已含 providers 桶 → 原样返回（补齐缺失桶）
+        - 扁平结构 → 读出磁盘现有分桶配置，将扁平值合并进活动桶后返回
+        """
+        from workers.settings.api_providers import (
+            API_PROVIDERS, migrate_config, expand_config,
+        )
+        if isinstance(config.get("providers"), dict):
+            return migrate_config(config)
+
+        # 扁平写入：合并进现有分桶，避免丢失其他服务商的 Key
+        merged = migrate_config(self._api_encrypt.decrypted_load())
+        active = config.get("active_provider") or merged.get("active_provider")
+        if active not in API_PROVIDERS:
+            active = expand_config(merged).get("active_provider")
+
+        bucket = merged["providers"].get(active) or {}
+        if config.get("api_key"):
+            bucket["api_key"] = config["api_key"]
+        if config.get("model"):
+            bucket["model"] = config["model"]
+        if "api_url" in config:
+            bucket["api_url"] = config.get("api_url") or ""
+        merged["providers"][active] = bucket
+        merged["active_provider"] = active
+
+        # 公共键透传
+        for key in ("provider_type", "max_tokens", "temperature",
+                    "webai_timeout", "webai_max_retries"):
+            if key in config:
+                merged[key] = config[key]
+        return merged
 
     # ========== 主题管理 ==========
 

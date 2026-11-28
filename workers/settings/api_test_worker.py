@@ -1,14 +1,21 @@
-"""API 连接测试异步线程"""
+"""API 连接测试异步线程
 
-import json
+v3.1: 弃用 urllib 直连，改为复用 monitored_api_post()（requests 栈）。
+
+原因：urllib 分叉栈在 CPython 3.12 + sys.setprofile（native c_exception 钩子）
+环境下点击"测试连接"时触发 `SystemError: deallocated BytesIO object has
+exported buffers` 并导致进程崩溃（debug_20261128_165828.log）。
+生产管道 requests 栈长期稳定，测试连接应与真实调用路径完全一致——
+测试通过本就等价于所有 AI Worker 可用。
+"""
+
 import time
-import urllib.request
-import urllib.error
+
 from PyQt5.QtCore import QThread, pyqtSignal
 
 
 class APITestWorker(QThread):
-    """异步测试 API 连接"""
+    """异步测试 API 连接（走统一 monitored_api_post 管道）"""
 
     test_finished = pyqtSignal(bool, str)
 
@@ -17,65 +24,47 @@ class APITestWorker(QThread):
         self._config = config
 
     def run(self):
-        api_url = self._config.get("api_url", "")
         t0 = time.perf_counter()
         try:
-            headers = {
-                "Authorization": f"Bearer {self._config['api_key']}",
-                "Content-Type": "application/json",
-            }
+            from workers.common.api_helper import monitored_api_post
+
+            # 强制 API 模式：测试连接的目的是验证 API 本身，
+            # 即使无 Key 也不应静默跳转网页版
+            test_cfg = dict(self._config)
+            test_cfg["provider_type"] = "api"
+
             payload = {
-                "model": self._config.get("model", "deepseek-v4-flash"),
+                "model": test_cfg.get("model", "deepseek-v4-flash"),
                 "messages": [{"role": "user", "content": "Hi"}],
                 "max_tokens": 10,
                 "temperature": 0,
             }
-            req = urllib.request.Request(
-                api_url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers=headers,
-                method="POST",
+            resp, _elapsed = monitored_api_post(
+                test_cfg, payload, timeout=10, feature_name="测试连接",
             )
-            resp = urllib.request.urlopen(req, timeout=10)
             elapsed = (time.perf_counter() - t0) * 1000
-            data = json.loads(resp.read().decode("utf-8"))
-            model_used = data.get("model", "?")
-            result = f"连接成功！\n响应模型: {model_used}"
-            self._log_api_monitor(api_url, 200, elapsed, result)
-            self.test_finished.emit(True, result)
-        except urllib.error.HTTPError as e:
-            elapsed = (time.perf_counter() - t0) * 1000
-            body = ""
-            try:
-                body = e.read().decode("utf-8", errors="replace")[:200]
-            except Exception:
-                pass
-            err_msg = f"HTTP {e.code}: {e.reason}\n{body}"
-            self._log_api_monitor(api_url, e.code, elapsed, error=err_msg)
-            self.test_finished.emit(False, err_msg)
-        except urllib.error.URLError as e:
-            elapsed = (time.perf_counter() - t0) * 1000
-            err_msg = f"网络错误: {str(e.reason)}"
-            self._log_api_monitor(api_url, 0, elapsed, error=err_msg)
-            self.test_finished.emit(False, err_msg)
+
+            status = resp.status_code
+            if 200 <= status < 300:
+                try:
+                    data = resp.json()
+                except Exception:
+                    data = {}
+                model_used = data.get("model", "?")
+                result = (
+                    f"连接成功！\n响应模型: {model_used}\n耗时: {elapsed:.0f} ms"
+                )
+                self.test_finished.emit(True, result)
+            else:
+                err_text = ""
+                try:
+                    err_text = str(resp.json())[:300]
+                except Exception:
+                    err_text = (resp.text or "")[:300]
+                err_msg = f"HTTP {status}: {resp.reason}\n{err_text}".rstrip()
+                self.test_finished.emit(False, err_msg)
+
         except Exception as e:
             elapsed = (time.perf_counter() - t0) * 1000
-            err_msg = f"连接失败: {str(e)}"
-            self._log_api_monitor(api_url, 0, elapsed, error=err_msg)
+            err_msg = f"连接失败: {e}"
             self.test_finished.emit(False, err_msg)
-
-    @staticmethod
-    def _log_api_monitor(endpoint: str, status_code: int, elapsed: float,
-                         summary: str = "", error: str = ""):
-        """记录 API 测试结果到监视管理器。"""
-        try:
-            from workers.debug_console.debug_monitor_manager import DebugMonitorManager
-            mgr = DebugMonitorManager.instance()
-            if mgr.is_monitor_enabled("api_watch"):
-                mgr.log_api_result(
-                    endpoint=endpoint, method="POST",
-                    status_code=status_code, duration_ms=elapsed,
-                    response_summary=summary, error=error,
-                )
-        except Exception:
-            pass

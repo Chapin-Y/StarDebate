@@ -952,6 +952,9 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
             from workers.settings import SettingsDialog
             ver = self._app_cfg.get_app_version()
             dlg = SettingsDialog(self, app_version=ver, theme_change_callback=self._app_cfg.switch_theme)
+            # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
+            if hasattr(self, "_refresh_web_login_btn"):
+                dlg.saved.connect(self._refresh_web_login_btn)
             dlg.exec_()
         except Exception:
             pass
