@@ -44,6 +44,9 @@ backups/
 exercise_sessions/
 test_extension.sep
 github_pages/
+docs/dev-docs/log/
+docs/dev-docs/Skill/
+docs/log/debug_*.log
 
 # ── HarmonyOS sub-project (separate repo) ────────
 HarmonyApp/
