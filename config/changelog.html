@@ -39,7 +39,19 @@ li:before{content:"\25B8 ";color:ACCENT_COLOR;font-size:12pt}
 <div class="timeline">
 
 <div class="version-node">
-<div class="version-header"><span class="version-tag">v6.4.402</span> <span class="version-badge badge-new">最新</span></div>
+<div class="version-header"><span class="version-tag">v6.4.403</span> <span class="version-badge badge-new">最新</span></div>
+<ul>
+<li style="animation-delay:0s"><span class="version-badge badge-new">新增</span> 更新器重构：manifest 差分更新上线——每个版本只发布一份全量 ZIP + 文件清单（sha256），客户端逐文件比对后仅对变更文件发起 HTTP Range 请求，任意旧版本可一步更新到最新，彻底告别补丁链断链</li>
+<li style="animation-delay:.08s"><span class="version-badge badge-new">新增</span> 更新对话框显示差分信息行：「需下载 X（N 个文件变更）· 完整包 Y」，下载量一目了然</li>
+<li style="animation-delay:.16s"><span class="version-badge badge-new">新增</span> 发布工具链 <code>tools/gen_release.py</code>：一条命令产出全量 ZIP + manifest + Inno Setup 安装包并上传草稿 Release</li>
+<li style="animation-delay:.24s"><span class="version-badge badge-opt">优化</span> 差分下载三级降级：单个文件重试 2 次 → 整包按需提取自动切换 → 手动下载提示，网络抖动不再导致更新失败</li>
+<li style="animation-delay:.32s"><span class="version-badge badge-opt">优化</span> 运行中的主程序 EXE 变更时采用改名延迟替换（<code>.old</code> 残留启动时自动清理），核心运行时更新无需重装</li>
+<li style="animation-delay:.40s"><span class="version-badge badge-opt">优化</span> 更新时 <code>config.json</code> 改为字段级合并，用户设置在版本升级间完整保留</li>
+</ul>
+</div>
+
+<div class="version-node">
+<div class="version-header"><span class="version-tag">v6.4.402</span></div>
 <ul>
 <li style="animation-delay:0s"><span class="version-badge badge-new">新增</span> 更新尝鲜：设置 → 关于 中开启后接收测试版更新（版本号 v6.4.401 式），开启前弹窗告知测试版可能存在 Bug，关闭即回到稳定通道并立即检查正式版</li>
 <li style="animation-delay:.08s"><span class="version-badge badge-fix">修复</span> 设置页打开期间触发在线更新检查，收到服务器回复时进程崩溃</li>
