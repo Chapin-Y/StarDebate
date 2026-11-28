@@ -39,37 +39,26 @@ li:before{content:"\25B8 ";color:ACCENT_COLOR;font-size:12pt}
 <div class="timeline">
 
 <div class="version-node">
-<div class="version-header"><span class="version-tag">v6.4.403</span> <span class="version-badge badge-new">最新</span></div>
-<ul>
-<li style="animation-delay:0s"><span class="version-badge badge-new">新增</span> 更新器重构：manifest 差分更新上线——每个版本只发布一份全量 ZIP + 文件清单（sha256），客户端逐文件比对后仅对变更文件发起 HTTP Range 请求，任意旧版本可一步更新到最新，彻底告别补丁链断链</li>
-<li style="animation-delay:.08s"><span class="version-badge badge-new">新增</span> 更新对话框显示差分信息行：「需下载 X（N 个文件变更）· 完整包 Y」，下载量一目了然</li>
-<li style="animation-delay:.16s"><span class="version-badge badge-new">新增</span> 发布工具链 <code>tools/gen_release.py</code>：一条命令产出全量 ZIP + manifest + Inno Setup 安装包并上传草稿 Release</li>
-<li style="animation-delay:.24s"><span class="version-badge badge-opt">优化</span> 差分下载三级降级：单个文件重试 2 次 → 整包按需提取自动切换 → 手动下载提示，网络抖动不再导致更新失败</li>
-<li style="animation-delay:.32s"><span class="version-badge badge-opt">优化</span> 运行中的主程序 EXE 变更时采用改名延迟替换（<code>.old</code> 残留启动时自动清理），核心运行时更新无需重装</li>
-<li style="animation-delay:.40s"><span class="version-badge badge-opt">优化</span> 更新时 <code>config.json</code> 改为字段级合并，用户设置在版本升级间完整保留</li>
-</ul>
-</div>
-
-<div class="version-node">
-<div class="version-header"><span class="version-tag">v6.4.402</span></div>
-<ul>
-<li style="animation-delay:0s"><span class="version-badge badge-new">新增</span> 更新尝鲜：设置 → 关于 中开启后接收测试版更新（版本号 v6.4.401 式），开启前弹窗告知测试版可能存在 Bug，关闭即回到稳定通道并立即检查正式版</li>
-<li style="animation-delay:.08s"><span class="version-badge badge-fix">修复</span> 设置页打开期间触发在线更新检查，收到服务器回复时进程崩溃</li>
-<li style="animation-delay:.16s"><span class="version-badge badge-fix">修复</span> 测试版版本号排序：v6.4.401 正确排在 v6.4.4 与 v6.4.5 之间，测试版用户可升级到后续正式版</li>
-</ul>
-</div>
-
-<div class="version-node">
-<div class="version-header"><span class="version-tag">v6.4.401</span></div>
+<div class="version-header"><span class="version-tag">v6.5.0</span> <span class="version-badge badge-new">最新</span></div>
 <ul>
 <li style="animation-delay:0s"><span class="version-badge badge-new">新增</span> API 多服务商支持：DeepSeek / 通义千问 / Kimi / 智谱 GLM / 自定义五服务商分桶存储，各服务商 API Key 与模型独立保存，下拉一键切换，旧配置自动迁移；网页版模式仅 DeepSeek 支持</li>
-<li style="animation-delay:.08s"><span class="version-badge badge-new">新增</span> 通义千问接入 maas.qianwenaiapi.com OpenAI 兼容端点，预置 qwen3.8-max / qwen3.8-flash 模型</li>
-<li style="animation-delay:.16s"><span class="version-badge badge-new">新增</span> 模型下拉预设清单选择 + 「自定义…」手动输入任意模型名</li>
-<li style="animation-delay:.24s"><span class="version-badge badge-fix">修复</span> 测试连接触发 <code>SystemError: deallocated BytesIO object has exported buffers</code> 进程崩溃：测试请求改走 requests 统一管道，与全部 AI Worker 一致</li>
-<li style="animation-delay:.32s"><span class="version-badge badge-fix">修复</span> 切换 AI 来源后设置页卡片压缩重叠：对话框内容区高度随页面可见性动态重算</li>
-<li style="animation-delay:.40s"><span class="version-badge badge-fix">修复</span> 反复切换服务商后模型下拉菜单文字叠加残影：菜单重建时彻底销毁旧选项控件</li>
-<li style="animation-delay:.48s"><span class="version-badge badge-opt">优化</span> 保存设置后标题栏「登录网页 DeepSeek」按钮即时刷新显隐，无需重启</li>
-<li style="animation-delay:.56s"><span class="version-badge badge-opt">优化</span> API 监视日志增加服务商标识，服务商切换写入 api_watch 调试监视</li>
+<li style="animation-delay:.06s"><span class="version-badge badge-new">新增</span> 通义千问接入 maas.qianwenaiapi.com OpenAI 兼容端点，预置 qwen3.8-max / qwen3.8-flash 模型；模型下拉预设清单选择 + 「自定义…」手动输入任意模型名</li>
+<li style="animation-delay:.12s"><span class="version-badge badge-new">新增</span> 更新尝鲜：设置 → 关于 中开启后接收测试版更新（v6.4.401 式版本号），开启前弹窗告知测试版可能存在 Bug，关闭即回到稳定通道并立即检查正式版</li>
+<li style="animation-delay:.18s"><span class="version-badge badge-new">新增</span> 更新器重构：manifest 差分更新上线——每个版本只发布一份全量 ZIP + 文件清单（sha256），客户端逐文件比对后仅对变更文件发起 HTTP Range 请求，任意旧版本可一步更新到最新，彻底告别补丁链断链</li>
+<li style="animation-delay:.24s"><span class="version-badge badge-new">新增</span> 更新对话框显示差分信息行：「需下载 X（N 个文件变更）· 完整包 Y」，下载量一目了然</li>
+<li style="animation-delay:.30s"><span class="version-badge badge-new">新增</span> 发布工具链 <code>tools/gen_release.py</code>：一条命令产出全量 ZIP + manifest + Inno Setup 安装包并上传草稿 Release；ISS 缺失源行通用跳过容错</li>
+<li style="animation-delay:.36s"><span class="version-badge badge-opt">优化</span> 差分下载三级降级：单个文件重试 2 次 → 整包按需提取自动切换 → 手动下载提示，网络抖动不再导致更新失败</li>
+<li style="animation-delay:.42s"><span class="version-badge badge-opt">优化</span> 运行中的主程序 EXE 变更时采用改名延迟替换（<code>.old</code> 残留启动时自动清理），核心运行时更新无需重装</li>
+<li style="animation-delay:.48s"><span class="version-badge badge-opt">优化</span> 更新时 <code>config.json</code> 改为字段级合并，用户设置在版本升级间完整保留</li>
+<li style="animation-delay:.54s"><span class="version-badge badge-opt">优化</span> 保存设置后标题栏「登录网页 DeepSeek」按钮即时刷新显隐，无需重启</li>
+<li style="animation-delay:.60s"><span class="version-badge badge-opt">优化</span> API 监视日志增加服务商标识，服务商切换写入 api_watch 调试监视</li>
+<li style="animation-delay:.66s"><span class="version-badge badge-opt">优化</span> requirements.txt 依赖分类整理并补充安装说明（含 playwright / reportlab 等此前缺失的依赖）</li>
+<li style="animation-delay:.72s"><span class="version-badge badge-fix">修复</span> 测试连接触发 <code>SystemError: deallocated BytesIO object has exported buffers</code> 进程崩溃：测试请求改走 requests 统一管道，与全部 AI Worker 一致</li>
+<li style="animation-delay:.78s"><span class="version-badge badge-fix">修复</span> 切换 AI 来源后设置页卡片压缩重叠：对话框内容区高度随页面可见性动态重算</li>
+<li style="animation-delay:.84s"><span class="version-badge badge-fix">修复</span> 反复切换服务商后模型下拉菜单文字叠加残影：菜单重建时彻底销毁旧选项控件</li>
+<li style="animation-delay:.90s"><span class="version-badge badge-fix">修复</span> 设置页打开期间触发在线更新检查，收到服务器回复时进程崩溃（网络回复改用 bound method 槽）</li>
+<li style="animation-delay:.96s"><span class="version-badge badge-fix">修复</span> 更新尝鲜确认弹窗取消后再开启的崩溃、GitHubUpdateChecker 预加载导致的进程崩溃</li>
+<li style="animation-delay:1.02s"><span class="version-badge badge-fix">修复</span> 测试版版本号排序：v6.4.401 正确排在 v6.4.4 与 v6.4.5 之间，测试版用户可升级到后续正式版</li>
 </ul>
 </div>
 
