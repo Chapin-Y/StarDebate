@@ -94,6 +94,7 @@ RUNTIME_STATE_PATHS = {
 ISCC_CANDIDATES = [
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     r"C:\Program Files\Inno Setup 6\ISCC.exe",
+    os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"),
 ]
 
 
@@ -336,14 +337,22 @@ def prepare_iss(staging: str, target_version: str, iss_src: str) -> str:
                      f'#define MyAppVersion "{target_version}"', content)
     content = re.sub(r'OutputBaseFilename=StarDebate_v[\d.]+_Setup',
                      f'OutputBaseFilename=StarDebate_v{target_version}_Setup', content)
-    # 逐行删除不再适用的 Source（旧架构 StarDebate 子目录 / 扩展与插件运行时目录）
-    drop_prefixes = ('Source: "StarDebate\\*', 'Source: "extensions',
-                     'Source: "plugins\\*"')
+    # 逐行删除引用 staging 中不存在的顶层源目录/文件的 Source 行
+    # （自动覆盖：旧架构 StarDebate\* 子目录、未随发行物分发的 extensions/plugins 等）
     kept = []
     for line in content.split("\n"):
-        if any(line.strip().startswith(p) for p in drop_prefixes):
-            print(f"  [iss] 移除旧行: {line.strip()[:60]}")
-            continue
+        s = line.strip()
+        m = re.match(r'Source:\s*"([^"\\]+)(?:\\.*)?"', s)
+        if m:
+            raw = m.group(1)
+            if "*" in raw:
+                base = raw.split("*")[0].rstrip("\\/").rstrip(".\\")
+                if base and not os.path.exists(os.path.join(staging, base)):
+                    print(f"  [iss] 移除缺失源行: {s[:60]}")
+                    continue
+            elif not os.path.exists(os.path.join(staging, raw)):
+                print(f"  [iss] 移除缺失源行: {s[:60]}")
+                continue
         kept.append(line)
     content = "\n".join(kept)
 
