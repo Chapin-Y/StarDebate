@@ -55,8 +55,10 @@ class GitHubUpdateChecker(QObject):
         super().__init__(parent)
         self._current_version = current_version
         self._nam = QNetworkAccessManager(self)
-        # 注意：不使用 self._nam.finished 信号（它会捕获所有请求，包括下载）。
-        # 改用单个 reply.finished 信号隔离 API 请求与下载请求。
+        # API 请求的 reply 集合：用于把 NAM 的 finished 分流到 _on_api_response，
+        # 与下载请求隔离。NAM 的 finished 统一连接到 bound method 槽。
+        self._api_replies: set = set()
+        self._nam.finished.connect(self._on_nam_finished)
         self._download_reply: QNetworkReply | None = None
         self._download_save_path: str = ""
 
@@ -81,9 +83,23 @@ class GitHubUpdateChecker(QObject):
         except AttributeError:
             pass
         reply = self._nam.get(req)
-        # 使用 reply 级信号隔离 API 响应，防止下载响应误入 _on_api_response
-        reply.finished.connect(lambda: self._on_api_response(reply))
+        # ★ 不要用 lambda 作为 reply.finished 的槽：
+        #   reply.finished.connect(lambda: self._on_api_response(reply))
+        # 当回复到达时若有模态对话框（设置页 exec_）处于嵌套事件循环，PyQt 在
+        # Qt→Python 回调入口处发生访问冲突（0xC0000005，故障模块 sip.pyd 或
+        # python312.dll），槽函数第一条指令都执行不到。经 faulthandler 栈与
+        # 真实应用驱动复现确认；改为 bound method 槽后稳定（见 _on_nam_finished）。
+        # 集合持有 reply 引用，等价于原先由 lambda 闭包持有的引用。
+        self._api_replies.add(reply)
         logger.info("GitHub 链式更新检查已发起")
+
+    def _on_nam_finished(self, reply: QNetworkReply) -> None:
+        """NAM finished 的 bound method 槽：仅分流 API 请求，下载请求由
+        _download_reply 的独立连接处理。"""
+        if reply not in self._api_replies:
+            return
+        self._api_replies.discard(reply)
+        self._on_api_response(reply)
 
     def download_asset(self, url: str, save_path: str) -> None:
         """异步下载单个 Release 附件到本地路径。"""
