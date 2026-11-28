@@ -111,9 +111,20 @@ class UpdateManager(QObject):
         self._github_updating = False  # GitHub 下载进行中
         # 日志客户端引用（由 StarDebateApp 注入）
         self._log_client = None
-        # GitHub 更新检查器（延迟创建，运行时导入）
+        # GitHub 更新检查器
         self._github_checker = None  # GitHubUpdateChecker | None
         self._github_dialog = None   # GitHubUpdateDialog | None
+        # 立即预加载 GitHubUpdateChecker（含 PyQt5.QtNetwork 的 C 扩展加载）。
+        # UpdateManager 在主窗口初始化早期创建，早于 native 钩子安装；
+        # 若留到运行时（如「检查更新」/「更新尝鲜」触发）再懒加载，
+        # c_exception profile(sys.setprofile) 活跃的主线程加载 QtNetwork.pyd
+        # 会触发 C 层崩溃且无任何 Python traceback（debug_20261128_180633.log）。
+        # 失败仅降级 GitHub 在线检查，本地补丁更新不受影响。
+        try:
+            self._init_github_checker()
+        except Exception:
+            self._github_checker = None
+            logger.warning("GitHubUpdateChecker 预加载失败，GitHub 在线更新不可用", exc_info=True)
 
     def inject_log_client(self, log_client):
         """注入 LogClient 实例用于监视钩子。"""
@@ -167,17 +178,26 @@ class UpdateManager(QObject):
         """手动触发 GitHub 更新检查（设置页按钮/菜单调用）。"""
         if self._github_updating:
             return
-        self._init_github_checker()
+        if self._github_checker is None:
+            # 预加载失败的兜底：再试一次；仍失败则提示不可用
+            try:
+                self._init_github_checker()
+            except Exception:
+                self._github_checker = None
+            if self._github_checker is None:
+                logger.error("GitHubUpdateChecker 不可用（预加载失败），无法检查在线更新")
+                self._show_github_status("GitHub 在线更新不可用（组件加载失败）")
+                return
         self._github_checker.check_for_updates()
         self._monitor("github.check", "手动触发")
         if self._log_client is not None:
             self._log_client.info("[UPDATER] GitHub 更新检查已触发（手动）")
 
     def _init_github_checker(self) -> None:
-        """延迟创建 GitHubUpdateChecker 并连接信号。"""
+        """创建 GitHubUpdateChecker 并连接信号（UpdateManager.__init__ 预加载）。"""
         if self._github_checker is not None:
             return
-        from .github_checker import GitHubUpdateChecker  # lazy — 避免 EXE 下 PyQt5.QtNetwork 未打包
+        from .github_checker import GitHubUpdateChecker  # EXE 打包需包含 PyQt5.QtNetwork
         current_ver = get_config_version()
         self._github_checker = GitHubUpdateChecker(current_ver, self)
         self._github_checker.update_chain_available.connect(self._on_github_chain_available)
