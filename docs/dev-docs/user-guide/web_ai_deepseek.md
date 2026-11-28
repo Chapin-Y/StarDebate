@@ -249,7 +249,7 @@ A：在 AI 来源选择中手动切换为「API 模式」即可。
 | `workers/web_ai/web_ai_manager.py` | 全局管理器（单例） |
 | `workers/web_ai/web_ai_queue.py` | 串行任务队列 |
 | `workers/web_ai/chromium_checker.py` | Chromium 检测与安装 |
-| `workers/settings/pages/api_config.py` | 设置页 UI（Web 卡片、登录/登出、Chromium 安装） |
+| `workers/settings/pages/api_config.py` | 设置页 UI（服务商选择、Web 卡片、登录/登出、Chromium 安装；v3.1 起网页版仅 DeepSeek 可选） |
 | `StarDebate_app.py` | 标题栏登录按钮逻辑（`_init_web_login`） |
 | `workers/common/api_helper.py` | API / Web 统一调用路由 |
 | `config/web_ai_config.json` | Web AI 配置文件 |

@@ -942,9 +942,18 @@ config = api.get_api_config()
 #     "api_url": "https://api.deepseek.com/v1/chat/completions",
 #     "api_key": "sk-a****",     ← Key 已自动屏蔽
 #     "model": "deepseek-chat",
-#     "temperature": 0.7
+#     "temperature": 0.7,
+#     "provider_id": "deepseek",      ← v3.1 新增：活动服务商 ID
+#     "active_provider": "deepseek"   ← v3.1 新增：同 provider_id
 # }
 ```
+
+> **v3.1 多服务商说明**：API 配置支持 DeepSeek / 通义千问 / Kimi / 智谱 GLM / 自定义
+> 五个服务商分桶存储。`load_api_config()` / `get_api_config()` 始终返回**活动服务商**
+> 的扁平视图（`api_url` / `api_key` / `model` 为当前选中服务商的值），
+> 插件与 Worker 消费端无需任何改动。服务商预设注册表位于
+> `workers/settings/api_providers.py`，新增服务商只需在该表登记。
+
 
 ---
 
