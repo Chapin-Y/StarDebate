@@ -5,7 +5,7 @@
 import os
 import logging
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QBoxLayout, QLabel,
@@ -501,24 +501,43 @@ _BETA_CONFIRM_MESSAGE = (
 def _on_beta_channel_toggled(checked: bool, checkbox, parent_dialog):
     """「更新尝鲜」复选框切换回调。
 
-    开启：弹确认框（警示测试版风险），确认后写入并立即检查一次更新；
-    取消则回弹复选框。关闭：直接写入并立即用稳定通道检查一次
-    （若已停在测试版且无更高正式版，由 UpdateManager 给出等待提示）。
+    开启：推迟到事件循环空闲后弹确认框（警示测试版风险），确认后写入并
+    立即检查一次更新；取消则回弹复选框。关闭：直接写入并立即用稳定通道
+    检查一次（若已停在测试版且无更高正式版，由 UpdateManager 给出等待提示）。
     """
     if checked:
-        from components.popup_dialog import CustomDialog
-        ok = CustomDialog.confirm(
-            parent_dialog, "开启更新尝鲜？",
-            _BETA_CONFIRM_MESSAGE,
-            ok_text="开启尝鲜", cancel_text="取消",
-        )
-        if not ok:
-            checkbox.blockSignals(True)
-            checkbox.setChecked(False)
-            checkbox.blockSignals(False)
-            return
-    _write_config_flag("update_beta_channel", True if checked else False)
-    # 切换后立即按新通道检查一次，让用户马上看到结果
+        # ★ StarCheckBox.mousePressEvent 在 press 阶段同步 toggle()：
+        # 此处理器运行时鼠标仍处于按下状态、release 尚未派发。若在此同步
+        # 打开模态 exec_()，嵌套事件循环会横跨 press/release 序列并破坏
+        # Qt 鼠标 grab 状态，导致 C 层崩溃（debug_20261128_181254.log）。
+        # 模态弹窗必须推迟到鼠标事件序列结束后的事件循环空闲点。
+        QTimer.singleShot(0, lambda: _confirm_and_enable_beta(checkbox, parent_dialog))
+        return
+    _write_config_flag("update_beta_channel", False)
+    # 关闭方向立即按稳定通道检查一次（无模态交互，安全）
+    mgr = _get_updater_manager(parent_dialog)
+    if mgr:
+        mgr.check_github()
+
+
+def _confirm_and_enable_beta(checkbox, parent_dialog):
+    """事件循环空闲后弹出确认框；确认才真正开启尝鲜通道。"""
+    if not checkbox.isChecked():
+        return  # 推迟间隙里状态已被再次点击改回，无需弹窗
+    from components.popup_dialog import CustomDialog
+    ok = CustomDialog.confirm(
+        parent_dialog, "开启更新尝鲜？",
+        _BETA_CONFIRM_MESSAGE,
+        ok_text="开启尝鲜", cancel_text="取消",
+    )
+    if not ok:
+        # 取消：回弹复选框（此时代码不在鼠标事件栈内，回弹安全）
+        checkbox.blockSignals(True)
+        checkbox.setChecked(False)
+        checkbox.blockSignals(False)
+        return
+    _write_config_flag("update_beta_channel", True)
+    # 开启后立即按新通道检查一次，让用户马上看到结果
     mgr = _get_updater_manager(parent_dialog)
     if mgr:
         mgr.check_github()
