@@ -239,10 +239,26 @@ class UpdateManager(QObject):
         self._github_dialog = None
 
     def _on_github_up_to_date(self) -> None:
-        """GitHub 已是最新版本。"""
+        """GitHub 已是最新版本。
+
+        当前版本为测试版（beta 序号段）时，说明稳定通道没有更高的正式版，
+        提示用户等待下一个正式版，而非笼统的「已是最新」。
+        """
         self._monitor("github.uptodate", get_config_version())
         if self._main_window and hasattr(self._main_window, '_update_status'):
-            self._main_window._update_status(f"已是最新版本 v{get_config_version()}")
+            ver = get_config_version()
+            try:
+                from .update_utils import version_sort_key
+                key = version_sort_key(ver)
+                is_beta = len(key) >= 5 and key[3] == 1  # pre_rank=1：beta 序号式
+            except Exception:
+                is_beta = False
+            if is_beta:
+                self._main_window._update_status(
+                    f"当前为测试版 v{ver}，暂无更高正式版；将在下一个正式版发布时更新"
+                )
+            else:
+                self._main_window._update_status(f"已是最新版本 v{get_config_version()}")
 
     def _on_github_check_failed(self, error_msg: str) -> None:
         """GitHub 检查失败。"""

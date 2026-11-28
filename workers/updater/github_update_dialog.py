@@ -69,6 +69,8 @@ class GitHubUpdateDialog(QDialog):
         super().__init__(parent)
         self._chain = release_chain
         self._latest = release_chain[-1] if release_chain else {}
+        # 链尾为 prerelease → 测试版更新（「更新尝鲜」通道）
+        self._is_beta = bool(self._latest.get("prerelease", False))
         self.download_clicked = on_download
         self.ignore_clicked = on_ignore
 
@@ -89,7 +91,7 @@ class GitHubUpdateDialog(QDialog):
         # ── @components/title_bar.TitleBar ──────────────────────
         chain_len = len(self._chain)
         if chain_len == 1:
-            title_text = "发现新版本"
+            title_text = "发现测试版更新" if self._is_beta else "发现新版本"
         else:
             title_text = f"发现 {chain_len} 个更新"
         self._title_bar = TitleBar(self, title=title_text)
@@ -126,6 +128,15 @@ class GitHubUpdateDialog(QDialog):
         chain_label.setWordWrap(True)
         ver_row.addWidget(chain_label, 1)
 
+        # 测试版徽章（「更新尝鲜」通道的 prerelease 更新）
+        if self._is_beta:
+            beta_badge = QLabel("测试版")
+            beta_badge.setStyleSheet(
+                f"color: #ffffff; background: {tc('accent_red')};"
+                f"border-radius: 8px; padding: 1px 10px; font-weight: 700;"
+            )
+            ver_row.addWidget(beta_badge)
+
         # 补丁总数标签
         patch_count_label = QLabel(
             f"{chain_len} 个增量补丁" if chain_len > 1 else "增量补丁",
@@ -154,6 +165,16 @@ class GitHubUpdateDialog(QDialog):
 
         notes_title = QLabel("更新说明", objectName="updateNotesTitle")
         nl.addWidget(notes_title)
+
+        # 测试版固定风险提示（置于说明区顶部）
+        if self._is_beta:
+            beta_warn = QLabel(
+                "⚠ 此版本为测试版（更新尝鲜通道），包含尚未充分验证的新功能，"
+                "可能存在 Bug 或不稳定情况，升级前建议备份重要项目。"
+            )
+            beta_warn.setWordWrap(True)
+            beta_warn.setStyleSheet(f"color: {tc('accent_red')}; font-size: 11pt;")
+            nl.addWidget(beta_warn)
 
         notes_text = QTextBrowser()
         notes_text.setObjectName("updateNotesText")

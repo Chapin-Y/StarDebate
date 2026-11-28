@@ -328,6 +328,32 @@ def _build_update_card(page, layout, parent_dialog, current_config):
     except Exception:
         _logger.warning("StarCheckBox(自动检查) 创建失败", exc_info=True)
 
+    # ── 更新尝鲜复选框（beta 更新通道） ─────────────────────────
+    try:
+        from components.star_checkbox import StarCheckBox
+        beta_val = bool(current_config.get("update_beta_channel", False))
+        cb_beta = StarCheckBox(
+            "更新尝鲜（接收测试版更新）",
+            checked=beta_val,
+            checkbox_size=18,
+        )
+        cb_beta.toggled.connect(
+            lambda checked: _on_beta_channel_toggled(checked, cb_beta, parent_dialog)
+        )
+        card.addWidget(cb_beta)
+
+        beta_hint = SiLabel(card)
+        beta_hint.setText(
+            "开启后除正式版外同时接收测试版更新（版本号 v6.4.401 式）。"
+            "测试版可能存在 Bug，可随时关闭回到稳定通道。"
+        )
+        beta_hint.setTextColor(beta_hint.getColor(SiColor.TEXT_D))
+        beta_hint.setWordWrap(True)
+        beta_hint.setStyleSheet("background: transparent;")
+        card.addWidget(beta_hint)
+    except Exception:
+        _logger.warning("StarCheckBox(更新尝鲜) 创建失败", exc_info=True)
+
     page._ignored_container_widget = None
     _refresh_ignored_list(page, parent_dialog, card)
     layout.addWidget(card)
@@ -461,17 +487,56 @@ def _on_github_check(parent_dialog):
 
 def _on_auto_check_toggled(checked: bool):
     """自动检查更新复选框切换回调。"""
+    _write_config_flag("auto_check_github_update", checked)
+
+
+_BETA_CONFIRM_MESSAGE = (
+    "开启后，软件将在正式版之外同时接收测试版更新（版本号 v6.4.401 式）。\n\n"
+    "• 测试版包含尚未充分验证的新功能，可能存在 Bug 或不稳定情况\n"
+    "• 建议在升级前备份重要的辩论项目\n"
+    "• 可随时在设置 → 关于中关闭，回到稳定更新通道"
+)
+
+
+def _on_beta_channel_toggled(checked: bool, checkbox, parent_dialog):
+    """「更新尝鲜」复选框切换回调。
+
+    开启：弹确认框（警示测试版风险），确认后写入并立即检查一次更新；
+    取消则回弹复选框。关闭：直接写入并立即用稳定通道检查一次
+    （若已停在测试版且无更高正式版，由 UpdateManager 给出等待提示）。
+    """
+    if checked:
+        from components.popup_dialog import CustomDialog
+        ok = CustomDialog.confirm(
+            parent_dialog, "开启更新尝鲜？",
+            _BETA_CONFIRM_MESSAGE,
+            ok_text="开启尝鲜", cancel_text="取消",
+        )
+        if not ok:
+            checkbox.blockSignals(True)
+            checkbox.setChecked(False)
+            checkbox.blockSignals(False)
+            return
+    _write_config_flag("update_beta_channel", True if checked else False)
+    # 切换后立即按新通道检查一次，让用户马上看到结果
+    mgr = _get_updater_manager(parent_dialog)
+    if mgr:
+        mgr.check_github()
+
+
+def _write_config_flag(key: str, value) -> None:
+    """直接写 config/config.json 的布尔字段（与自动检查复选框同一模式）。"""
     from workers.app_config.config_paths import get_config_path
     import json
     try:
         cfg_path = get_config_path("config/config.json")
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-        cfg["auto_check_github_update"] = checked
+        cfg[key] = value
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
     except Exception:
-        _logger.warning("保存自动检查更新设置失败", exc_info=True)
+        _logger.warning("保存配置项 %s 失败", key, exc_info=True)
 
 
 def _refresh_ignored_list(page: QWidget, parent_dialog, card):

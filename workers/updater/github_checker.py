@@ -17,6 +17,8 @@ import logging
 from PyQt5.QtCore import QObject, pyqtSignal, QUrl
 from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 
+from .update_utils import compare_versions, get_update_beta_channel, version_sort_key
+
 logger = logging.getLogger("StarDebate.updater.github")
 
 _GITHUB_LIST_API = "https://api.github.com/repos/Chapin-Y/StarDebate/releases"
@@ -292,17 +294,19 @@ class GitHubUpdateChecker(QObject):
         """从 Release 列表中构建从当前版本到最新版本的补丁链。
 
         规则：
-        - 跳过预发布版本
+        - 跳过预发布版本（开启「更新尝鲜」时包含 prerelease 作为测试版更新）
         - 每个 Release 必须包含 update_*.zip 附件
-        - 按版本号升序排列
+        - 按版本号升序排列（beta 感知，见 update_utils.version_sort_key）
         - 只保留版本 > 当前版本的 Release
 
         Returns:
             排序后的补丁链列表，无可用链返回 None
         """
+        beta_enabled = get_update_beta_channel()
         valid: list[dict] = []
         for r in releases:
-            if r.get("prerelease", False):
+            is_prerelease = bool(r.get("prerelease", False))
+            if is_prerelease and not beta_enabled:
                 continue
             tag = r.get("tag_name", "").lstrip("v")
             if not tag:
@@ -315,6 +319,7 @@ class GitHubUpdateChecker(QObject):
             valid.append({
                 "tag_name": r.get("tag_name", ""),
                 "version": tag,
+                "prerelease": is_prerelease,
                 "download_url": patch_asset["browser_download_url"],
                 "size": patch_asset.get("size", 0),
                 "release_notes": r.get("body", "暂无更新说明"),
@@ -325,18 +330,8 @@ class GitHubUpdateChecker(QObject):
         if not valid:
             return None
 
-        # 按版本号升序排列
-        def _version_key(v: str) -> list:
-            parts = re.split(r"[.\-]", v)
-            nums = []
-            for p in parts:
-                try:
-                    nums.append(int(p))
-                except ValueError:
-                    nums.append(0)
-            return nums
-
-        valid.sort(key=lambda x: _version_key(x["version"]))
+        # 按版本号升序排列（统一使用 beta 感知排序键）
+        valid.sort(key=lambda x: version_sort_key(x["version"]))
 
         # 筛选 > 当前版本的版本
         chain = [v for v in valid if self._compare_versions(v["version"], self._current_version) > 0]
@@ -344,18 +339,22 @@ class GitHubUpdateChecker(QObject):
 
     @staticmethod
     def _find_latest_tag(releases: list[dict]) -> str:
-        """从 Release 列表中找最新版本的 tag（不含 v 前缀）。"""
+        """从 Release 列表中找最新版本的 tag（不含 v 前缀）。
+
+        开启「更新尝鲜」时包含 prerelease；排序使用 beta 感知键，
+        保证 v6.4.401 排在 v6.4.4 与 v6.4.5 之间。
+        """
+        beta_enabled = get_update_beta_channel()
         tags = []
         for r in releases:
-            if r.get("prerelease", False):
+            if r.get("prerelease", False) and not beta_enabled:
                 continue
             tag = r.get("tag_name", "").lstrip("v")
             if tag:
                 tags.append(tag)
         if not tags:
             return ""
-        from .update_utils import compare_versions
-        tags.sort(key=lambda t: [int(x) for x in re.split(r"[.\-]", t) if x.isdigit()], reverse=True)
+        tags.sort(key=version_sort_key, reverse=True)
         return tags[0]
 
     # ── 工具方法 ────────────────────────────────────────────────────────
@@ -371,13 +370,6 @@ class GitHubUpdateChecker(QObject):
 
     @staticmethod
     def _compare_versions(v1: str, v2: str) -> int:
-        """语义化版本比较。v1 > v2 返回正数，相等返回 0，v1 < v2 返回负数。"""
-        try:
-            parts1 = [int(x) for x in v1.split(".")]
-            parts2 = [int(x) for x in v2.split(".")]
-            for a, b in zip(parts1, parts2):
-                if a != b:
-                    return a - b
-            return len(parts1) - len(parts2)
-        except (ValueError, AttributeError):
-            return (v1 > v2) - (v1 < v2)
+        """语义化版本比较（beta 感知）。委托 update_utils.compare_versions，
+        避免 checker 内重复实现导致解析规则漂移。"""
+        return compare_versions(v1, v2)
