@@ -114,41 +114,72 @@ def set_config_version(version: str) -> bool:
         return False
 
 
+def version_sort_key(v: str) -> tuple:
+    """beta 感知的版本排序键（项目内唯一的版本解析实现）。
+
+    返回全整数五元组 (major, minor, base, pre_rank, seq)，可直接参与
+    sort / 元组比较，无混合类型问题。
+
+    beta 序号约定（feature 分支 beta 更新）：版本号第 3 段的百位是基版本
+    修订号，后两位是 beta 序号。例如 v6.4.401 = 基于 v6.4.4 的第 01 个 beta，
+    v6.4.412 = 基于 v6.4.4 的第 12 个 beta。
+
+    pre_rank 语义：
+         0  正式版
+         1  beta 序号式预发布（4xx 段）——位于基版本与下一个正式版之间
+        -1  传统后缀式预发布（如 6.4.5-beta）——小于同号正式版
+        -2  无法解析的兜底
+
+    得到正确全序（保证 beta 用户能升级到正式版）：
+        6.4.4 < 6.4.401 < 6.4.402 < 6.4.5 < 6.4.501 < 6.4.6
+    """
+    parts: list = []
+    for p in re.split(r"[.\-]", str(v)):
+        try:
+            parts.append(int(p))
+        except ValueError:
+            parts.append(p)
+
+    if len(parts) < 2 or not all(isinstance(parts[i], int) for i in range(2)):
+        return (9999, 9999, 9999, -2, 0)  # 无法解析：排最后兜底
+
+    major, minor = parts[0], parts[1]
+    seg3 = parts[2] if len(parts) >= 3 and isinstance(parts[2], int) else None
+    rest = parts[3:]
+
+    if seg3 is None:
+        # 第 3 段非数字（如 "6.4.beta"）：保守兜底
+        return (major, minor, 0, -2, 0)
+    if seg3 >= 400:
+        # beta 序号式：百位=基版本修订号，后两位=beta 序号
+        return (major, minor, seg3 // 100, 1, seg3 % 100)
+    if any(isinstance(p, str) for p in rest):
+        # 传统预发布后缀（如 6.4.5-beta.2）：小于同号正式版
+        seq = next((p for p in rest if isinstance(p, int)), 0)
+        return (major, minor, seg3, -1, seq)
+    return (major, minor, seg3, 0, 0)
+
+
 def compare_versions(v1: str, v2: str) -> int:
-    """比较两个版本号。
+    """比较两个版本号（beta 感知，见 version_sort_key）。
 
     Returns:
          1  if v1 > v2
          0  if v1 == v2
         -1  if v1 < v2
     """
-    def _parse(v):
-        parts = re.split(r"[.\-]", v)
-        nums = []
-        for p in parts:
-            try:
-                nums.append(int(p))
-            except ValueError:
-                nums.append(p)
-        return nums
+    k1, k2 = version_sort_key(v1), version_sort_key(v2)
+    return (k1 > k2) - (k1 < k2)
 
-    p1, p2 = _parse(v1), _parse(v2)
-    max_len = max(len(p1), len(p2))
 
-    for i in range(max_len):
-        n1 = p1[i] if i < len(p1) else 0
-        n2 = p2[i] if i < len(p2) else 0
-        # 混合类型比较：数字 > 字符串
-        if isinstance(n1, int) and isinstance(n2, str):
-            return 1
-        elif isinstance(n1, str) and isinstance(n2, int):
-            return -1
-        else:
-            if n1 > n2:
-                return 1
-            elif n1 < n2:
-                return -1
-    return 0
+def get_update_beta_channel() -> bool:
+    """读取「更新尝鲜」开关（config.json 的 update_beta_channel，缺省关闭）。"""
+    config_path = get_config_path("config/config.json")
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            return bool(json.load(f).get("update_beta_channel", False))
+    except Exception:
+        return False
 
 
 # ════════════════════════════════════════════════════════════════════════
