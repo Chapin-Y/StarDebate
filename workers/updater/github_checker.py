@@ -43,6 +43,7 @@ class GitHubUpdateChecker(QObject):
     """
 
     update_chain_available = pyqtSignal(object)  # list[dict]
+    manifest_update_available = pyqtSignal(object)  # dict (manifest 差分模式)
     up_to_date = pyqtSignal()
     check_failed = pyqtSignal(str)
     download_progress = pyqtSignal(int, int)          # (received, total)
@@ -235,7 +236,22 @@ class GitHubUpdateChecker(QObject):
             self.check_failed.emit("GitHub API 响应格式异常")
             return
 
-        # ── 构建补丁链 ──────────────────────────────────────────────
+        # ── 双模式检测（manifest 差分优先，回退旧补丁链） ────────────
+        # manifest 模式：Release 附带 manifest.json + *_full.zip（v3.0 差分更新）
+        manifest_rel = self._find_manifest_release(releases)
+        if manifest_rel is not None:
+            if self._compare_versions(manifest_rel["version"], self._current_version) > 0:
+                logger.info(
+                    "发现 manifest 式更新: v%s (全量 ZIP %.1f MB)",
+                    manifest_rel["version"],
+                    manifest_rel.get("zip_size", 0) / 1024 / 1024,
+                )
+                self.manifest_update_available.emit(manifest_rel)
+            else:
+                self.up_to_date.emit()
+            return
+
+        # ── 旧模式：构建增量补丁链（过渡期兼容，桥接后移除） ─────────
         chain = self._build_update_chain(releases)
         if chain is None:
             # 没有可用的更新补丁
@@ -303,6 +319,47 @@ class GitHubUpdateChecker(QObject):
         finally:
             self._download_reply.deleteLater()
             self._download_reply = None
+
+    # ── manifest 差分模式 ───────────────────────────────────────────────
+
+    def _find_manifest_release(self, releases: list[dict]) -> dict | None:
+        """查找最新的带 manifest.json + *_full.zip 附件的 Release。
+
+        开启「更新尝鲜」时包含 prerelease；找不到返回 None（回退补丁链）。
+
+        Returns:
+            {tag_name, version, prerelease, manifest_url, zip_url, zip_size,
+             release_notes, html_url, published_at}
+        """
+        beta_enabled = get_update_beta_channel()
+        candidates: list[dict] = []
+        for r in releases:
+            is_prerelease = bool(r.get("prerelease", False))
+            if is_prerelease and not beta_enabled:
+                continue
+            tag = r.get("tag_name", "").lstrip("v")
+            if not tag:
+                continue
+            assets = r.get("assets", [])
+            manifest_asset = self._find_asset(assets, r"^manifest.*\.json$")
+            zip_asset = self._find_asset(assets, r"_full\.zip$")
+            if not manifest_asset or not zip_asset:
+                continue
+            candidates.append({
+                "tag_name": r.get("tag_name", ""),
+                "version": tag,
+                "prerelease": is_prerelease,
+                "manifest_url": manifest_asset["browser_download_url"],
+                "zip_url": zip_asset["browser_download_url"],
+                "zip_size": zip_asset.get("size", 0),
+                "release_notes": r.get("body", "暂无更新说明"),
+                "html_url": r.get("html_url", ""),
+                "published_at": r.get("published_at", ""),
+            })
+        if not candidates:
+            return None
+        candidates.sort(key=lambda x: version_sort_key(x["version"]), reverse=True)
+        return candidates[0]
 
     # ── 补丁链构建 ──────────────────────────────────────────────────────
 

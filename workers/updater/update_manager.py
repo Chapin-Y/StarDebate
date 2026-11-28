@@ -54,6 +54,11 @@ from .update_utils import (
     needs_restart,
     clear_restart_flag,
     compute_sha256,
+    verify_file_hash,
+    replace_locked_file,
+    save_installed_manifest,
+    cleanup_replaced_old_files,
+    _merge_json_file,
 )
 from .update_checker import UpdateChecker
 from .update_dialogs import (
@@ -114,6 +119,11 @@ class UpdateManager(QObject):
         # GitHub 更新检查器
         self._github_checker = None  # GitHubUpdateChecker | None
         self._github_dialog = None   # GitHubUpdateDialog | None
+        # manifest 差分更新状态（v3.0）
+        self._manifest_rel: dict | None = None       # Release 信息
+        self._manifest_scan: dict | None = None      # 差异扫描结果
+        self._manifest_scan_worker = None            # ManifestScanWorker
+        self._manifest_dl_worker = None              # DiffDownloadWorker
         # 启动早期预加载 GitHubUpdateChecker（含 PyQt5.QtNetwork 的 C 扩展加载），
         # 避免用户首次点「检查更新」/「更新尝鲜」时才在按钮回调里加载模块。
         # 失败仅降级 GitHub 在线更新，本地补丁更新不受影响。
@@ -146,6 +156,11 @@ class UpdateManager(QObject):
 
     def check_on_startup(self) -> None:
         """启动时检查：先检查残留暂存（重启状态），再扫描新补丁。"""
+        # 清理「改名延迟替换」产生的 .old 残留（v3.0 manifest 差分更新）
+        old_count = cleanup_replaced_old_files(self._project_root)
+        if old_count:
+            self._monitor("cleanup.old", f"清理 {old_count} 个延迟替换残留文件")
+
         state = read_update_state()
         if state:
             status = state.get("status", "")
@@ -201,6 +216,7 @@ class UpdateManager(QObject):
         current_ver = get_config_version()
         self._github_checker = GitHubUpdateChecker(current_ver, self)
         self._github_checker.update_chain_available.connect(self._on_github_chain_available)
+        self._github_checker.manifest_update_available.connect(self._on_manifest_update_available)
         self._github_checker.up_to_date.connect(self._on_github_up_to_date)
         self._github_checker.check_failed.connect(self._on_github_check_failed)
         self._github_checker.download_progress.connect(self._on_github_download_progress)
@@ -285,6 +301,304 @@ class UpdateManager(QObject):
         self._monitor("github.error", error_msg)
         if self._main_window and hasattr(self._main_window, '_update_status'):
             self._main_window._update_status(f"检查更新失败: {error_msg}")
+
+    # ═══════════════════════════════════════════════════════════════════
+    #  manifest 差分更新流程（v3.0：全量 ZIP + 成员级 Range 下载）
+    # ═══════════════════════════════════════════════════════════════════
+
+    def _on_manifest_update_available(self, rel: dict) -> None:
+        """GitHub 发现 manifest 式更新 → 启动扫描（下载 manifest + 本地哈希）。"""
+        latest_ver = rel.get("version", "")
+        # 忽略检查（与补丁链共用同一份忽略列表）
+        ignored_versions = get_ignored_patches()
+        if any(e.get("filename", "").startswith(f"github_v{latest_ver}") for e in ignored_versions):
+            logger.info("GitHub 版本 v%s 已在忽略列表中，跳过", latest_ver)
+            self._show_github_status(f"已忽略 v{latest_ver}，如需更新请在设置中重新启用")
+            return
+
+        self._show_github_status("正在检查更新（比对本地文件）...", is_progress=True)
+        self._monitor("manifest.check", f"发现 v{latest_ver}，开始差异扫描")
+
+        from .diff_downloader import ManifestScanWorker
+        self._manifest_rel = rel
+        self._manifest_scan_worker = ManifestScanWorker(rel, rel["manifest_url"], self)
+        self._manifest_scan_worker.scan_finished.connect(self._on_manifest_scan_finished)
+        self._manifest_scan_worker.scan_failed.connect(self._on_manifest_scan_failed)
+        self._manifest_scan_worker.start()
+
+    def _on_manifest_scan_failed(self, error_msg: str) -> None:
+        """manifest 差异扫描失败。"""
+        self._show_github_status("检查更新失败")
+        self._on_github_check_failed(error_msg)
+
+    def _on_manifest_scan_finished(self, result: dict) -> None:
+        """差异扫描完成 → 弹出更新对话框（含差分体积信息行）。"""
+        self._restore_github_status()
+        self._manifest_scan = result
+        manifest = result["manifest"]
+        rel = result["release"]
+        latest_ver = manifest.get("version", "")
+        current_ver = get_config_version()
+
+        # 忽略检查（扫描期间用户可能已忽略旧版本）
+        ignored_versions = get_ignored_patches()
+        if any(e.get("filename", "").startswith(f"github_v{latest_ver}") for e in ignored_versions):
+            return
+
+        needed = result["needed"]
+        deleted = result["deleted"]
+        if not needed and not deleted:
+            self._show_github_status(f"已是最新版本 v{current_ver}")
+            self._manifest_scan = None
+            return
+
+        self._monitor(
+            "manifest.found",
+            f"v{latest_ver}: {len(needed)} 个变更, {len(deleted)} 个删除, "
+            f"需下载 {result['needed_bytes']} B / 完整 {result['zip_size']} B",
+        )
+        self._show_github_status(f"● 有新版本 v{latest_ver} 可用")
+
+        # 构造 GitHubUpdateDialog 兼容的链表（单条目 + 差分信息字段）
+        chain = [{
+            "version": latest_ver,
+            "prerelease": rel.get("prerelease", False),
+            "release_notes": rel.get("release_notes", ""),
+            "html_url": rel.get("html_url", ""),
+            "size": result["needed_bytes"],
+            "diff_size": result["needed_bytes"],
+            "full_size": result["zip_size"],
+            "member_count": len(needed),
+            "deleted_count": len(deleted),
+            "current_version": current_ver,
+        }]
+
+        def on_download(_chain_data):
+            self._start_manifest_download()
+
+        def on_ignore(version):
+            add_ignored_patch(f"github_v{version}", f"GitHub v{version} 忽略")
+            self._monitor("manifest.ignore", f"v{version}")
+            self._restore_github_status()
+
+        QTimer.singleShot(300, lambda: self._show_github_chain_dialog(
+            chain, on_download, on_ignore,
+        ))
+
+    def _start_manifest_download(self) -> None:
+        """开始差分下载（后台线程，三级降级链在 worker 内自动执行）。"""
+        if self._github_updating or not self._manifest_scan:
+            return
+        from .diff_downloader import DiffDownloadWorker
+
+        result = self._manifest_scan
+        manifest = result["manifest"]
+        rel = result["release"]
+        staging_dir = get_staging_dir()
+        os.makedirs(staging_dir, exist_ok=True)
+
+        self._github_updating = True
+        self._monitor("manifest.download",
+                      f"差分下载 {len(result['needed'])} 个成员")
+        self._show_github_status("正在下载更新...", is_progress=True)
+
+        self._manifest_dl_worker = DiffDownloadWorker(
+            manifest, rel["zip_url"], result["needed"], staging_dir, self,
+        )
+        self._manifest_dl_worker.progress.connect(self._on_manifest_download_progress)
+        self._manifest_dl_worker.fallback_started.connect(self._on_manifest_fallback)
+        self._manifest_dl_worker.download_finished.connect(self._on_manifest_download_finished)
+        self._manifest_dl_worker.download_failed.connect(self._on_github_download_failed)
+        self._manifest_dl_worker.start()
+
+    def _on_manifest_download_progress(self, received: int, total: int, current: str) -> None:
+        """差分下载进度（received/total 为压缩字节数）。"""
+        pct = int(received / max(total, 1) * 100)
+        self._show_github_progress(pct, received, total)
+
+    def _on_manifest_fallback(self, reason: str) -> None:
+        """第 2 级降级：切换整包下载。"""
+        self._monitor("manifest.fallback", reason)
+        self._show_github_status("差分下载失败，正在使用完整包更新...", is_progress=True)
+
+    def _on_manifest_download_finished(self, staged_paths: list) -> None:
+        """差分下载完成 → 确认 → 进入应用流程。"""
+        self._github_updating = False
+        self._restore_github_status()
+        self._monitor("manifest.downloaded", f"{len(staged_paths)} 个成员就绪")
+
+        result = self._manifest_scan
+        if not result:
+            self._on_github_download_failed("更新信息丢失，请重新检查更新")
+            return
+
+        from components.popup_dialog import CustomDialog
+        latest_ver = result["manifest"].get("version", "")
+        CustomDialog.information(
+            self._main_window,
+            "下载完成",
+            f"更新文件已下载完成。\n\n"
+            "点击「确定」后将自动应用更新并关闭软件。\n"
+            f"请重新启动 StarDebate 以使用 v{latest_ver}。",
+        )
+        self._trigger_manifest_update()
+
+    # ── manifest 更新应用（校验 → 备份 → 覆盖 → 删除 → 清理 → 重启） ──
+
+    def _trigger_manifest_update(self) -> None:
+        """触发 manifest 更新应用流程。"""
+        if self._updating:
+            return
+        self._updating = True
+        self.update_started.emit()
+
+        self._progress_panel = UpdateProgressDialog(self._main_window)
+        self._progress_panel.cancelled.connect(self._on_cancelled)
+        self._progress_panel.show()
+
+        self._monitor("manifest.apply", "开始应用 manifest 更新")
+        self._execute_manifest_update_steps()
+
+    def _execute_manifest_update_steps(self) -> None:
+        """manifest 更新执行：校验 → 备份 → (文件已在暂存区) → 覆盖 → 删除 → 清理 → 重启。"""
+        result = self._manifest_scan or {}
+        manifest = result.get("manifest", {})
+        staged: list[str] = result.get("needed_paths") or [
+            e["path"] for e in result.get("needed", [])
+        ]
+        deleted: list[str] = result.get("deleted", [])
+        target_version = manifest.get("version", "")
+
+        def step_0():
+            """校验暂存文件 SHA256"""
+            if self._progress_panel:
+                self._progress_panel.set_step(0)
+            new_files_root = os.path.join(get_staging_dir(), _NEW_FILES_DIR)
+            sha_map = {f["path"]: f["sha256"] for f in manifest.get("files", [])}
+            failed = []
+            for rel in staged:
+                local = os.path.join(new_files_root, rel.replace("/", os.sep))
+                expected = sha_map.get(rel, "")
+                if expected and not verify_file_hash(local, expected):
+                    failed.append(rel)
+            if failed:
+                self._fail_update(f"SHA256 校验失败: {failed[0]}")
+                self._monitor("manifest.validate", f"FAILED {len(failed)} 个文件")
+                return
+            self._monitor("manifest.validate", f"通过，{len(staged)} 个文件")
+            QTimer.singleShot(100, step_1)
+
+        def step_1():
+            """备份 config/"""
+            if self._progress_panel:
+                self._progress_panel.set_step(1)
+            config_affected = any(
+                p.startswith("config/") for p in staged + deleted)
+            if config_affected:
+                backup_path = backup_config_dir(get_config_version())
+                if backup_path:
+                    self._monitor("manifest.backup",
+                                  f"配置已备份至 {os.path.basename(backup_path)}")
+                else:
+                    self._monitor("manifest.backup", "警告：备份失败")
+            else:
+                self._monitor("manifest.backup", "跳过（无 config 变更）")
+            QTimer.singleShot(100, step_2)
+
+        def step_2():
+            """文件已在暂存区（差分下载时逐成员落盘）"""
+            if self._progress_panel:
+                self._progress_panel.set_step(2)
+            self._progress_panel.set_custom_status("更新文件已就绪...", 40)
+            self._monitor("manifest.staged", f"{len(staged)} 个文件已在暂存区")
+            QTimer.singleShot(100, step_3)
+
+        def step_3():
+            """覆盖文件（锁定的 exe/dll/pyd 走改名延迟替换，config.json 字段级合并）"""
+            if self._progress_panel:
+                self._progress_panel.set_step(3)
+            self._progress_panel.set_custom_status("正在覆盖文件...", 65)
+
+            new_files_root = os.path.join(get_staging_dir(), _NEW_FILES_DIR)
+            copied = 0
+            skipped = 0
+            renamed = []
+            for rel in staged:
+                src = os.path.join(new_files_root, rel.replace("/", os.sep))
+                dst = os.path.join(self._project_root, rel.replace("/", os.sep))
+                try:
+                    if rel == "config/config.json":
+                        # 字段级合并：保留用户设置，强制更新 version 等白名单键
+                        _merge_json_file(src, dst)
+                        copied += 1
+                        continue
+                    if rel.lower().endswith((".exe", ".dll", ".pyd")):
+                        ok, mode = replace_locked_file(src, dst)
+                        if ok:
+                            copied += 1
+                            if mode == "renamed":
+                                renamed.append(rel)
+                        else:
+                            skipped += 1
+                        continue
+                    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+                    shutil.copy2(src, dst)
+                    copied += 1
+                except OSError as e:
+                    logger.error("覆盖失败 (%s): %s", rel, e)
+                    skipped += 1
+
+            self._monitor("manifest.files", f"覆盖 {copied} 个，跳过 {skipped} 个")
+            if renamed:
+                self._monitor("manifest.locked",
+                              f"改名延迟替换: {', '.join(renamed[:5])}")
+            QTimer.singleShot(100, step_4)
+
+        def step_4():
+            """删除新版本中已移除的旧文件（依据已安装 manifest 推导）"""
+            if self._progress_panel:
+                self._progress_panel.set_step(4)
+                self._progress_panel.set_custom_status("正在删除旧文件...", 90)
+            delete_paths = [p for p in deleted if not is_excluded_path(p)]
+            if delete_paths:
+                n_del, n_fail = execute_deletes(delete_paths, self._project_root)
+                self._monitor("manifest.delete",
+                              f"删除 {n_del} 个旧文件，{n_fail} 个失败")
+            else:
+                self._monitor("manifest.delete", "无删除操作")
+            QTimer.singleShot(100, step_5)
+
+        def step_5():
+            """清理 __pycache__"""
+            if self._progress_panel:
+                self._progress_panel.set_step(4)
+                self._progress_panel.set_custom_status("正在清理缓存...", 95)
+            cleaned = clean_pycache()
+            self._monitor("manifest.pycache", f"清理 {cleaned} 个 __pycache__ 目录")
+            QTimer.singleShot(100, step_6)
+
+        def step_6():
+            """写入版本号 + 持久化已安装 manifest + 触发软重启"""
+            if self._progress_panel:
+                self._progress_panel.complete()
+
+            set_config_version(target_version)
+            save_installed_manifest(manifest)
+            state = {
+                "status": "files_replaced",
+                "target_version": target_version,
+                "patch_filename": f"manifest_{target_version}",
+                "patch_path": "",
+                "has_backup": any(p.startswith("config/") for p in staged + deleted),
+                "has_config_changes": any(p.startswith("config/") for p in staged),
+                "started_at": _time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            write_update_state(state)
+            self._monitor("manifest.restart",
+                          f"manifest 更新完成，准备软重启至 v{target_version}")
+            QTimer.singleShot(800, self._trigger_restart)
+
+        step_0()
 
     # ── GitHub 链式下载流程 ────────────────────────────────────────────
 
