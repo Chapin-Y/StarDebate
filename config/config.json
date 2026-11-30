@@ -10,5 +10,6 @@
     "debug_console"
   ],
   "auto_save_on_switch": true,
-  "show_nav_labels": false
+  "show_nav_labels": false,
+  "update_beta_channel": true
 }
