@@ -257,29 +257,16 @@ def deploy():
 
 
 def write_iss():
-    prev_iss = None
-    for v in ["v6_3_2", "v6_3_0", "v6_2_10"]:
-        p = os.path.join(ROOT, "Packaged", v, "StarDebate_Setup.iss")
-        if os.path.exists(p):
-            prev_iss = p
-            break
-    if not prev_iss:
-        print("WARN: No previous ISS found, skipping ISS generation")
+    template = os.path.join(ROOT, "tools", "StarDebate_Setup.iss.template")
+    if not os.path.exists(template):
+        print("WARN: tools/StarDebate_Setup.iss.template 不存在，跳过 ISS 生成")
         return None
-    with open(prev_iss, "r", encoding="utf-8") as f:
+    with open(template, "r", encoding="utf-8") as f:
         content = f.read()
     import re
     m = re.search(r'#define MyAppVersion "([^"]+)"', content)
     if m:
         content = content.replace(m.group(1), VER)
-    # 确保 extensions/ 和 plugins/ 被 ISS 排除
-    for kw in ['Source: "extensions', 'Source: "plugins\\*"']:
-        if kw in content:
-            idx = content.find(kw)
-            line_start = content.rfind("\n", 0, idx) + 1
-            line_end = content.find("\n", idx)
-            if line_end == -1: line_end = len(content)
-            content = content[:line_start] + content[line_end:]
     dst = os.path.join(OUT, "StarDebate_Setup.iss")
     with open(dst, "w", encoding="utf-8") as f:
         f.write(content)

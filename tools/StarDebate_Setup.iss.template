@@ -1,0 +1,58 @@
+; StarDebate ★ 辩之星 安装包模板
+; 版本号由 tools/gen_release.py 的 prepare_iss() 自动替换，勿手工改
+#define MyAppName "StarDebate ★ 辩之星"
+#define MyAppVersion "6.6.1"
+#define MyAppPublisher "StarDebate"
+#define MyAppURL "https://github.com/Chapin-Y/StarDebate"
+#define MyAppExeName "StarDebate.exe"
+#define MyAppIcon "StarDebate.ico"
+
+[Setup]
+AppId={{E8B6F9A1-3D4C-4F2A-9B7C-1D8E5F6A0B3C}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} v{#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}
+DefaultDirName={autopf}\StarDebate
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+AllowNoIcons=yes
+OutputDir=.
+OutputBaseFilename=StarDebate_v{#MyAppVersion}_Setup
+SetupIconFile={#MyAppIcon}
+UninstallDisplayIcon={app}\{#MyAppExeName}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=yes
+RestartApplications=no
+
+[Tasks]
+Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
+
+[Files]
+Source: "StarDebate.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "*.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "StarDebate.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "workers\*"; DestDir: "{app}\workers"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "components\*"; DestDir: "{app}\components"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "custom_formats\*"; DestDir: "{app}\custom_formats"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "plugin_manager\*"; DestDir: "{app}\plugin_manager"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "icon\*"; DestDir: "{app}\icon"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "style\*"; DestDir: "{app}\style"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "qfluentwidgets\*"; DestDir: "{app}\qfluentwidgets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "qframelesswindow\*"; DestDir: "{app}\qframelesswindow"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "darkdetect\*"; DestDir: "{app}\darkdetect"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "启动 StarDebate"; Flags: nowait postinstall skipifsilent
