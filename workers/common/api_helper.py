@@ -59,6 +59,27 @@ class _WebErrorResponse(_WebResponse):
         super().__init__(error_text, status_code=500)
 
 
+class _PausedResponse:
+    """AI 暂停期间的伪响应对象。
+
+    保持与 requests.Response 的最小兼容接口，使各 Worker 既有的
+    ``resp.status_code`` / ``resp.json()`` / ``resp.text`` 分支无需修改。
+    """
+
+    status_code = 503
+    reason = "AI Paused"
+
+    def __init__(self, message: str):
+        self._message = message
+
+    def json(self):
+        raise ValueError(self._message)
+
+    @property
+    def text(self):
+        return self._message
+
+
 # ── Provider Type 常量 ──
 PROVIDER_AUTO = "auto"       # 自动检测
 PROVIDER_API = "api"         # API 模式
@@ -120,6 +141,30 @@ def monitored_api_post(
     Returns:
         (response_obj, elapsed_ms): requests.Response 或 _WebResponse
     """
+    # ── 全局 AI 暂停闸门 ──
+    # 命中「与 API / AI 有关」监视钩子：暂停期间不发起任何网络请求，
+    # 返回伪 503 响应复用各 Worker 既有错误处理路径。
+    try:
+        from workers.ai_control.ai_state import PAUSED_MESSAGE, get_ai_state
+        ai_state = get_ai_state()
+        if ai_state.is_paused():
+            ai_state.notify_blocked(feature_name)
+            mgr = _get_monitor_mgr()
+            if mgr:
+                mgr.log_api_result(
+                    endpoint=endpoint or "ai_paused",
+                    method="POST",
+                    status_code=503,
+                    duration_ms=0,
+                    request_summary=f"功能:{feature_name}",
+                    error="AI 已暂停，请求未发出",
+                )
+            _logger.info("AI 已暂停，拦截调用: feature=%s", feature_name)
+            return _PausedResponse(PAUSED_MESSAGE), 0.0
+    except Exception:
+        # 状态模块异常时不影响正常 AI 调用
+        _logger.debug("AI 暂停状态检查失败，继续请求", exc_info=True)
+
     provider_type = _resolve_provider_type(api_config)
 
     # ── Web AI 路由 ──

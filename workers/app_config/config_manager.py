@@ -47,7 +47,13 @@ class AppConfigManager:
 
     def load_full_config(self) -> dict:
         """加载完整配置文件，缺失字段使用默认值"""
-        defaults = {"version": "1.0.0", "last_project": "", "theme": self.DEFAULT_THEME, "simplify_tree_names": True}
+        defaults = {
+            "version": "1.0.0",
+            "last_project": "",
+            "theme": self.DEFAULT_THEME,
+            "simplify_tree_names": True,
+            "show_ai_status_button": False,
+        }
         if not os.path.isfile(self.CONFIG_FILE):
             return defaults
         try:

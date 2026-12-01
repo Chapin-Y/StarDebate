@@ -1051,6 +1051,9 @@ if success:
 **异常**：
 - `ValueError` — messages 格式错误
 - `RuntimeError` — API 未配置、网络错误或调用失败
+- `RuntimeError` — AI 已被用户全局暂停（HTTP 503，错误信息含「AI 已暂停」）
+
+> **全局暂停说明（v6.7.0+）**：用户在「设置 → API 配置 → AI 总开关」或左侧导航栏 AI 状态按钮暂停 AI 后，所有 AI 请求（包括插件的 `api.call_ai()`）都会被统一拦截，不会发出网络请求。插件无需自行处理，按既有 `RuntimeError` 分支提示用户即可；暂停状态仅本次运行有效，重启后自动恢复。
 
 **示例 1：基础调用**
 
