@@ -1,6 +1,6 @@
 # StarDebate 主题开发文档
 
-> 版本：v2.0 | 更新时间：2026-06-08
+> 版本：v2.1 | 更新时间：2026-12-01
 
 ---
 
@@ -182,7 +182,7 @@ accent_pink, accent_yellow, accent_red
 | `title_bar.qss` | 自定义标题栏 + 顶部导航 | `#titleBar`, `#titleIcon`, `#titleDragArea`, `#minBtn`, `#maxBtn`, `#closeBtn`, `#topNavBtn`, `#topNavMenu` |
 | `nav_bar.qss` | 左右导航栏 | `#navPanel`, `#navToggleBtn` |
 | `structure.qss` | 结构树面板 | `#structurePanel`, `#structSideBtn`, `#aiStructBtn`, `#smallBtn` |
-| `settings.qss` | 仅 legacy 设置页（`ui_kit="legacy"`） | `#settingsPage`, 旧式导航按钮等；Fluent 页不加载此文件，颜色由 `qconfig` 桥接 |
+| `settings.qss` | 仅 legacy 设置页（`ui_kit="legacy"`） | `#settingsPage`, 旧式导航按钮等；Fluent 页不加载此文件，颜色由 `qconfig` 桥接，详见 [设置页开发指南](settings_page_dev_guide.md) |
 | `ref_doc.qss` | 资料稿卡 + 导入对话框 | `#refDocSearch`, `#refCardsScroll`, `#refCardsContainer`, `#refCard`, `#refCardIndex`, `#refCardSection*`, `#refDocImport*` |
 | `speech_editor.qss` | 一辩稿编辑器 | `#keywordBar`, `#keywordContainer`, `#keywordCard`, `#cardBtn`, `#addKeywordBtn`, `#speechContextMenu` |
 | `tournament.qss` | 赛程管理 | `#formatBrowseTab`, `#formatList`, `#formatDetailScroll`, `#assignNavBtn`, `#assignFormatCombo`, `#assignFormatBtn`, `#assignFormatSaveBtn`, `#positionCard`, `#formatAddBtn` |
@@ -210,6 +210,8 @@ accent_pink, accent_yellow, accent_red
 ### 4.2 objectName 规范
 
 项目中所有需要 QSS 控制的控件均设置了 `objectName`，QSS 通过 **ID 选择器**（`#objectName`）匹配。编写 QSS 时应优先使用 ID 选择器而非类型选择器，以保证样式精确隔离。
+
+> ⚠️ v6.6.0 起设置页为 Fluent 实现，不再使用下表中的 `#settingsCard` / `#settingsLabel` 等设置页 objectName；这些名称仅对 `ui_kit="legacy"` 页面有效。Fluent 页布局见 [设置页开发指南](settings_page_dev_guide.md)。
 
 常用 objectName 示例：
 
