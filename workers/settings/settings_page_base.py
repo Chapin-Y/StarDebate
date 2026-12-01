@@ -46,12 +46,15 @@ class SettingsPageInfo:
                  create_widget_fn=None, collect_config_fn=None):
         self.page_id = page_id
         self.name = meta.get("name", page_id)
-        self.icon = meta.get("icon", "📄")
+        self.icon = meta.get("icon", "unknown.svg")
         self.order = meta.get("order", 100)
         self.author = meta.get("author", "")
         self.version = meta.get("version", "1.0.0")
 
-        ui_kit = meta.get("ui_kit", "fluent")
+        # 内置页默认 Fluent；插件页（含绕过 PluginManager 直接注册的）
+        # 默认 legacy，避免 SiUI 页面被当成 Fluent 页而丢失样式。
+        default_kit = "legacy" if plugin_id else "fluent"
+        ui_kit = meta.get("ui_kit", default_kit)
         if ui_kit not in ("fluent", "legacy"):
             _logger.warning("设置页 %s 的 ui_kit=%r 非法，回退 legacy", page_id, ui_kit)
             ui_kit = "legacy"

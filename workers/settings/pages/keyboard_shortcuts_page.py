@@ -186,11 +186,20 @@ class KeyboardShortcutsPage(SettingsPageBase):
         self._rows: dict[str, ShortcutRow] = {}
         self._cards: dict[str, ShortcutCard] = {}
 
-        self._search_input = SearchLineEdit(self)
+        search_row = QWidget(self)
+        search_layout = QHBoxLayout(search_row)
+        search_layout.setContentsMargins(0, 0, 0, 0)
+        search_layout.setSpacing(8)
+        self._search_input = SearchLineEdit(search_row)
         self._search_input.setPlaceholderText("搜索功能、快捷键或分类...")
         self._search_input.setFixedHeight(36)
         self._search_input.textChanged.connect(self._on_search_changed)
-        self.add_widget(self._search_input)
+        search_layout.addWidget(self._search_input, 1)
+        reset_all_button = PushButton("全部重置", search_row)
+        reset_all_button.setFixedSize(104, 36)
+        reset_all_button.clicked.connect(self._on_reset_all)
+        search_layout.addWidget(reset_all_button)
+        self.add_widget(search_row)
 
         self._cards_layout = QVBoxLayout()
         self._cards_layout.setContentsMargins(0, 0, 0, 0)

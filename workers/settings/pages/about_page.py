@@ -8,11 +8,10 @@ import os
 import traceback
 
 from PyQt5.QtCore import QTimer
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, PushButton, SettingCard
 
 from components.popup_dialog import CustomDialog
-from components.res_path import get_resource_root
 from workers.settings.fluent import ButtonRow, SettingsPageBase, switch_row
 from workers.settings.fluent.icons import page_icon
 from workers.updater.update_utils import (

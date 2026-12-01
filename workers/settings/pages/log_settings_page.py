@@ -18,7 +18,6 @@ from components.res_path import get_resource_root
 from workers.settings.fluent import (
     SettingsPageBase,
     double_spin_row,
-    hint_label,
     spin_row,
     switch_row,
 )
