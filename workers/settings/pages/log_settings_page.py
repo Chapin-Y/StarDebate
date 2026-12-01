@@ -17,12 +17,11 @@ import os
 import logging
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout,
+    QWidget, QVBoxLayout,
 )
 
 # PyQt-SiliconUI 组件
 from siui.components.widgets import SiLabel
-from siui.components.button import SiSwitchRefactor
 from siui.components.editbox import SiSpinBox, SiDoubleSpinBox
 from siui.core import SiColor, SiGlobal
 from siui.gui.font import SiFont
@@ -34,7 +33,9 @@ from workers.settings.pages._page_utils import (
     safe_set_style_data,
     safe_create_card,
     add_silabel,
-    make_transparent_row,
+    add_subheading,
+    add_log_switch_row,
+    add_advanced_field,
 )
 
 _logger = logging.getLogger("StarDebate.settings.log_settings")
@@ -163,61 +164,6 @@ CHRONICLE_CATEGORY_EXAMPLES = {
 }
 
 
-# ═══════════════════════════════════════
-#  辅助函数 — 构建 SiSwitchRefactor 行
-# ═══════════════════════════════════════
-
-def _add_switch_row(card, label_text: str, checked: bool,
-                    description: str = "",
-                    accent_color: str = None):
-    """在卡片中构建一行: 左标签 + 右开关 + 可选描述。
-
-    accent_color 为开启态背景色，默认取主题 accent_blue。
-    Returns:
-        SiSwitchRefactor: 创建的开关控件
-    """
-    if accent_color is None:
-        accent_color = tc("accent_blue")
-
-    row = make_transparent_row(card)
-    row_layout = QHBoxLayout(row)
-    row_layout.setContentsMargins(0, 4, 0, 0)
-    row_layout.setSpacing(8)
-
-    lbl = SiLabel(row)
-    lbl.setText(label_text)
-    lbl.setTextColor(lbl.getColor(SiColor.TEXT_B))
-    lbl.setFont(SiFont.getFont(size=14))
-    lbl.setStyleSheet("background: transparent;")
-    lbl.setFixedHeight(28)
-    row_layout.addWidget(lbl, stretch=1)
-
-    sw = SiSwitchRefactor(row)
-    sw.setChecked(checked)
-    # SiSwitchRefactor 的视觉由 _progress 控制，setChecked 仅改内部状态不触发 clicked/动画
-    sw._progress = 1.0 if checked else 0.0
-    safe_set_style_data(sw, "background_color_starting", accent_color)
-    safe_set_style_data(sw, "background_color_ending", accent_color)
-    safe_set_style_data(sw, "frame_color", tc("border"))
-    safe_set_style_data(sw, "thumb_color_checked", "white")
-    safe_set_style_data(sw, "thumb_color_unchecked", tc("muted"))
-    row_layout.addWidget(sw)
-
-    card.addWidget(row)
-
-    if description:
-        desc = SiLabel(card)
-        desc.setText(description)
-        desc.setTextColor(desc.getColor(SiColor.TEXT_C))
-        desc.setFont(SiFont.getFont(size=12))
-        desc.setStyleSheet("background: transparent;")
-        desc.setWordWrap(True)
-        desc.setFixedHeight(20)
-        card.addWidget(desc)
-
-    return sw
-
-
 def _set_spin_style(spin):
     """对 SiSpinBox/SiDoubleSpinBox 应用主题色。"""
     safe_set_style_data(spin, "title_background_color", tc("surface"))
@@ -272,20 +218,20 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     cfg = current_config or get_default_config()
 
     # ── 页标题 (H1: 20px) ──
-    add_silabel(page, "日志设置", SiColor.TEXT_A, font_size=20)
-    add_silabel(page, "统一管理调试监视、起居注、日志服务、底层事件开关",
+    add_silabel(page, "日志设置", SiColor.TEXT_A, font_size=22)
+    add_silabel(page, "统一管理调试监视、起居注、日志服务与底层事件开关",
                 SiColor.TEXT_C, word_wrap=True, font_size=13)
 
     # ═══════════════════════════════════════
     #  ① 日志系统总开关
     # ═══════════════════════════════════════
     master_card = safe_create_card(page)
-    add_silabel(master_card, "日志系统总开关", SiColor.TEXT_B, font_size=16)
+    add_silabel(master_card, "日志系统总开关", SiColor.TEXT_A, font_size=18)
     add_silabel(master_card,
                 "关闭后将禁用所有日志监视与起居注（LogService 进程不受影响）",
                 SiColor.TEXT_C, word_wrap=True, font_size=12)
 
-    cb_master = _add_switch_row(
+    cb_master = add_log_switch_row(
         master_card, "启用日志系统",
         cfg.get("master_enabled", True),
     )
@@ -298,12 +244,11 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     monitors = monitor_cfg.get("monitors", {})
 
     monitor_card = safe_create_card(page)
-    add_silabel(monitor_card, "调试监视 (DebugMonitor)", SiColor.TEXT_B, font_size=16)
-    add_silabel(monitor_card,
-                "标签: [VAR] [FUNC] [PLUGIN] [API] [AI]",
+    add_silabel(monitor_card, "调试监视", SiColor.TEXT_A, font_size=18)
+    add_silabel(monitor_card, "DebugMonitor · 标签: [VAR] [FUNC] [PLUGIN] [API] [AI]",
                 SiColor.TEXT_C, word_wrap=True, font_size=12)
 
-    cb_monitor_enabled = _add_switch_row(
+    cb_monitor_enabled = add_log_switch_row(
         monitor_card, "启用调试监视",
         monitor_cfg.get("enabled", False),
     )
@@ -312,7 +257,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     monitor_checkboxes = {}
     for mtype in ["variable_watch", "function_watch", "plugin_watch",
                   "api_watch", "ai_watch"]:
-        cb = _add_switch_row(
+        cb = add_log_switch_row(
             monitor_card,
             MONITOR_LABELS_CN.get(mtype, mtype),
             monitors.get(mtype, False),
@@ -327,7 +272,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     spin_min_dur.setSingleStep(100)
     spin_min_dur.setValue(monitor_cfg.get("function_min_duration_ms", 0))
     _set_spin_style(spin_min_dur)
-    monitor_card.addWidget(spin_min_dur)
+    add_advanced_field(monitor_card, "函数最低耗时阈值 (ms)", spin_min_dur)
 
     layout.addWidget(monitor_card)
 
@@ -338,12 +283,11 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     categories = chronicle_cfg.get("categories_active", {})
 
     chronicle_card = safe_create_card(page)
-    add_silabel(chronicle_card, "起居注 (ActivityChronicle)", SiColor.TEXT_B, font_size=16)
-    add_silabel(chronicle_card,
-                "标签: [CRON] — 自动记录操作成功/失败，无需修改代码",
+    add_silabel(chronicle_card, "起居注", SiColor.TEXT_A, font_size=18)
+    add_silabel(chronicle_card, "ActivityChronicle · 标签: [CRON] — 自动记录操作成功/失败，无需修改代码",
                 SiColor.TEXT_C, word_wrap=True, font_size=12)
 
-    cb_chronicle_enabled = _add_switch_row(
+    cb_chronicle_enabled = add_log_switch_row(
         chronicle_card, "启用起居注 [CRON]",
         chronicle_cfg.get("enabled", True),
     )
@@ -351,7 +295,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     # 4 类别独立开关
     chronicle_checkboxes = {}
     for cat in ["feature", "plugin", "api", "ai"]:
-        cb = _add_switch_row(
+        cb = add_log_switch_row(
             chronicle_card,
             CHRONICLE_CATEGORIES_CN.get(cat, cat),
             categories.get(cat, True),
@@ -360,6 +304,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         chronicle_checkboxes[cat] = cb
 
     # 最低记录耗时
+    add_subheading(chronicle_card, "── 高级选项 ──")
     spin_chron_dur = SiSpinBox(chronicle_card, title="最低记录耗时 (ms)")
     spin_chron_dur.setMinimum(0)
     spin_chron_dur.setMaximum(60000)
@@ -368,17 +313,10 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     _set_spin_style(spin_chron_dur)
     chronicle_card.addWidget(spin_chron_dur)
 
-    # 崩溃定位增强 (H3: 14px)
-    crash_title = SiLabel(chronicle_card)
-    crash_title.setText("崩溃定位增强 (v2.7.0)")
-    crash_title.setTextColor(crash_title.getColor(SiColor.TEXT_B))
-    crash_title.setFont(SiFont.getFont(size=14))
-    crash_title.setStyleSheet("background: transparent;")
-    crash_title.setFixedHeight(24)
-    chronicle_card.addWidget(crash_title)
+    add_subheading(chronicle_card, "── 崩溃定位增强 ──")
 
     # 完整 traceback 开关
-    cb_capture_tb = _add_switch_row(
+    cb_capture_tb = add_log_switch_row(
         chronicle_card, "捕获完整异常堆栈",
         chronicle_cfg.get("capture_traceback", True),
         description="记录未处理异常的完整 traceback 到起居注日志",
@@ -401,18 +339,17 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     service_cfg = cfg.get("log_service", {})
 
     service_card = safe_create_card(page)
-    add_silabel(service_card, "日志服务 (LogService)", SiColor.TEXT_B, font_size=16)
-    add_silabel(service_card,
-                "日志文件的存储与清理策略",
+    add_silabel(service_card, "日志服务", SiColor.TEXT_A, font_size=18)
+    add_silabel(service_card, "LogService · 日志文件的存储与清理策略",
                 SiColor.TEXT_C, word_wrap=True, font_size=12)
 
-    cb_auto_clean = _add_switch_row(
+    cb_auto_clean = add_log_switch_row(
         service_card, "自动清理过期日志",
         service_cfg.get("auto_clean", True),
         description="启动时自动删除 docs/log/ 下超过 7 天的 debug_*.log 文件",
     )
 
-    cb_keep_normal = _add_switch_row(
+    cb_keep_normal = add_log_switch_row(
         service_card, "保留正常退出日志",
         service_cfg.get("keep_normal_exit_log", False),
         description="程序正常退出时保留日志文件（关闭时正常退出将自动删除日志）",

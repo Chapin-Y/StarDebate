@@ -7,12 +7,11 @@ import logging
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout,
+    QWidget, QVBoxLayout, QBoxLayout,
 )
 
 # PyQt-SiliconUI 组件
 from siui.components.widgets import SiLabel
-from siui.components.button import SiSwitchRefactor
 from siui.components.editbox import SiSpinBox
 from siui.components.container import SiPanelCard
 from siui.core import SiColor, SiGlobal
@@ -22,7 +21,8 @@ from components.theme_colors import tc
 from workers.settings.pages._page_utils import (
     safe_set_style_data,
     add_silabel,
-    make_transparent_row,
+    add_subheading,
+    add_log_switch_row,
 )
 
 _logger = logging.getLogger("StarDebate.settings.native_log")
@@ -53,59 +53,6 @@ NATIVE_RESOURCE_LABELS = {
 NATIVE_ADV_LABELS = {
     "max_per_second": ("同源节流", "条/秒", 1, 500, 10, 50),
 }
-
-
-# ═══════════════════════════════════════
-#  辅助
-# ═══════════════════════════════════════
-
-def _add_switch_row(card, label_text: str, checked: bool,
-                    description: str = "",
-                    accent_color: str = None):
-    """在卡片中构建一行: 左标签 + 右开关 + 可选描述。
-
-    accent_color 为开启态背景色，默认取主题 accent_blue。
-    """
-    if accent_color is None:
-        accent_color = tc("accent_blue")
-
-    row = make_transparent_row(card)
-    row_layout = QHBoxLayout(row)
-    row_layout.setContentsMargins(0, 4, 0, 0)
-    row_layout.setSpacing(8)
-
-    lbl = SiLabel(row)
-    lbl.setText(label_text)
-    lbl.setTextColor(lbl.getColor(SiColor.TEXT_B))
-    lbl.setFont(SiFont.getFont(size=14))
-    lbl.setStyleSheet("background: transparent;")
-    lbl.setFixedHeight(28)
-    row_layout.addWidget(lbl, stretch=1)
-
-    sw = SiSwitchRefactor(row)
-    sw.setChecked(checked)
-    # SiSwitchRefactor 的视觉由 _progress 控制，setChecked 仅改内部状态不触发 clicked/动画
-    sw._progress = 1.0 if checked else 0.0
-    safe_set_style_data(sw, "background_color_starting", accent_color)
-    safe_set_style_data(sw, "background_color_ending", accent_color)
-    safe_set_style_data(sw, "frame_color", tc("border"))
-    safe_set_style_data(sw, "thumb_color_checked", "white")
-    safe_set_style_data(sw, "thumb_color_unchecked", tc("muted"))
-    row_layout.addWidget(sw)
-
-    card.addWidget(row)
-
-    if description:
-        desc = SiLabel(card)
-        desc.setText(description)
-        desc.setTextColor(desc.getColor(SiColor.TEXT_C))
-        desc.setFont(SiFont.getFont(size=12))
-        desc.setStyleSheet("background: transparent;")
-        desc.setWordWrap(True)
-        desc.setFixedHeight(20)
-        card.addWidget(desc)
-
-    return sw
 
 
 def _set_spin_style(spin):
@@ -149,33 +96,25 @@ def build_native_event_card(current_config: dict) -> tuple:
         card.muteStretchWidget()
     card.setContentsMargins(20, 18, 20, 18)
 
-    # ── 标题 (H2: 16px / Caption: 12px) ──
-    add_silabel(card, "底层事件记录 (Native Event Logging)", SiColor.TEXT_B, font_size=16)
+    add_silabel(card, "底层事件记录", SiColor.TEXT_A, font_size=18)
     add_silabel(card,
-                "标签: [NATIVE] [THREAD] [RES] [EXT] — 捕获比起居注更底层的信号源",
+                "Native Event Logging · 标签: [NATIVE] [THREAD] [RES] [EXT] — 捕获比起居注更底层的信号源",
                 SiColor.TEXT_C, word_wrap=True, font_size=12)
 
     # ── 总开关 ──
-    sw_master = _add_switch_row(
+    sw_master = add_log_switch_row(
         card, "启用底层事件记录",
         native_cfg.get("enabled", True),
         description="关闭后所有钩子和监视器静默跳过",
     )
     controls["sw_native_enabled"] = sw_master
 
-    # ── 钩子开关分组 (H3: 14px) ──
-    hooks_title = SiLabel(card)
-    hooks_title.setText("── 钩子开关 (Hooks) ──")
-    hooks_title.setTextColor(hooks_title.getColor(SiColor.TEXT_B))
-    hooks_title.setFont(SiFont.getFont(size=14))
-    hooks_title.setStyleSheet("background: transparent;")
-    hooks_title.setFixedHeight(24)
-    card.addWidget(hooks_title)
+    add_subheading(card, "── 钩子开关 · Hooks ──")
 
     hooks_cfg = native_cfg.get("hooks", {})
     hook_switches = {}
     for hook_key, (label, desc) in NATIVE_HOOK_LABELS.items():
-        sw = _add_switch_row(
+        sw = add_log_switch_row(
             card, label,
             hooks_cfg.get(hook_key, True),
             description=desc,
@@ -183,14 +122,7 @@ def build_native_event_card(current_config: dict) -> tuple:
         hook_switches[hook_key] = sw
     controls["hook_switches"] = hook_switches
 
-    # ── 线程监视分组 (H3: 14px) ──
-    thread_title = SiLabel(card)
-    thread_title.setText("── 线程监视 ──")
-    thread_title.setTextColor(thread_title.getColor(SiColor.TEXT_B))
-    thread_title.setFont(SiFont.getFont(size=14))
-    thread_title.setStyleSheet("background: transparent;")
-    thread_title.setFixedHeight(24)
-    card.addWidget(thread_title)
+    add_subheading(card, "── 高级选项 · 线程监视 ──")
 
     thread_cfg = native_cfg.get("thread_monitor", {})
     for key, (label, suffix, min_v, max_v, step, default) in NATIVE_THREAD_LABELS.items():
@@ -204,14 +136,7 @@ def build_native_event_card(current_config: dict) -> tuple:
         card.addWidget(spin)
         controls[f"spin_{key}"] = spin
 
-    # ── 资源监视分组 (H3: 14px) ──
-    res_title = SiLabel(card)
-    res_title.setText("── 资源监视 ──")
-    res_title.setTextColor(res_title.getColor(SiColor.TEXT_B))
-    res_title.setFont(SiFont.getFont(size=14))
-    res_title.setStyleSheet("background: transparent;")
-    res_title.setFixedHeight(24)
-    card.addWidget(res_title)
+    add_subheading(card, "── 资源监视 ──")
 
     res_cfg = native_cfg.get("resource_monitor", {})
     for key, (label, suffix, min_v, max_v, step, default) in NATIVE_RESOURCE_LABELS.items():
@@ -225,14 +150,7 @@ def build_native_event_card(current_config: dict) -> tuple:
         card.addWidget(spin)
         controls[f"spin_{key}"] = spin
 
-    # ── 高级分组 (H3: 14px) ──
-    adv_title = SiLabel(card)
-    adv_title.setText("── 高级 ──")
-    adv_title.setTextColor(adv_title.getColor(SiColor.TEXT_B))
-    adv_title.setFont(SiFont.getFont(size=14))
-    adv_title.setStyleSheet("background: transparent;")
-    adv_title.setFixedHeight(24)
-    card.addWidget(adv_title)
+    add_subheading(card, "── 高级选项 · 日志节流 ──")
 
     throttle_cfg = native_cfg.get("throttle", {})
     for key, (label, suffix, min_v, max_v, step, default) in NATIVE_ADV_LABELS.items():
