@@ -95,10 +95,11 @@ def _get_main_window():
 PAGE_INFO = {
     "id": "api_config",
     "name": "API 配置",
-    "icon": "api",
+    "icon": "api.svg",
     "order": 10,
     "author": "StarDebate",
     "version": "3.1.0",
+    "ui_kit": "legacy",
 }
 
 PAGE_CONFIG = {

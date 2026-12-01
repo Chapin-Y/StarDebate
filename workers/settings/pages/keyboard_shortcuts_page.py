@@ -32,6 +32,7 @@ PAGE_INFO = {
     "order": 45,
     "author": "StarDebate",
     "version": "1.0.0",
+    "ui_kit": "legacy",
 }
 
 PAGE_CONFIG = {

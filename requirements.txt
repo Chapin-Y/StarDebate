@@ -4,6 +4,7 @@
 
 # ===== UI 框架 =====
 PyQt5>=5.15.0
+PyQt-Fluent-Widgets==1.11.3
 
 # ===== 网络 / 加密 =====
 requests>=2.28.0
