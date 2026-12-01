@@ -246,6 +246,7 @@ class KeyboardShortcutsPage(SettingsPageBase):
 
     def _on_search_changed(self, text: str):
         query = text.strip().lower()
+        matched_categories = set()
         for shortcut_id, row in self._rows.items():
             data = row._data
             haystack = " ".join((
@@ -254,13 +255,14 @@ class KeyboardShortcutsPage(SettingsPageBase):
                 data.get("category", ""),
                 data.get("source", ""),
             )).lower()
-            row.setVisible(not query or query in haystack)
-        for card in self._cards.values():
-            visible = any(
-                row.isVisible() and row.parent() is card
-                for row in self._rows.values()
-            )
-            card.setVisible(visible)
+            matched = not query or query in haystack
+            row.setVisible(matched)
+            if matched:
+                matched_categories.add(data.get("category") or "其他")
+        # 不能用 row.isVisible() 判断：页面首次构建时父级尚未显示，
+        # 所有行都是不可见，会把分类卡片全部隐藏且不再恢复。
+        for category, card in self._cards.items():
+            card.setVisible(category in matched_categories)
         QTimer.singleShot(0, self._refresh_height)
 
     def _refresh_height(self):
