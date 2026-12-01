@@ -207,10 +207,11 @@ my_plugin/
 # PAGE_INFO: 页面元信息（必需）
 PAGE_INFO = {
     "name": "计时器设置",     # 导航栏显示名称
-    "icon": "⏱",            # 导航栏图标（emoji）
+    "icon": "timer.svg",     # 导航图标（icon/common/ 下的 SVG 文件名）
     "order": 150,            # 排序（建议 100+，避免与内置页冲突）
     "author": "张三",        # 作者名
     "version": "1.0.0",      # 版本号
+    "ui_kit": "fluent",      # 页面 UI 风格：fluent（推荐）/ legacy（兼容兜底）
 }
 
 # PAGE_CONFIG: 页面参数配置（可选）
@@ -235,22 +236,28 @@ def get_default_config() -> dict:
     ...
 ```
 
+**`ui_kit` 页面风格（v6.6.0 起）**
+
+- `"fluent"`：唯一官方支持路径。页面应使用 PyQt-Fluent-Widgets 的 `SettingCardGroup` / `SettingCard` 构建；设置窗口不会给该页叠加 `settings.qss`，明暗与强调色由全局 `qconfig` 自动跟随项目主题。
+- `"legacy"`：兼容兜底。用于尚未迁移的存量插件，页面容器会叠加 `settings.qss`，可用 `#settingsCard` / `#settingsLabel` 等旧 objectName。
+- 插件通过 `settings.py` 自动扫描注册时，若未声明 `ui_kit`，按 `legacy` 处理；通过 `api.register_settings_page()` 显式注册时同理。新插件请显式写 `"ui_kit": "fluent"`。
+- `icon` 请填写 `icon/common/` 下的 SVG 文件名（如 `timer.svg`），不要使用 emoji；未知文件名会回退为 `unknown.svg`。
+
 ### 2.4 settings.py 完整示例
 
 ```python
-"""我的插件 - 设置页"""
+"""我的插件 - 设置页（Fluent）"""
 import json, os
-from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QLabel, QCheckBox, QFrame, QPushButton
-)
-from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QWidget, QVBoxLayout
+from qfluentwidgets import FluentIcon, SettingCardGroup, SwitchSettingCard
 
 PAGE_INFO = {
     "name": "我的插件",
-    "icon": "🔌",
+    "icon": "extension.svg",
     "order": 200,
     "author": "张三",
     "version": "1.0.0",
+    "ui_kit": "fluent",
 }
 
 PAGE_CONFIG = {
@@ -262,46 +269,36 @@ PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_JSON = os.path.join(PLUGIN_DIR, "plugin.json")
 
 def get_default_config():
-    return {"auto_run": True, "theme": "dark"}
+    return {"auto_run": True}
 
 def build_page(parent_dialog, current_config):
     page = QWidget()
-    page.setObjectName("settingsPage")
     layout = QVBoxLayout(page)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(16)
 
-    title = QLabel("🔌 我的插件设置")
-    title.setObjectName("settingsSectionTitle")
-    layout.addWidget(title)
-
-    card = QFrame()
-    card.setObjectName("settingsCard")
-    card_layout = QVBoxLayout(card)
-    card_layout.setContentsMargins(20, 18, 20, 18)
-    card_layout.setSpacing(12)
-
-    cb_auto = QCheckBox("自动运行")
-    cb_auto.setObjectName("settingsCheck")
-    cb_auto.setChecked(current_config.get("auto_run", True))
-    card_layout.addWidget(cb_auto)
-
-    layout.addWidget(card)
+    group = SettingCardGroup("我的插件设置", page)
+    # configItem 必须为 None：配置由 collect_config 统一读写
+    card_auto = SwitchSettingCard(
+        FluentIcon.SETTING, "自动运行", "启动时自动加载插件", configItem=None
+    )
+    card_auto.setChecked(current_config.get("auto_run", True))
+    group.addSettingCard(card_auto)
+    layout.addWidget(group)
     layout.addStretch()
 
-    page._cb_auto = cb_auto
+    page._card_auto = card_auto
     return page
 
 def collect_config(page_widget):
-    config = {"auto_run": page_widget._cb_auto.isChecked()}
-    # 同步写入 plugin.json
+    config = {"auto_run": page_widget._card_auto.isChecked()}
     try:
         if os.path.exists(PLUGIN_JSON):
             with open(PLUGIN_JSON, "r", encoding="utf-8") as f:
-                m = json.load(f)
-            m["config"] = config
+                manifest = json.load(f)
+            manifest["config"] = config
             with open(PLUGIN_JSON, "w", encoding="utf-8") as f:
-                json.dump(m, f, ensure_ascii=False, indent=2)
+                json.dump(manifest, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
     return config
@@ -1646,7 +1643,7 @@ def on_enable():
 | ObjectName | 用途 | 说明 |
 |------------|------|------|
 | `settingsPage` | 页面根容器 | 默认 `background-color: #1e1e2e` |
-| `settingsSectionTitle` | 页面标题 | 18px 紫色粗体 |
+| `settingsSectionTitle` | 页面标题 | 18px 紫色粗体（仅 legacy 页生效） |
 | `settingsSectionDesc` | 页面描述 | 12px 灰色 |
 | `settingsCard` | 卡片容器 | `#181825` 背景 + 圆角边框 |
 | `settingsLabel` | 字段标签 | 12px 粗体 |
@@ -4940,6 +4937,8 @@ def create_plugin_panel():
 ### 8.7 设置页设计
 
 #### 8.7.1 标准设置页结构
+
+> v6.6.0 起，内置设置页与新插件统一使用 Fluent（见 2.3 / 2.4 的 `ui_kit` 说明）。下面这套 `#settingsCard` + `settings.qss` 的写法仅适用于 `ui_kit="legacy"` 的存量页面。
 
 ```python
 """我的插件 - 设置页"""
