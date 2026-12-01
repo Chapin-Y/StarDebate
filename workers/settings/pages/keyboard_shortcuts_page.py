@@ -46,10 +46,18 @@ class KeyRecorderButton(PushButton):
         super().__init__(parent)
         self._current_keys = current_keys
         self._recording = False
-        self.setText(current_keys if current_keys else "点击录制")
-        self.setFixedHeight(30)
-        self.setMinimumWidth(120)
+        self.setFixedHeight(36)
+        self.setMinimumWidth(160)
         self.clicked.connect(self._toggle_recording)
+        self.setText(current_keys if current_keys else "点击录制")
+
+    def setText(self, text: str):
+        super().setText(text)
+        # 组合键长度差异大（Ctrl+C ~ Ctrl+Shift+Alt+X），按文字宽度自适应，
+        # 避免固定宽度导致文字被截断。
+        if hasattr(self, "fontMetrics"):
+            width = self.fontMetrics().horizontalAdvance(text) + 48
+            self.setMinimumWidth(max(160, width))
 
     def _toggle_recording(self):
         if self._recording:
@@ -125,16 +133,16 @@ class ShortcutRow(QWidget):
         layout.addWidget(self._description_label, 1)
 
         self._keys_label = BodyLabel()
-        self._keys_label.setMinimumWidth(140)
+        self._keys_label.setMinimumWidth(160)
         self._keys_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self._keys_label)
 
         self._recorder = KeyRecorderButton(data.get("keys", ""), self)
         self._recorder.key_recorded.connect(self._on_recorded)
-        layout.addWidget(self._recorder)
+        layout.addWidget(self._recorder, 0)
 
         reset_button = PushButton("重置", self)
-        reset_button.setFixedSize(60, 30)
+        reset_button.setFixedSize(76, 36)
         reset_button.clicked.connect(lambda: self.shortcut_reset.emit(self._data["id"]))
         layout.addWidget(reset_button)
         self.update_display(data.get("keys", ""), data.get("has_conflict", False))
