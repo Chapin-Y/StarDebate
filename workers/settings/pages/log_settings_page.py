@@ -12,16 +12,14 @@ import os
 import traceback
 
 from PyQt5.QtWidgets import QWidget
-from qfluentwidgets import SettingCard
-
 from components.res_path import get_resource_root
 from workers.settings.fluent import (
     SettingsPageBase,
     double_spin_row,
+    info_row,
     spin_row,
     switch_row,
 )
-from workers.settings.fluent.icons import page_icon
 
 _logger = logging.getLogger("StarDebate.settings.log_settings")
 
@@ -247,14 +245,6 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     return page
 
 
-def _info_row(icon_name: str, title: str, content: str) -> SettingCard:
-    card = SettingCard(page_icon(icon_name), title, content)
-    card.setMinimumHeight(50)
-    card.setMaximumHeight(16777215)
-    card.contentLabel.setWordWrap(True)
-    return card
-
-
 def _build_native_event_group(page: SettingsPageBase, cfg: dict) -> None:
     native_cfg = cfg.get("native_event", {})
     defaults = get_default_config()["native_event"]
@@ -306,12 +296,12 @@ def _build_native_event_group(page: SettingsPageBase, cfg: dict) -> None:
         controls[f"spin_{key}"] = row
         group.addSettingCard(row)
 
-    group.addSettingCard(_info_row(
+    group.addSettingCard(info_row(
         "warning.svg",
         "性能提示",
         "c_exception Profile 启用 sys.setprofile，有显著开销。建议仅在调试 CPU 不敏感的场景开启。",
     ))
-    group.addSettingCard(_info_row(
+    group.addSettingCard(info_row(
         "log.svg",
         "数据文件",
         "docs/log/native.db（自动保留最近 7 天 / 50000 条）",

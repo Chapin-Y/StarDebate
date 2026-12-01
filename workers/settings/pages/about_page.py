@@ -9,11 +9,10 @@ import traceback
 
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CardWidget, PushButton, SettingCard
+from qfluentwidgets import BodyLabel, CardWidget, PushButton
 
 from components.popup_dialog import CustomDialog
-from workers.settings.fluent import ButtonRow, SettingsPageBase, switch_row
-from workers.settings.fluent.icons import page_icon
+from workers.settings.fluent import ButtonRow, SettingsPageBase, info_row, switch_row
 from workers.updater.update_utils import (
     delete_backup,
     list_backups,
@@ -71,7 +70,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         ("应用版本", current_config.get("version", "1.2.0")),
         ("开发者", "Oblivion"),
     ):
-        app_group.addSettingCard(_info_row("about.svg", title, content))
+        app_group.addSettingCard(info_row("about.svg", title, content))
 
     about_group = page.add_group("关于 StarDebate")
     for title, content in (
@@ -79,7 +78,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         ("技术栈", "PyQt5 + DeepSeek API"),
         ("功能模块", "AI辩论分析 / 模拟质询 / 立论驳论训练 / 插件系统"),
     ):
-        about_group.addSettingCard(_info_row("about.svg", title, content))
+        about_group.addSettingCard(info_row("about.svg", title, content))
 
     oss_group = page.add_group("开源组件声明")
     for title, content in (
@@ -87,20 +86,12 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         ("SiliconUI", "UI 组件库（GPL-3.0，内嵌修改版）\n作者：ChinaIce, rainzee wang"),
         ("PyQt-Fluent-Widgets", "Fluent Design 组件库（GPL-3.0）\n作者：zhiyiYo"),
     ):
-        oss_group.addSettingCard(_info_row("about.svg", title, content))
+        oss_group.addSettingCard(info_row("about.svg", title, content))
 
     _build_update_group(page, parent_dialog, current_config)
     _build_backup_group(page, parent_dialog)
     _build_developer_group(page, parent_dialog, current_config)
     return page
-
-
-def _info_row(icon_name: str, title: str, content: str) -> SettingCard:
-    card = SettingCard(page_icon(icon_name), title, content)
-    card.setMinimumHeight(50)
-    card.setMaximumHeight(16777215)
-    card.contentLabel.setWordWrap(True)
-    return card
 
 
 def _build_update_group(page: SettingsPageBase, parent_dialog, current_config: dict) -> None:
@@ -168,10 +159,10 @@ def _build_developer_group(page: SettingsPageBase, parent_dialog, current_config
     page._dev_mode_features = disabled
     feature_names = {"debug_console": "调试台"}
     disabled_text = "、".join(feature_names.get(item, item) for item in disabled) or "无"
-    group.addSettingCard(_info_row(
+    group.addSettingCard(info_row(
         "about.svg", "禁用功能名单", f"关闭开发者模式后隐藏：{disabled_text}"
     ))
-    group.addSettingCard(_info_row(
+    group.addSettingCard(info_row(
         "about.svg", "重启提示", "更改开发者模式后需要重启才能生效"
     ))
 
@@ -369,12 +360,12 @@ def _refresh_backup_list(page: QWidget, parent_dialog) -> None:
         row.addWidget(time_label, 1)
 
         delete_button = PushButton("删除")
-        delete_button.setFixedSize(56, 28)
+        delete_button.setFixedSize(76, 36)
         delete_button.clicked.connect(
             lambda _checked=False, subdir=backup["name"]: _on_delete_backup(parent_dialog, subdir, page)
         )
         restore_button = PushButton("恢复")
-        restore_button.setFixedSize(56, 28)
+        restore_button.setFixedSize(76, 36)
         restore_button.clicked.connect(
             lambda _checked=False, subdir=backup["name"]: _on_restore_backup(parent_dialog, subdir)
         )
