@@ -97,6 +97,9 @@ ISCC_CANDIDATES = [
     os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"),
 ]
 
+# EXE 版 boot 只把 exe 同级目录加入 sys.path，pip 包必须随发行物外置
+VENDORED_PACKAGES = ["qfluentwidgets", "qframelesswindow", "darkdetect"]
+
 
 # ════════════════════════════════════════════════════════════════════════
 #  基础工具
@@ -199,9 +202,20 @@ def build_staging(target_version: str) -> str:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         cfg["version"] = target_version
-        cfg["last_viewed_intro_version"] = target_version
+        # last_viewed_intro_version 保持上一版本，升级后才会自动展示更新日志
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+    # git archive 不含未跟踪的 pip 包，需手动注入供 EXE 版直接 import
+    for package in VENDORED_PACKAGES:
+        src = os.path.join(PROJECT_ROOT, package)
+        if not os.path.isdir(src):
+            continue
+        shutil.copytree(
+            src,
+            os.path.join(staging, package),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
     return staging
 
 
@@ -355,6 +369,21 @@ def prepare_iss(staging: str, target_version: str, iss_src: str) -> str:
                 continue
         kept.append(line)
     content = "\n".join(kept)
+
+    # 注入外置 pip 包（EXE 版 sys.path 只含 exe 根目录，缺包会导致设置页等模块导入失败）
+    vendor_sources = [
+        f'Source: "{package}\\*"; DestDir: "{{app}}\\{package}"; '
+        "Flags: ignoreversion recursesubdirs createallsubdirs"
+        for package in VENDORED_PACKAGES
+        if os.path.isdir(os.path.join(staging, package))
+    ]
+    if vendor_sources:
+        kept = content.split("\n")
+        for index, line in enumerate(kept):
+            if 'Source: "components\\*"' in line:
+                kept[index + 1:index + 1] = vendor_sources
+                break
+        content = "\n".join(kept)
 
     dst = os.path.join(staging, "StarDebate_Setup.iss")
     with open(dst, "w", encoding="utf-8") as f:
