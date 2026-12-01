@@ -285,6 +285,16 @@ hidden_imports_extra += _qfw_hidden
 
 只加 `hiddenimports` 不够：`qfluentwidgets` 带运行时读取的 QSS 与翻译资源。详见 [EXE 打包指南](../release-ops/exe_build_guide.md)。
 
+**EXE 引导器版本必须外置三个包**：boot 只把 `exe_dir` 加入 `sys.path`，不会搜索 `_internal`。发布包需在安装根目录携带：
+
+```
+qfluentwidgets/        # 10.1 MB
+qframelesswindow/
+darkdetect/
+```
+
+`tools/gen_release.py` 已自动把这三个目录注入 full.zip / manifest，并在 ISS 中追加对应 `Source` 行。若手动打包，漏掉它们会表现为「点击设置页无反应 / 设置页打不开，主日志无 traceback」。
+
 ---
 
 ## 12. 自测清单
