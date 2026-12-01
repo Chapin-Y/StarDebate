@@ -27,12 +27,14 @@ BUILTIN_PAGES_DIR = os.path.join(get_resource_root(), "workers", "settings", "pa
 _builtin_pages: list[dict] = []
 _plugin_pages: list[dict] = []
 
+_logger = logging.getLogger("StarDebate.settings.registry")
+
 
 class SettingsPageInfo:
     """设置页信息结构"""
 
     __slots__ = (
-        "page_id", "name", "icon", "order", "author", "version",
+        "page_id", "name", "icon", "order", "author", "version", "ui_kit",
         "source", "plugin_id", "module_path",
         "_module", "_widget",
         "config", "save_path", "auto_save",
@@ -48,6 +50,13 @@ class SettingsPageInfo:
         self.order = meta.get("order", 100)
         self.author = meta.get("author", "")
         self.version = meta.get("version", "1.0.0")
+
+        ui_kit = meta.get("ui_kit", "fluent")
+        if ui_kit not in ("fluent", "legacy"):
+            _logger.warning("设置页 %s 的 ui_kit=%r 非法，回退 legacy", page_id, ui_kit)
+            ui_kit = "legacy"
+        self.ui_kit = ui_kit
+        _logger.debug("设置页元信息: page_id=%s, ui_kit=%s", page_id, ui_kit)
 
         self.source = source        # "builtin" | "plugin"
         self.plugin_id = plugin_id
@@ -109,6 +118,7 @@ class SettingsPageInfo:
         import gc
         gc.collect()
 
+        _logger.debug("开始构建设置页: %s (%s)", self.page_id, self.ui_kit)
         try:
             if self.source == "plugin" and self._create_widget_fn:
                 # 插件页面：直接回调
@@ -120,6 +130,7 @@ class SettingsPageInfo:
                     return None
                 current_config = self._load_saved_config()
                 self._widget = build_func(parent_dialog, current_config)
+            _logger.debug("设置页构建完成: %s", self.page_id)
             return self._widget
         except BaseException:
             traceback.print_exc()
@@ -290,6 +301,7 @@ class PageRegistry:
             if not info.enabled:
                 continue
             info._auto_register_settings()
+        _logger.info("插件设置页扫描完成: %d 个", len(_plugin_pages))
 
     @staticmethod
     def remove_plugin_pages(plugin_id: str):

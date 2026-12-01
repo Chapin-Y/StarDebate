@@ -1,0 +1,284 @@
+"""Fluent 设置页公共骨架与无自动持久化的控件工厂。
+
+所有工厂都显式使用 ``configItem=None``：Fluent 的 *SettingCard 一旦拿到
+ConfigItem 就会读写 qfluentwidgets 自己的配置文件，这与 StarDebate 现有的
+``PAGE_CONFIG.save_path`` + ``collect_config()`` 契约冲突。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Iterable, Sequence
+
+from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
+from qfluentwidgets import (
+    BodyLabel,
+    CaptionLabel,
+    ComboBox,
+    DoubleSpinBox,
+    LineEdit,
+    PasswordLineEdit,
+    PrimaryPushButton,
+    PushButton,
+    SettingCard,
+    SettingCardGroup,
+    SpinBox,
+    SwitchSettingCard,
+    TitleLabel,
+)
+
+from .icons import page_icon
+
+_logger = logging.getLogger("StarDebate.settings.fluent")
+
+DEFAULT_ICON = "form.svg"
+
+
+def _prepare_card(card: SettingCard) -> SettingCard:
+    """解除 SettingCard 的固定高度并允许描述换行。"""
+    card.setMinimumHeight(50)
+    card.setMaximumHeight(16777215)
+    card.contentLabel.setWordWrap(True)
+    card.contentLabel.setTextFormat(Qt.PlainText)
+    card.titleLabel.setTextFormat(Qt.PlainText)
+    card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+    return card
+
+
+class FluentSettingCardGroup(SettingCardGroup):
+    """让布局系统能读到卡片组的真实内容高度。"""
+
+    def sizeHint(self) -> QSize:
+        width = max(self.width(), 600)
+        height = self.cardLayout.heightForWidth(width) + 46
+        return QSize(width, max(height, self.minimumHeight()))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(240, 60)
+
+
+class SettingsPageBase(QWidget):
+    """设置页骨架：页标题、描述和卡片分组容器。"""
+
+    def __init__(self, parent=None, title: str = "", description: str = ""):
+        super().__init__(parent)
+        self.setObjectName("fluentSettingsPage")
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(24, 20, 24, 24)
+        outer.setSpacing(12)
+
+        if title:
+            label = TitleLabel(self)
+            label.setText(title)
+            outer.addWidget(label)
+
+        if description:
+            desc = BodyLabel(self)
+            desc.setText(description)
+            desc.setWordWrap(True)
+            outer.addWidget(desc)
+
+        self.content_layout = QVBoxLayout()
+        self.content_layout.setContentsMargins(0, 8, 0, 0)
+        self.content_layout.setSpacing(16)
+        outer.addLayout(self.content_layout)
+
+        self._logger = _logger
+
+    def add_group(self, title: str) -> FluentSettingCardGroup:
+        group = FluentSettingCardGroup(title, self)
+        self.content_layout.addWidget(group)
+        return group
+
+    def add_widget(self, widget: QWidget, stretch: int = 0) -> None:
+        self.content_layout.addWidget(widget, stretch)
+
+    def content_height_hint(self) -> int:
+        layout = self.layout()
+        if layout is None:
+            return super().sizeHint().height()
+        layout.invalidate()
+        layout.activate()
+        return max(layout.sizeHint().height(), 100)
+
+    def sizeHint(self) -> QSize:
+        return QSize(760, self.content_height_hint())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(360, 100)
+
+    def on_page_activated(self) -> None:
+        """页面被选中时的轻量刷新钩子。"""
+
+
+def card_group(title: str, parent=None) -> FluentSettingCardGroup:
+    return FluentSettingCardGroup(title, parent)
+
+
+def add_row(group: FluentSettingCardGroup, row: QWidget) -> QWidget:
+    group.addSettingCard(row)
+    return row
+
+
+def switch_row(icon_name: str, title: str, description: str = "",
+               checked: bool = False,
+               on_changed: Callable[[bool], None] | None = None) -> SwitchSettingCard:
+    card = _prepare_card(
+        SwitchSettingCard(
+            page_icon(icon_name or DEFAULT_ICON),
+            title,
+            description or None,
+            configItem=None,
+        )
+    )
+    card.setChecked(bool(checked))
+    if on_changed is not None:
+        card.checkedChanged.connect(on_changed)
+    return card
+
+
+class ComboBoxRow(SettingCard):
+    valueChanged = pyqtSignal(object)
+
+    def __init__(self, icon_name: str, title: str, description: str = "",
+                 options: Sequence[Any] = (), current: Any = None):
+        super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
+        _prepare_card(self)
+        self.comboBox = ComboBox(self)
+        for option in options:
+            self.comboBox.addItem(str(option), userData=option)
+        index = self.comboBox.findData(current)
+        if index >= 0:
+            self.comboBox.setCurrentIndex(index)
+        self.hBoxLayout.addWidget(self.comboBox, 0, Qt.AlignRight)
+        self.hBoxLayout.addSpacing(16)
+        self.comboBox.currentIndexChanged.connect(self._emit_value)
+
+    def _emit_value(self, _index: int) -> None:
+        self.valueChanged.emit(self.comboBox.currentData())
+
+    def value(self) -> Any:
+        return self.comboBox.currentData()
+
+
+class SpinBoxRow(SettingCard):
+    valueChanged = pyqtSignal(int)
+
+    def __init__(self, icon_name: str, title: str, description: str = "",
+                 value: int = 0, minimum: int = 0, maximum: int = 100,
+                 step: int = 1, suffix: str = ""):
+        super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
+        _prepare_card(self)
+        self.spinBox = SpinBox(self)
+        self.spinBox.setRange(minimum, maximum)
+        self.spinBox.setSingleStep(step)
+        self.spinBox.setValue(value)
+        if suffix:
+            self.spinBox.setSuffix(suffix)
+        self.hBoxLayout.addWidget(self.spinBox, 0, Qt.AlignRight)
+        self.hBoxLayout.addSpacing(16)
+        self.spinBox.valueChanged.connect(self.valueChanged.emit)
+
+    def value(self) -> int:
+        return self.spinBox.value()
+
+
+class DoubleSpinBoxRow(SettingCard):
+    valueChanged = pyqtSignal(float)
+
+    def __init__(self, icon_name: str, title: str, description: str = "",
+                 value: float = 0.0, minimum: float = 0.0,
+                 maximum: float = 100.0, decimals: int = 2,
+                 step: float = 0.1, suffix: str = ""):
+        super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
+        _prepare_card(self)
+        self.spinBox = DoubleSpinBox(self)
+        self.spinBox.setRange(minimum, maximum)
+        self.spinBox.setDecimals(decimals)
+        self.spinBox.setSingleStep(step)
+        self.spinBox.setValue(value)
+        if suffix:
+            self.spinBox.setSuffix(suffix)
+        self.hBoxLayout.addWidget(self.spinBox, 0, Qt.AlignRight)
+        self.hBoxLayout.addSpacing(16)
+        self.spinBox.valueChanged.connect(self.valueChanged.emit)
+
+    def value(self) -> float:
+        return self.spinBox.value()
+
+
+class LineEditRow(SettingCard):
+    textChanged = pyqtSignal(str)
+
+    def __init__(self, icon_name: str, title: str, description: str = "",
+                 text: str = "", placeholder: str = "",
+                 password: bool = False, read_only: bool = False):
+        super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
+        _prepare_card(self)
+        edit_type = PasswordLineEdit if password else LineEdit
+        self.lineEdit = edit_type(self)
+        self.lineEdit.setText(text)
+        self.lineEdit.setPlaceholderText(placeholder)
+        self.lineEdit.setReadOnly(read_only)
+        self.lineEdit.setMinimumWidth(220)
+        self.hBoxLayout.addWidget(self.lineEdit, 1, Qt.AlignRight)
+        self.hBoxLayout.addSpacing(16)
+        self.lineEdit.textChanged.connect(self.textChanged.emit)
+
+    def text(self) -> str:
+        return self.lineEdit.text()
+
+
+class ButtonRow(SettingCard):
+    clicked = pyqtSignal()
+
+    def __init__(self, icon_name: str, title: str, description: str = "",
+                 text: str = "确定", primary: bool = False):
+        super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
+        _prepare_card(self)
+        button_type = PrimaryPushButton if primary else PushButton
+        self.button = button_type(text, self)
+        self.hBoxLayout.addWidget(self.button, 0, Qt.AlignRight)
+        self.hBoxLayout.addSpacing(16)
+        self.button.clicked.connect(self.clicked.emit)
+
+
+def combo_row(icon_name: str, title: str, description: str = "",
+              options: Sequence[Any] = (), current: Any = None) -> ComboBoxRow:
+    return ComboBoxRow(icon_name, title, description, options, current)
+
+
+def spin_row(icon_name: str, title: str, description: str = "",
+             value: int = 0, minimum: int = 0, maximum: int = 100,
+             step: int = 1, suffix: str = "") -> SpinBoxRow:
+    return SpinBoxRow(icon_name, title, description, value, minimum, maximum, step, suffix)
+
+
+def double_spin_row(icon_name: str, title: str, description: str = "",
+                    value: float = 0.0, minimum: float = 0.0,
+                    maximum: float = 100.0, decimals: int = 2,
+                    step: float = 0.1, suffix: str = "") -> DoubleSpinBoxRow:
+    return DoubleSpinBoxRow(
+        icon_name, title, description, value, minimum, maximum, decimals, step, suffix
+    )
+
+
+def line_edit_row(icon_name: str, title: str, description: str = "",
+                  text: str = "", placeholder: str = "",
+                  password: bool = False, read_only: bool = False) -> LineEditRow:
+    return LineEditRow(
+        icon_name, title, description, text, placeholder, password, read_only
+    )
+
+
+def button_row(icon_name: str, title: str, description: str = "",
+               text: str = "确定", primary: bool = False) -> ButtonRow:
+    return ButtonRow(icon_name, title, description, text, primary)
+
+
+def hint_label(text: str, parent=None) -> CaptionLabel:
+    label = CaptionLabel(text, parent)
+    label.setWordWrap(True)
+    return label

@@ -1,74 +1,42 @@
-from components.theme_colors import tc, refresh
-"""
-设置对话框主体
-- 顶部：自定义 TitleBar（复用 components.title_bar）
-- 左侧：动态导航栏（自动扫描内置页面 + 加载插件注册页面）
-- 右侧：QStackedWidget 显示当前选中页面的内容
-- 底部：状态栏 + 保存/取消按钮
+"""设置对话框主体。
+
+外壳保留自定义 TitleBar、PageRegistry、延迟构建和高度钳制；左侧导航与
+页面内容使用 PyQt-Fluent-Widgets。旧式页面通过 ui_kit="legacy" 兜底。
 """
 
+import ctypes
+import json
+import logging
 import os
 import sys
-import ctypes
 import traceback
+
+from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel,
-    QPushButton, QStackedWidget, QScrollArea, QFrame,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
     QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt5.QtCore import Qt, QEvent, pyqtSignal
-from PyQt5.QtGui import QColor, QFont
+from qfluentwidgets import (
+    BodyLabel,
+    NavigationItemPosition,
+    PrimaryPushButton,
+    PushButton,
+)
 
+from components.theme_colors import tc
 from components.title_bar import TitleBar
-from .settings_page_base import SettingsPageInfo, PageRegistry
-from workers.settings.pages._page_utils import safe_set_style_data
+from .fluent import FluentSettingsNav, apply_theme
+from .settings_page_base import PageRegistry, SettingsPageInfo
 
-# SiUI imports (带 fallback)
-try:
-    from siui.components.button import SiToggleButtonRefactor, SiPushButtonRefactor
-    from siui.components.slider_ import SiScrollAreaRefactor as SiScrollArea
-    from siui.components.widgets import SiLabel as SiLabel
-    from siui.core import SiGlobal
-    _SIUI_AVAILABLE = True
-except ImportError:
-    SiToggleButtonRefactor = QPushButton
-    SiPushButtonRefactor = QPushButton
-    SiScrollArea = QScrollArea
-    SiLabel = QLabel
-    SiGlobal = None
-    _SIUI_AVAILABLE = False
-
-
-class NavButton(SiToggleButtonRefactor):
-    """左侧导航栏按钮 (SiUI)"""
-
-    def __init__(self, page_info: SettingsPageInfo, parent=None):
-        super().__init__(parent)
-        self._page_info = page_info
-        self.setFixedHeight(40)
-
-        name = page_info.name
-        self.setText(f"  {name}")
-        self.setToolTip(f"{name}\n{page_info.author} v{page_info.version}" if page_info.author else name)
-
-        # 应用 SiUI 主题色
-        safe_set_style_data(self, "button_color", tc("surface"))
-        safe_set_style_data(self, "text_color", tc("text"))       # 未选中：深色主题自动变浅，浅色主题自动变深
-        safe_set_style_data(self, "toggled_button_color", tc("accent_blue"))
-        safe_set_style_data(self, "toggled_text_color", tc("base"))
-
-        # 直接同步渲染变量（SiToggleButtonRefactor 实际绘制用 _button_rect_color / _text_color，
-        # 而非 style_data 本身。style_data 只在动画启动时作为 endValue 读取。
-        # 若不立即同步，按钮首次渲染显示的是 style_data 的默认颜色而非主题色）
-        try:
-            self._button_rect_color = QColor(tc("surface"))
-            self._text_color = QColor(tc("text"))
-        except Exception:
-            pass
-
-    @property
-    def page_info(self) -> SettingsPageInfo:
-        return self._page_info
+_logger = logging.getLogger("StarDebate.settings")
 
 
 class SizeAwareStackedWidget(QStackedWidget):
@@ -137,7 +105,8 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self._app_version = app_version
         self._pages: list[SettingsPageInfo] = []
-        self._nav_buttons: list[NavButton] = []
+        self._nav_interface: FluentSettingsNav | None = None
+        self._legacy_qss = ""
         self._current_page: SettingsPageInfo | None = None
         self._plugin_callbacks: dict[str, callable] = {}  # plugin_id → collect_config 回调
         self._initial_plugin_id = initial_plugin_id
@@ -157,6 +126,10 @@ class SettingsDialog(QDialog):
                 pg.y() + (pg.height() - self.height()) // 2,
             )
 
+        try:
+            apply_theme()
+        except Exception:
+            _logger.exception("Fluent 主题桥接失败，使用库默认主题")
         self._setup_ui()
         self._load_style()
         self._scan_and_build_pages()
@@ -180,28 +153,16 @@ class SettingsDialog(QDialog):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        # 左侧导航栏
+        # 左侧 Fluent 导航栏（固定宽度，中文页名完整显示）
         self._nav_container = QWidget()
         self._nav_container.setObjectName("settingsNav")
-        self._nav_container.setFixedWidth(180)
-        nav_scroll = SiScrollArea()
-        nav_scroll.setObjectName("settingsNavScroll")
-        nav_scroll.setWidgetResizable(True)
-        nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        nav_scroll.setStyleSheet("")  # 清除 SiScrollAreaRefactor 默认 inline style，让 QSS 接管
-
-        nav_inner = QWidget()
-        nav_inner.setObjectName("settingsNavInner")
-        self._nav_layout = QVBoxLayout(nav_inner)
-        self._nav_layout.setContentsMargins(8, 12, 8, 12)
-        self._nav_layout.setSpacing(2)
-        self._nav_layout.addStretch()  # 底部弹簧
-
-        nav_scroll.setWidget(nav_inner)
+        self._nav_container.setFixedWidth(200)
+        self._nav_interface = FluentSettingsNav(self._nav_container)
+        self._nav_interface.current_page_changed.connect(self._on_nav_route)
 
         nav_outer = QVBoxLayout(self._nav_container)
         nav_outer.setContentsMargins(0, 0, 0, 0)
-        nav_outer.addWidget(nav_scroll)
+        nav_outer.addWidget(self._nav_interface)
 
         body.addWidget(self._nav_container)
 
@@ -214,6 +175,7 @@ class SettingsDialog(QDialog):
 
         # 右侧内容区
         right_area = QWidget()
+        right_area.setStyleSheet(f"background-color: {tc('base')};")
         right_layout = QVBoxLayout(right_area)
         right_layout.setContentsMargins(24, 20, 24, 0)
         right_layout.setSpacing(0)
@@ -243,30 +205,32 @@ class SettingsDialog(QDialog):
         # ── 底部状态栏 ──
         footer = QFrame()
         footer.setObjectName("settingsFooter")
+        footer.setStyleSheet(
+            f"background-color: {tc('surface')};"
+            f"border-top: 1px solid {tc('border')};"
+        )
         footer.setFixedHeight(48)
         ft_layout = QHBoxLayout(footer)
         ft_layout.setContentsMargins(16, 0, 16, 0)
         ft_layout.setSpacing(12)
 
-        lbl_info = QLabel(f"v{self._app_version}")
+        lbl_info = BodyLabel(f"v{self._app_version}")
         lbl_info.setObjectName("settingsFooterInfo")
         ft_layout.addWidget(lbl_info)
         ft_layout.addStretch()
 
-        self._btn_test = SiPushButtonRefactor.withText("测试连接")
-        self._btn_test.setFixedSize(140, 36)
+        self._btn_test = PushButton("测试连接")
+        self._btn_test.setFixedSize(112, 34)
         self._btn_test.clicked.connect(self._on_test_connection)
         ft_layout.addWidget(self._btn_test)
 
-        btn_cancel = SiPushButtonRefactor.withText("取消")
-        btn_cancel.setFixedSize(64, 36)
+        btn_cancel = PushButton("取消")
+        btn_cancel.setFixedSize(76, 34)
         btn_cancel.clicked.connect(self.reject)
         ft_layout.addWidget(btn_cancel)
 
-        btn_save = SiPushButtonRefactor.withText("保存")
-        btn_save.setFixedSize(100, 36)
-        safe_set_style_data(btn_save, "button_color", tc("accent_blue"))
-        safe_set_style_data(btn_save, "text_color", tc("base"))
+        btn_save = PrimaryPushButton("保存")
+        btn_save.setFixedSize(88, 34)
         btn_save.clicked.connect(self._on_save)
         ft_layout.addWidget(btn_save)
 
@@ -274,13 +238,6 @@ class SettingsDialog(QDialog):
 
         self._footer_info = lbl_info
         self._btn_save = btn_save
-
-        # 刷新 SiUI 主题
-        if _SIUI_AVAILABLE:
-            try:
-                SiGlobal.siui.reloadStyleSheetRecursively(self)
-            except Exception:
-                pass
 
     # ═══════════════════════════════════════
     #  页面扫描与构建
@@ -317,92 +274,78 @@ class SettingsDialog(QDialog):
             self._select_page(target_idx)
 
     def _build_nav_buttons(self):
-        """重建左侧导航按钮列表"""
-        # 清除旧按钮
-        for btn in self._nav_buttons:
-            self._nav_layout.removeWidget(btn)
-            btn.deleteLater()
-        self._nav_buttons.clear()
-
+        """构建 Fluent 导航项；内置页在顶部，插件页在滚动区。"""
+        if self._nav_interface is None:
+            return
         if not self._pages:
-            # 空状态
-            empty = QLabel("没有可用的设置页")
-            empty.setObjectName("settingsNavEmpty")
-            empty.setAlignment(Qt.AlignCenter)
-            empty.setWordWrap(True)
-            self._nav_buttons = []
-            self._nav_layout.insertWidget(
-                self._nav_layout.count() - 1, empty
-            )
+            self._nav_interface.addItemHeader("没有可用的设置页")
             return
 
-        builtin_count = 0
-        for i, info in enumerate(self._pages):
-            # 在最后一个内置页面和第一个插件页面之间插入分隔线
-            if info.source == "plugin" and builtin_count == 0:
-                builtin_count = sum(1 for p in self._pages if p.source == "builtin")
-                if builtin_count > 0:
-                    sep_label = SiLabel()
-                    sep_label.setText("─── 插件页面 ───")
-                    sep_label.setObjectName("settingsNavSep")
-                    sep_label.setAlignment(Qt.AlignCenter)
-                    sep_label.setFixedHeight(30)
-                    self._nav_layout.insertWidget(
-                        self._nav_layout.count() - 1, sep_label
-                    )
+        has_builtin = any(not p.plugin_id for p in self._pages)
+        separator_added = False
+        for info in self._pages:
+            is_plugin = bool(info.plugin_id)
+            if is_plugin and has_builtin and not separator_added:
+                self._nav_interface.add_plugin_separator()
+                separator_added = True
 
-            btn = NavButton(info, self)
-            btn.clicked.connect(lambda checked, idx=i: self._select_page(idx))
-            self._nav_buttons.append(btn)
-            # 插入到 stretch 之前
-            self._nav_layout.insertWidget(
-                self._nav_layout.count() - 1, btn
+            tooltip = info.name
+            if info.author:
+                tooltip = f"{info.name}\n{info.author} v{info.version}"
+            self._nav_interface.add_page(
+                info.page_id,
+                info.name,
+                info.icon,
+                tooltip,
+                position=NavigationItemPosition.SCROLL if is_plugin else NavigationItemPosition.TOP,
             )
+
+    def _on_nav_route(self, page_id: str):
+        for index, info in enumerate(self._pages):
+            if info.page_id == page_id:
+                self._select_page(index)
+                return
+        _logger.warning("导航目标不存在: %s", page_id)
 
     def _select_page(self, index: int):
         """选择并显示指定页面（延迟构建）"""
         if index < 0 or index >= len(self._pages):
             return
 
-        # 更新导航按钮选中状态
-        for i, btn in enumerate(self._nav_buttons):
-            btn.setChecked(i == index)
-
         info = self._pages[index]
+        if self._nav_interface is not None:
+            self._nav_interface.select_page(info.page_id)
         self._current_page = info
 
-        # 检查是否已构建
         widget = info.build_widget(self)
         if widget is None:
-            # 构建失败，显示错误占位
             err_widget = QLabel(f"页面加载失败: {info.name}")
             err_widget.setAlignment(Qt.AlignCenter)
-            err_widget.setStyleSheet(f"color: {tc("accent_red")}; padding: 40px;")
+            err_widget.setStyleSheet(f"color: {tc('accent_red')}; padding: 40px;")
             self._content_stack.addWidget(err_widget)
             self._content_stack.setCurrentWidget(err_widget)
+            _logger.error("设置页构建失败: %s", info.page_id)
             return
 
-        # 添加或切换到该页面
+        # 样式作用域下沉到页面：Fluent 页不叠加 SiUI QSS，legacy 页独立兜底。
+        widget.setStyleSheet(self._legacy_qss if info.ui_kit == "legacy" else "")
+
         idx_in_stack = self._content_stack.indexOf(widget)
         if idx_in_stack < 0:
             self._content_stack.addWidget(widget)
             idx_in_stack = self._content_stack.indexOf(widget)
         self._content_stack.setCurrentIndex(idx_in_stack)
 
-        # ★ 通知页面已被激活（用于设置页的轻量刷新）
-        if hasattr(widget, 'on_page_activated'):
+        if hasattr(widget, "on_page_activated"):
             try:
                 widget.on_page_activated()
             except Exception:
-                pass
+                _logger.exception("页面激活回调失败: %s", info.page_id)
 
-        # 记录页面原始高度，钳制内容高度（窗口模式保持紧凑）
         self._update_content_height(widget)
+        QTimer.singleShot(0, self.refresh_content_height)
 
-        # 更新底部信息
         self._footer_info.setText(f"v{self._app_version}  |  {info.name}")
-
-        # 测试按钮：仅在 API 配置页显示
         self._btn_test.setVisible(info.page_id == "api_config")
 
     def _update_content_height(self, widget):
@@ -413,7 +356,10 @@ class SettingsDialog(QDialog):
         if lay is not None:
             lay.invalidate()
             lay.activate()
-        self._page_sh = widget.sizeHint().height()
+        if hasattr(widget, "content_height_hint"):
+            self._page_sh = int(widget.content_height_hint())
+        else:
+            self._page_sh = widget.sizeHint().height()
         self._content_stack.setMinimumHeight(self._page_sh)
         if not self.isMaximized():
             self._content_stack.setMaximumHeight(self._page_sh)
@@ -597,42 +543,49 @@ class SettingsDialog(QDialog):
     # ═══════════════════════════════════════
 
     def _load_style(self):
-        """加载设置对话框 QSS 样式（跟随当前主题）"""
-        import json
+        """标题栏与 legacy 页分别加载样式，Fluent 页不叠加项目 QSS。"""
         from components.res_path import get_resource_root
-        project_root = get_resource_root()
-
-        # 从 config.json 读取当前主题
         from workers.app_config.config_paths import get_config_path
+
+        project_root = get_resource_root()
         theme_name = "notion_dark"
         config_path = get_config_path("config/config.json")
         if os.path.isfile(config_path):
             try:
                 with open(config_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                theme_name = cfg.get("theme", "notion_dark")
+                    theme_name = json.load(f).get("theme", "notion_dark")
             except (json.JSONDecodeError, OSError):
-                pass
+                _logger.warning("读取主题配置失败，使用 notion_dark", exc_info=True)
 
         theme_dir = os.path.join(project_root, "style", "themes", theme_name)
-        # 若主题目录不存在，回退默认
         if not os.path.isdir(theme_dir):
             theme_dir = os.path.join(project_root, "style", "themes", "notion_dark")
 
-        combined = ""
-        for qss_name in ("settings.qss", "title_bar.qss", "star_spinbox.qss", "svg_renderer.qss"):
-            qss_path = os.path.join(theme_dir, qss_name)
-            if os.path.isfile(qss_path):
-                try:
-                    with open(qss_path, "r", encoding="utf-8") as f:
-                        combined += f.read() + "\n"
-                except Exception:
-                    pass
+        title_qss = self._read_qss(theme_dir, "title_bar.qss")
+        if title_qss:
+            self._title_bar.setStyleSheet(title_qss)
 
-        if combined:
-            self.setStyleSheet(combined)
-        else:
+        legacy_parts = []
+        for qss_name in ("settings.qss", "star_spinbox.qss", "svg_renderer.qss"):
+            qss = self._read_qss(theme_dir, qss_name)
+            if qss:
+                legacy_parts.append(qss)
+        self._legacy_qss = "\n".join(legacy_parts)
+        if not self._legacy_qss:
             self._apply_fallback_style()
+
+    @staticmethod
+    def _read_qss(theme_dir: str, qss_name: str) -> str:
+        qss_path = os.path.join(theme_dir, qss_name)
+        if not os.path.isfile(qss_path):
+            return ""
+        try:
+            with open(qss_path, "r", encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            _logger.warning("读取 QSS 失败: %s", qss_path, exc_info=True)
+            return ""
+
 
     def _apply_fallback_style(self):
         """备用内联样式"""
@@ -766,4 +719,4 @@ class SettingsDialog(QDialog):
         """
         for key, val in C.items():
             qss = qss.replace("{" + key + "}", val)
-        self.setStyleSheet(qss)
+        self._legacy_qss = qss

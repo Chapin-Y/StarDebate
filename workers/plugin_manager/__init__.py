@@ -813,6 +813,10 @@ class PluginManager:
         if not info:
             return False
 
+        # 存量插件未声明 ui_kit 时按 legacy 渲染；新插件应显式声明 fluent。
+        meta = dict(meta)
+        meta.setdefault("ui_kit", "legacy")
+
         info.settings_pages = [
             sp for sp in info.settings_pages if sp.get("page_id") != page_id
         ]
