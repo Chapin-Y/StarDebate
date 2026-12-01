@@ -39,7 +39,23 @@ li:before{content:"\25B8 ";color:ACCENT_COLOR;font-size:12pt}
 <div class="timeline">
 
 <div class="version-node">
-<div class="version-header"><span class="version-tag">v6.5.1</span> <span class="version-badge badge-new">最新</span></div>
+<div class="version-header"><span class="version-tag">v6.6.0</span> <span class="version-badge badge-new">最新</span></div>
+<ul>
+<li style="animation-delay:0s"><span class="version-badge badge-feat">新增</span> 设置页全面迁移 PyQt-Fluent-Widgets：左侧导航、卡片分组、开关、下拉框、输入框与按钮统一为 Fluent 组件，外观与 Windows 11 一致</li>
+<li style="animation-delay:.06s"><span class="version-badge badge-feat">新增</span> 设置页主题自动跟随项目主题：按背景亮度切换明暗模式、强调色取自当前主题，不再加载设置页专属 QSS</li>
+<li style="animation-delay:.12s"><span class="version-badge badge-feat">新增</span> 插件设置页支持 <code>ui_kit</code> 声明（fluent 官方路径 / legacy 兼容兜底），并新增《设置页开发指南》</li>
+<li style="animation-delay:.18s"><span class="version-badge badge-opt">优化</span> 设置页控件整体放大：卡片行高 96、表单控件高 54、导航行高 48、图标 24，标题 18px / 说明 14px，宽高同步调整</li>
+<li style="animation-delay:.24s"><span class="version-badge badge-opt">优化</span> 只读信息行与配置备份列表统一尺寸，长描述单行显示，主次字号层级修正</li>
+<li style="animation-delay:.30s"><span class="version-badge badge-opt">优化</span> 快捷键页搜索过滤实时生效，「全部重置」入口恢复，录制按钮宽度随组合键长度自适应</li>
+<li style="animation-delay:.36s"><span class="version-badge badge-fix">修复</span> 设置页灰色说明文字出现黑底的问题（容器样式表被后代控件继承）</li>
+<li style="animation-delay:.42s"><span class="version-badge badge-fix">修复</span> 点击「快捷键」设置页时因 Python 3.12 BytesIO <code>SystemError</code> 未被捕获导致的进程崩溃</li>
+<li style="animation-delay:.48s"><span class="version-badge badge-fix">修复</span> 快捷键页首次打开不显示任何设置项的问题</li>
+<li style="animation-delay:.54s"><span class="version-badge badge-fix">修复</span> 切换设置页后内容整体下移、配置备份条目垂直居中的布局问题</li>
+</ul>
+</div>
+
+<div class="version-node">
+<div class="version-header"><span class="version-tag">v6.5.1</span></div>
 <ul>
 <li style="animation-delay:0s"><span class="version-badge badge-opt">优化</span> 日志设置页重新梳理信息层级：增大页标题与卡片标题，区分功能名称和说明文字，增加行间距与高级选项分组，改善拥挤与主次不分的问题</li>
 <li style="animation-delay:.06s"><span class="version-badge badge-opt">优化</span> 设置窗口默认打开尺寸调整为原始尺寸的 1.5 倍（1230 × 870），保留原有最小尺寸限制</li>
