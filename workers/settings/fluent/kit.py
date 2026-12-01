@@ -103,6 +103,9 @@ class SettingsPageBase(QWidget):
         self.content_layout.setContentsMargins(0, 8, 0, 0)
         self.content_layout.setSpacing(16)
         outer.addLayout(self.content_layout)
+        # 页面被 QScrollArea 拉高时，多余空间必须落在底部，
+        # 否则 QVBoxLayout 会把它均分到标题与内容之间，造成内容整体下移。
+        outer.addStretch(1)
 
         self._logger = _logger
 
