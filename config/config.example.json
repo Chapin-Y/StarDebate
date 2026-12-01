@@ -7,5 +7,6 @@
   "developer_mode": false,
   "disabled_features": [],
   "auto_save_on_switch": true,
-  "show_nav_labels": true
+  "show_nav_labels": true,
+  "show_ai_status_button": false
 }

@@ -2,6 +2,28 @@
   "schema": 1,
   "versions": [
     {
+      "version": "v6.7.0-beta.5",
+      "prerelease": true,
+      "items": [
+        {
+          "type": "new",
+          "text": "设置 → API 配置顶部新增「AI 总开关」，配置好 API Key 后也能随时暂停 AI，暂停状态只在本次运行有效"
+        },
+        {
+          "type": "new",
+          "text": "左侧导航栏「设置」上方新增可选的 AI 状态按钮，图标与文字随状态变化，一键暂停或恢复 AI"
+        },
+        {
+          "type": "opt",
+          "text": "暂停期间所有 AI 请求（含连接测试与插件调用）统一拦截，不会发出网络请求或消耗 token"
+        },
+        {
+          "type": "opt",
+          "text": "暂停/恢复与按钮显隐都会用 Fluent 提示条提醒；导航栏按钮显隐偏好会随配置保存，重启后保留"
+        }
+      ]
+    },
+    {
       "version": "v6.7.0-beta.4",
       "prerelease": true,
       "items": [

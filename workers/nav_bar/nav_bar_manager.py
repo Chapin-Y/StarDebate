@@ -65,6 +65,14 @@ class NavBarManager:
         # 标签可见性状态标志（供重建后的插件按钮标签跟随）
         self._labels_visible: bool = True
 
+        # 被显式隐藏的注册项（如未开启的 AI 状态按钮），
+        # 用于避免 set_labels_visible(True) 把隐藏按钮的文字重新显示出来。
+        self._forced_hidden_ids: set[str] = set()
+
+        # 注册项图标颜色覆盖（键名来自 theme.json，如 "accent_red"）。
+        # 主题切换时 refresh_nav_icons() 会优先使用覆盖色。
+        self._icon_color_key_overrides: dict[str, str] = {}
+
     # ==================== 图标加载 ====================
 
     @staticmethod
@@ -462,7 +470,10 @@ class NavBarManager:
             icon_path = os.path.join(get_resource_root(), "icon", "nav_bar", icon_name)
             if not os.path.isfile(icon_path):
                 continue
-            if btn.isCheckable():
+            override_key = self._icon_color_key_overrides.get(item_id)
+            if override_key:
+                color = self._get_icon_color(override_key)
+            elif btn.isCheckable():
                 color = self._get_item_color(item_id, btn.isChecked())
             else:
                 # 非 checkable 按钮（如新建辩论/设置）：始终用主题 mono 色
@@ -647,6 +658,62 @@ class NavBarManager:
         """按注册表 ID 获取标签控件。"""
         return self._labels.get(button_id)
 
+    def set_item_visible(self, item_id: str, visible: bool):
+        """显示/隐藏单个注册项（按钮 + 下方标签）。
+
+        隐藏状态会记录在 _forced_hidden_ids 中，使后续
+        set_labels_visible(True) 不会把隐藏项的标签重新显示。
+        """
+        if not visible:
+            self._forced_hidden_ids.add(item_id)
+        else:
+            self._forced_hidden_ids.discard(item_id)
+
+        btn = self._buttons.get(item_id)
+        if btn is not None:
+            btn.setVisible(visible)
+        lbl = self._labels.get(item_id)
+        if lbl is not None:
+            lbl.setVisible(visible and self._labels_visible)
+
+    def set_icon_color_key(self, item_id: str, color_key: Optional[str] = None):
+        """覆盖某个导航按钮的图标颜色键名（None=恢复主题默认色）。
+
+        Args:
+            item_id: 注册表 ID
+            color_key: theme.json 颜色键名，如 "accent_red"
+        """
+        if color_key:
+            self._icon_color_key_overrides[item_id] = color_key
+        else:
+            self._icon_color_key_overrides.pop(item_id, None)
+
+        item = self._registry.get_item(item_id)
+        btn = self._buttons.get(item_id)
+        if item is None or btn is None or not item.icon:
+            return
+        icon_size = item.icon_size if item.icon_size > 0 else 28
+        icon_path = os.path.join(
+            get_resource_root(), "icon", "nav_bar", item.icon
+        )
+        if not os.path.isfile(icon_path):
+            return
+        if color_key:
+            color = self._get_icon_color(color_key)
+        elif btn.isCheckable():
+            color = self._get_item_color(item_id, btn.isChecked())
+        else:
+            color = self._get_theme_icon_color()
+        icon = self._render_svg_colored(icon_path, color, icon_size)
+        if icon is not None and not icon.isNull():
+            self._apply_icon_to_button(btn, icon, icon_size)
+            btn.update()
+
+    @property
+    def labels_visible(self) -> bool:
+        """当前导航栏按钮名称是否可见。"""
+        return self._labels_visible
+
     def get_all_buttons(self, side: Optional[str] = None) -> dict[str, QPushButton]:
         """获取所有按钮。side=None 返回全部，否则过滤 'left'/'right'。"""
         if side is None:
@@ -668,8 +735,11 @@ class NavBarManager:
         """
         self._labels_visible = visible
         # 1. 标准按钮 + 模块构建器返回的标签（_labels 字典覆盖所有注册按钮）
-        for lbl in self._labels.values():
-            lbl.setVisible(visible)
+        for item_id, lbl in self._labels.items():
+            if not visible:
+                lbl.setVisible(False)
+            else:
+                lbl.setVisible(item_id not in self._forced_hidden_ids)
         # 2. 插件按钮 + 面板按钮标签（通过 objectName 筛选 findChildren）
         for panel in (self._left_panel, self._right_panel):
             if panel is None:

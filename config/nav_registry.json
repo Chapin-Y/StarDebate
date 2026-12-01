@@ -153,6 +153,17 @@
             "position": 13
         },
         {
+            "id": "ai_status",
+            "type": "button",
+            "icon": "ai_status.svg",
+            "text": "🤖",
+            "label": "AI 运行中",
+            "tooltip": "AI 运行中，点击暂停 AI",
+            "section": "bottom",
+            "position": 13.5,
+            "enabled": true
+        },
+        {
             "id": "settings",
             "type": "button",
             "icon": "settings.svg",

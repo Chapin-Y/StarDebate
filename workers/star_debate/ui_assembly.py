@@ -613,6 +613,8 @@ class UIAssemblyMixin:
         self.btn_ref_doc = self._nav_mgr.get_button("ref_doc")
         self.btn_ref_cards = self._nav_mgr.get_button("ref_cards")
         self.btn_settings = self._nav_mgr.get_button("settings")
+        self.btn_ai_status = self._nav_mgr.get_button("ai_status")
+        self._ai_status_label = self._nav_mgr.get_label("ai_status")
         self._left_plugin_btns_layout = self._nav_mgr.plugin_left_layout
 
     def _setup_right_nav_refs(self):
@@ -639,6 +641,11 @@ class UIAssemblyMixin:
         self.btn_ref_cards.clicked.connect(self._ref_doc_mgr._on_show_ref_cards)
         self.btn_framework.clicked.connect(self._on_framework)
         self.btn_settings.clicked.connect(self._on_open_settings)
+        if self.btn_ai_status is not None:
+            self.btn_ai_status.clicked.connect(self._on_toggle_ai_paused)
+
+        # AI 全局状态（暂停/恢复）
+        self._init_ai_status()
 
         # 右侧导航
         self.btn_ai_framework.clicked.connect(self._framework_mgr.start_ai_framework)

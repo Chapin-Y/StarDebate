@@ -26,14 +26,29 @@ from workers.settings.fluent import (
     ButtonRow,
     ComboBoxRow,
     SettingsPageBase,
+    add_row,
     button_row,
     combo_row,
     line_edit_row,
     spin_row,
+    switch_row,
 )
 from workers.settings.fluent.icons import page_icon
 
 _logger = logging.getLogger("StarDebate.settings.api_config")
+
+
+def _hook_ai_settings(func: str, success: bool = True, result=None):
+    """监视钩子：AI 总开关相关函数执行。"""
+    try:
+        from workers.debug_console.debug_monitor_manager import DebugMonitorManager
+        mgr = DebugMonitorManager.instance()
+        if mgr is not None:
+            mgr.log_function_call(
+                "settings.api_config", func, success, result=result,
+            )
+    except Exception:
+        _logger.debug("AI 设置监视钩子失败", exc_info=True)
 
 # 主窗口引用缓存（用于刷新标题栏登录按钮）
 _main_window_ref = None
@@ -208,6 +223,92 @@ def _on_provider_changed(page):
     _show_web_card(page, web_visible)
     _show_chromium_card(page, web_visible)
     _notify_content_height_changed(page)
+
+
+# ═══════════════════════════════════════
+#  AI 总开关
+# ═══════════════════════════════════════
+
+
+def _get_show_ai_status_button() -> bool:
+    """读取「显示导航栏 AI 状态按钮」偏好（config.json）。"""
+    mw = _get_main_window()
+    if mw is None:
+        return False
+    try:
+        return bool(
+            mw._app_cfg.load_full_config().get("show_ai_status_button", False)
+        )
+    except Exception:
+        _logger.debug("读取 show_ai_status_button 失败", exc_info=True)
+        return False
+
+
+def _on_pause_ai_toggled(page, checked: bool):
+    """设置页「暂停 AI」开关。"""
+    try:
+        from workers.ai_control.ai_notify import show_ai_infobar
+        from workers.ai_control.ai_state import get_ai_state
+
+        get_ai_state().set_paused(bool(checked), source="settings")
+        parent = getattr(page, "_parent_dialog", None) or page.window()
+        show_ai_infobar(parent, bool(checked))
+        _hook_ai_settings("_on_pause_ai_toggled", True, result=f"paused={bool(checked)}")
+    except Exception:
+        _logger.exception("切换 AI 暂停状态失败")
+        _hook_ai_settings("_on_pause_ai_toggled", False)
+
+
+def _on_show_ai_button_toggled(page, checked: bool):
+    """设置页「在导航栏显示 AI 状态按钮」开关。"""
+    try:
+        from workers.ai_control.ai_notify import show_ai_button_infobar
+
+        mw = _get_main_window()
+        if mw is not None:
+            try:
+                mw._app_cfg.save_config(show_ai_status_button=bool(checked))
+            except Exception:
+                _logger.debug("保存 show_ai_status_button 失败", exc_info=True)
+            setter = getattr(mw, "set_ai_status_button_visible", None)
+            if callable(setter):
+                setter(bool(checked))
+        parent = getattr(page, "_parent_dialog", None) or page.window()
+        show_ai_button_infobar(parent, bool(checked))
+        _hook_ai_settings(
+            "_on_show_ai_button_toggled", True, result=f"visible={bool(checked)}"
+        )
+    except Exception:
+        _logger.exception("切换 AI 状态按钮显示失败")
+        _hook_ai_settings("_on_show_ai_button_toggled", False)
+
+
+def _build_ai_switch_group(page, parent_dialog):
+    """构建页面顶部的「AI 总开关」分组。"""
+    page._parent_dialog = parent_dialog
+
+    from workers.ai_control.ai_state import get_ai_state
+
+    group = page.add_group("AI 总开关")
+
+    page._pause_ai_switch = switch_row(
+        "ai_status.svg",
+        "暂停 AI",
+        "暂停期间不发起任何 AI 请求（含连接测试与插件调用），重启后自动恢复",
+        get_ai_state().is_paused(),
+        lambda checked: _on_pause_ai_toggled(page, checked),
+    )
+    add_row(group, page._pause_ai_switch)
+
+    page._show_ai_button_switch = switch_row(
+        "ai_status.svg",
+        "在左侧导航栏显示 AI 状态按钮",
+        "开启后可在「设置」按钮上方一键暂停/恢复 AI（重启后仍保留）",
+        _get_show_ai_status_button(),
+        lambda checked: _on_show_ai_button_toggled(page, checked),
+    )
+    add_row(group, page._show_ai_button_switch)
+    return group
 
 
 def _build_provider_radios(parent, page, current_config):
@@ -856,6 +957,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     for provider_id, empty in default_providers_section().items():
         page._providers_cfg.setdefault(provider_id, dict(empty))
 
+    _build_ai_switch_group(page, parent_dialog)
     page.add_widget(_build_provider_radios(page, page, current_config))
     page._api_card_container = _build_api_card(page, page, current_config)
     page._web_card_container = _build_web_card(page, page)
