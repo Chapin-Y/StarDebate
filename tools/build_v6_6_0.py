@@ -103,6 +103,8 @@ except Exception as _qfw_err:
 
 HIDDEN_IMPORTS = [
     'PyQt5.QtSvg',
+    # qfluentwidgets.common.icon 需要 QDomDocument
+    'PyQt5.QtXml',
     'PyQt5.QtNetwork',
     'PyQt5.QtWebEngineWidgets',
     'PyQt5.QtWebEngineCore',
@@ -153,7 +155,7 @@ EXCLUDES = [
     'PyQt5.QtPrintSupport', 'PyQt5.QtQuick', 'PyQt5.QtQuickWidgets',
     'PyQt5.QtRemoteObjects', 'PyQt5.QtSensors', 'PyQt5.QtSerialPort',
     'PyQt5.QtSql', 'PyQt5.QtTest', 'PyQt5.QtWebChannel',
-    'PyQt5.QtWebSockets', 'PyQt5.QtXml', 'PyQt5.QtXmlPatterns',
+    'PyQt5.QtWebSockets', 'PyQt5.QtXmlPatterns',
 ]
 
 a = Analysis(

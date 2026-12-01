@@ -957,7 +957,12 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
                 dlg.saved.connect(self._refresh_web_login_btn)
             dlg.exec_()
         except Exception:
-            pass
+            import traceback
+            detail = traceback.format_exc()
+            log = getattr(self, "_log_client", None)
+            if log:
+                log.error("[SETTINGS] 打开设置窗口失败:\n" + detail)
+            traceback.print_exc()
 
     def _toggle_debug_console(self):
         """切换调试控制台（开发者模式保护）"""

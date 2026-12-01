@@ -491,22 +491,30 @@ class GlueCodeMixin:
 
     def _on_open_settings(self):
         """打开设置对话框"""
-        current_version = self._app_cfg.load_full_config().get("version", "1.2.0")
-        from workers.settings import SettingsDialog
-        dialog = SettingsDialog(
-            self, current_version,
-            theme_change_callback=self._app_cfg.switch_theme,
-        )
-        dialog.saved.connect(self._app_cfg.refresh_version_display)
-        # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
-        if hasattr(self, "_refresh_web_login_btn"):
-            dialog.saved.connect(self._refresh_web_login_btn)
-        if dialog.exec_() == QDialog.Accepted:
-            new_version = dialog.get_version_from_about()
-            if new_version and new_version != current_version:
-                self._app_cfg.save_config(version=new_version)
-                self._app_cfg.refresh_version_display()
-            self._update_status("设置已保存")
+        try:
+            current_version = self._app_cfg.load_full_config().get("version", "1.2.0")
+            from workers.settings import SettingsDialog
+            dialog = SettingsDialog(
+                self, current_version,
+                theme_change_callback=self._app_cfg.switch_theme,
+            )
+            dialog.saved.connect(self._app_cfg.refresh_version_display)
+            # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
+            if hasattr(self, "_refresh_web_login_btn"):
+                dialog.saved.connect(self._refresh_web_login_btn)
+            if dialog.exec_() == QDialog.Accepted:
+                new_version = dialog.get_version_from_about()
+                if new_version and new_version != current_version:
+                    self._app_cfg.save_config(version=new_version)
+                    self._app_cfg.refresh_version_display()
+                self._update_status("设置已保存")
+        except Exception:
+            import traceback
+            detail = traceback.format_exc()
+            log = getattr(self, "_log_client", None)
+            if log:
+                log.error("[SETTINGS] 打开设置窗口失败:\n" + detail)
+            traceback.print_exc()
 
     def _on_open_welcome_guide(self):
         """打开介绍与引导页（帮助菜单「快速上手」入口）。
