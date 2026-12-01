@@ -1,0 +1,981 @@
+{
+  "schema": 1,
+  "versions": [
+    {
+      "version": "v6.7.0-beta.2",
+      "prerelease": true,
+      "items": [
+        {
+          "type": "new",
+          "text": "更新日志换成卡片式排版：版本号、变更类型与条目数一眼可见，条目不再挤成一片"
+        },
+        {
+          "type": "new",
+          "text": "更新日志底部新增「显示更早的版本」，每次再展开 10 个版本直至最早一条，首屏打开更快"
+        },
+        {
+          "type": "opt",
+          "text": "更新日志字号与主界面保持一致，长条目阅读起来更省力"
+        },
+        {
+          "type": "opt",
+          "text": "切换主题后更新日志的配色与标签立即跟随，不必重新打开页面"
+        },
+        {
+          "type": "opt",
+          "text": "更新日志改为统一数据来源，历史版本不再出现重复或遗漏的条目"
+        },
+        {
+          "type": "fix",
+          "text": "修复历史版本中「重构」类条目标签有时缺少底色、有时误用绿色的问题"
+        }
+      ]
+    },
+    {
+      "version": "v6.7.0-beta.1",
+      "prerelease": true,
+      "items": [
+        {
+          "type": "new",
+          "text": "设置新增「存储」页：按辩论文件 / 应用本体 / 缓存与临时 / 配置与数据 / 插件 / 网页 AI 浏览器六类统计占用，环形图展示各成分占比，分类可展开查看具体位置并一键打开所在目录"
+        },
+        {
+          "type": "new",
+          "text": "缓存清理：「建议清理」默认勾选 `__pycache__` / `.stp_temp` / 超过 7 天的旧日志 / 资料池索引缓存，「谨慎清理」可选更新暂存、原生事件库、Chromium 与旧配置备份；清理前逐项确认，完成后提示实际释放量"
+        },
+        {
+          "type": "new",
+          "text": "程序根目录的历史更新包（`update_v*_to_v*.zip`）纳入统计，并可作为独立清理项删除"
+        },
+        {
+          "type": "opt",
+          "text": "外观页主题预览改为单控件自绘，切换主题后不再出现色块或背景残留"
+        },
+        {
+          "type": "fix",
+          "text": "应用级底色统一由当前主题生成，修复设置页灰色说明文字黑底与部分页面整片底色异常"
+        },
+        {
+          "type": "fix",
+          "text": "输入框提示文字颜色不随主题切换、需重启才生效的问题"
+        }
+      ]
+    },
+    {
+      "version": "v6.6.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "桌面端更新到 v6.6.0 后设置页打不开：boot 打包配置排除了 `PyQt5.QtXml`，导致 `qfluentwidgets` 导入失败，现重新编译引导器并加入该模块"
+        },
+        {
+          "type": "fix",
+          "text": "EXE 版发布包补充 `qfluentwidgets` / `qframelesswindow` / `darkdetect` 外置运行时，发布脚本自动注入全量包、manifest 与安装包"
+        },
+        {
+          "type": "fix",
+          "text": "打开设置窗口失败时异常被静默吞掉，现写入完整 traceback 到日志，便于定位"
+        }
+      ]
+    },
+    {
+      "version": "v6.6.0",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "设置页全面迁移 PyQt-Fluent-Widgets：左侧导航、卡片分组、开关、下拉框、输入框与按钮统一为 Fluent 组件，外观与 Windows 11 一致"
+        },
+        {
+          "type": "new",
+          "text": "设置页主题自动跟随项目主题：按背景亮度切换明暗模式、强调色取自当前主题，不再加载设置页专属 QSS"
+        },
+        {
+          "type": "new",
+          "text": "插件设置页支持 `ui_kit` 声明（fluent 官方路径 / legacy 兼容兜底），并新增《设置页开发指南》"
+        },
+        {
+          "type": "opt",
+          "text": "设置页控件整体放大：卡片行高 96、表单控件高 54、导航行高 48、图标 24，标题 18px / 说明 14px，宽高同步调整"
+        },
+        {
+          "type": "opt",
+          "text": "只读信息行与配置备份列表统一尺寸，长描述单行显示，主次字号层级修正"
+        },
+        {
+          "type": "opt",
+          "text": "快捷键页搜索过滤实时生效，「全部重置」入口恢复，录制按钮宽度随组合键长度自适应"
+        },
+        {
+          "type": "fix",
+          "text": "设置页灰色说明文字出现黑底的问题（容器样式表被后代控件继承）"
+        },
+        {
+          "type": "fix",
+          "text": "点击「快捷键」设置页时因 Python 3.12 BytesIO `SystemError` 未被捕获导致的进程崩溃"
+        },
+        {
+          "type": "fix",
+          "text": "快捷键页首次打开不显示任何设置项的问题"
+        },
+        {
+          "type": "fix",
+          "text": "切换设置页后内容整体下移、配置备份条目垂直居中的布局问题"
+        }
+      ]
+    },
+    {
+      "version": "v6.5.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "opt",
+          "text": "日志设置页重新梳理信息层级：增大页标题与卡片标题，区分功能名称和说明文字，增加行间距与高级选项分组，改善拥挤与主次不分的问题"
+        },
+        {
+          "type": "opt",
+          "text": "设置窗口默认打开尺寸调整为原始尺寸的 1.5 倍（1230 × 870），保留原有最小尺寸限制"
+        },
+        {
+          "type": "fix",
+          "text": "日志设置页构建时因布局类导入缺失、SiLabel 颜色参数类型错误导致页面构建失败的问题"
+        }
+      ]
+    },
+    {
+      "version": "v6.5.0",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "API 多服务商支持：DeepSeek / 通义千问 / Kimi / 智谱 GLM / 自定义五服务商分桶存储，各服务商 API Key 与模型独立保存，下拉一键切换，旧配置自动迁移；网页版模式仅 DeepSeek 支持"
+        },
+        {
+          "type": "new",
+          "text": "通义千问接入 maas.qianwenaiapi.com OpenAI 兼容端点，预置 qwen3.8-max / qwen3.8-flash 模型；模型下拉预设清单选择 + 「自定义…」手动输入任意模型名"
+        },
+        {
+          "type": "new",
+          "text": "更新尝鲜：设置 → 关于 中开启后接收测试版更新（v6.4.401 式版本号），开启前弹窗告知测试版可能存在 Bug，关闭即回到稳定通道并立即检查正式版"
+        },
+        {
+          "type": "new",
+          "text": "更新器重构：manifest 差分更新上线——每个版本只发布一份全量 ZIP + 文件清单（sha256），客户端逐文件比对后仅对变更文件发起 HTTP Range 请求，任意旧版本可一步更新到最新，彻底告别补丁链断链"
+        },
+        {
+          "type": "new",
+          "text": "更新对话框显示差分信息行：「需下载 X（N 个文件变更）· 完整包 Y」，下载量一目了然"
+        },
+        {
+          "type": "new",
+          "text": "发布工具链 `tools/gen_release.py`：一条命令产出全量 ZIP + manifest + Inno Setup 安装包并上传草稿 Release；ISS 缺失源行通用跳过容错"
+        },
+        {
+          "type": "opt",
+          "text": "差分下载三级降级：单个文件重试 2 次 → 整包按需提取自动切换 → 手动下载提示，网络抖动不再导致更新失败"
+        },
+        {
+          "type": "opt",
+          "text": "运行中的主程序 EXE 变更时采用改名延迟替换（`.old` 残留启动时自动清理），核心运行时更新无需重装"
+        },
+        {
+          "type": "opt",
+          "text": "更新时 `config.json` 改为字段级合并，用户设置在版本升级间完整保留"
+        },
+        {
+          "type": "opt",
+          "text": "保存设置后标题栏「登录网页 DeepSeek」按钮即时刷新显隐，无需重启"
+        },
+        {
+          "type": "opt",
+          "text": "API 监视日志增加服务商标识，服务商切换写入 api_watch 调试监视"
+        },
+        {
+          "type": "opt",
+          "text": "requirements.txt 依赖分类整理并补充安装说明（含 playwright / reportlab 等此前缺失的依赖）"
+        },
+        {
+          "type": "fix",
+          "text": "测试连接触发 `SystemError: deallocated BytesIO object has exported buffers` 进程崩溃：测试请求改走 requests 统一管道，与全部 AI Worker 一致"
+        },
+        {
+          "type": "fix",
+          "text": "切换 AI 来源后设置页卡片压缩重叠：对话框内容区高度随页面可见性动态重算"
+        },
+        {
+          "type": "fix",
+          "text": "反复切换服务商后模型下拉菜单文字叠加残影：菜单重建时彻底销毁旧选项控件"
+        },
+        {
+          "type": "fix",
+          "text": "设置页打开期间触发在线更新检查，收到服务器回复时进程崩溃（网络回复改用 bound method 槽）"
+        },
+        {
+          "type": "fix",
+          "text": "更新尝鲜确认弹窗取消后再开启的崩溃、GitHubUpdateChecker 预加载导致的进程崩溃"
+        },
+        {
+          "type": "fix",
+          "text": "测试版版本号排序：v6.4.401 正确排在 v6.4.4 与 v6.4.5 之间，测试版用户可升级到后续正式版"
+        }
+      ]
+    },
+    {
+      "version": "v6.4.4",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "opt",
+          "text": "统一 AI 模块 JSON 解析：ai_expand / framework / speech_writer 三个模块中各自重复的 `_robust_json_parse` 方法替换为 `workers/common/robust_json.py` 公共函数，消除代码冗余"
+        },
+        {
+          "type": "fix",
+          "text": "speech_writer 编码声明 `# -*- coding: utf-8 -*-` 被 import 语句占位导致位置错误，移至文件首行"
+        }
+      ]
+    },
+    {
+      "version": "v6.4.3",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "QMenu/QDialog QSS f-string 转义错误：ai_expand / notes / ref_doc 三处弹出菜单样式中 CSS 花括号未转义（单 `{` → 双 `{{`），导致 Python 运行时报 KeyError"
+        }
+      ]
+    },
+    {
+      "version": "v6.4.2",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "崩溃弹窗子进程 Windows DPI 位图缩放问题：删除 setMask()（遮罩冲突），改用 QSS border-radius + DWM 原生圆角（DWMWINDOW_CORNER_PREFERENCE）"
+        },
+        {
+          "type": "opt",
+          "text": "崩溃弹窗标题栏图标/警告图标/文件夹图标 SVG 替换（QPainter SourceIn 着色支持自定义颜色），弹窗所有 QLabel 补充 QSS 文字颜色"
+        },
+        {
+          "type": "opt",
+          "text": "崩溃弹窗子进程设置 OS 级 DPI 感知，移除位图缩放；加载 HarmonyOS Sans SC 字体"
+        },
+        {
+          "type": "fix",
+          "text": "GitHub 更新器 API 与下载请求信号干扰：QNetworkAccessManager.finished 误捕下载响应导致\"解析 GitHub 响应失败\"，改用 reply.finished 隔离信号路径"
+        },
+        {
+          "type": "fix",
+          "text": "更新器下载请求添加 NoLessSafeRedirectPolicy，解决 GitHub CDN 302 重定向不被跟随的问题"
+        },
+        {
+          "type": "fix",
+          "text": "下载响应日志增强：记录 HTTP 状态码与实际接收字节数"
+        },
+        {
+          "type": "fix",
+          "text": "补丁生成工具 PowerShell git 非 ASCII 文件路径引号处理（path.strip('\"')）"
+        }
+      ]
+    },
+    {
+      "version": "v6.4.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "GitHub Pages 介绍页 + Web 应用页，搭建立体化在线文档站点"
+        },
+        {
+          "type": "new",
+          "text": "线上文档查看器（内置浏览器）：搜索 + 分类浏览全部文档，分类精简为用户指南 / 开发指南 / 法律声明"
+        },
+        {
+          "type": "new",
+          "text": "为所有网页页面添加 favicon（StarDebate.ico）"
+        },
+        {
+          "type": "new",
+          "text": "Web AI (DeepSeek 网页版) 接入说明文档（docs/dev-docs/user-guide/web_ai_deepseek.md）"
+        },
+        {
+          "type": "opt",
+          "text": "更新器补丁文件统一前缀（patch_ → update_），gen_patch.py + update_manager 同步适配"
+        },
+        {
+          "type": "opt",
+          "text": "文档目录全面重组：开发文档移入 docs/dev-docs/，用户指南 / 命令速查 / 调试台 / 主题开发按子目录分类"
+        },
+        {
+          "type": "opt",
+          "text": "文档查看器 UI 打磨：内容区 820px→自适应 95%，移除冗余分类导航项"
+        },
+        {
+          "type": "opt",
+          "text": "统一文档中旧 Catppuccin/Nord 主题引用为 Notion Dark/Light（用户指南、命令速查、调试台、主题开发指南、Star spinbox 设计、插件开发手册）"
+        },
+        {
+          "type": "opt",
+          "text": "分离 GPL-3.0 许可说明到独立文件 docs/dev-docs/dev-guide/LICENSE.md，修正版权声明格式"
+        },
+        {
+          "type": "fix",
+          "text": "更新完成后写入 config.json 版本号（set_config_version），解决更新后版本号未刷新的问题"
+        },
+        {
+          "type": "fix",
+          "text": "QByteArray 下载写文件时显式转 bytes，避免 manifest 读取失败"
+        },
+        {
+          "type": "fix",
+          "text": "文档查看器中文文件名 URL 编码 bug（loadDoc + prefetchTitles + onclick 统一编码）"
+        },
+        {
+          "type": "fix",
+          "text": "文档网页端跨文件链接和目录锚点跳转"
+        },
+        {
+          "type": "fix",
+          "text": "防止文档内 ToC 锚点哈希污染 URL"
+        },
+        {
+          "type": "fix",
+          "text": "快速刷题 Sessions 列表卡片多行文字截断：StarButton _content_size() 不处理 \\n 换行，改为 QPushButton 原生多行处理"
+        }
+      ]
+    },
+    {
+      "version": "v6.4.0",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "Web AI 网页版支持：通过 Playwright headless 模拟浏览器访问 DeepSeek Chat，无需 API Key 即可使用 AI 功能"
+        },
+        {
+          "type": "new",
+          "text": "DeepSeek Chat Provider：自动/手动登录、Session 持久化（30 天有效期）、重试与超时机制"
+        },
+        {
+          "type": "new",
+          "text": "Chromium 引擎检测与一键安装（~130MB），设置页实时状态显示"
+        },
+        {
+          "type": "new",
+          "text": "API 配置页 v3.0：AI 来源三选一（自动检测/API 模式/网页版），Web 登录卡片 + Chromium 安装卡片 + 超时/重试配置（SiIntSpinBox）"
+        },
+        {
+          "type": "new",
+          "text": "标题栏 DeepSeek 登录按钮，实时显示登录状态，可一键登录/登出"
+        },
+        {
+          "type": "new",
+          "text": "统一 AI 调用路由（api_helper.py）：monitored_api_post 根据 provider_type 自动分流到 API 或 Web AI"
+        },
+        {
+          "type": "new",
+          "text": "设置页 on_page_activated 回调机制，页面切换时轻量刷新状态"
+        },
+        {
+          "type": "opt",
+          "text": "默认 AI 来源改为 api 模式，避免无 API Key 时自动回退 Web 模式要求 Chromium 安装；设置页可随时切换"
+        },
+        {
+          "type": "opt",
+          "text": "辩题练习 UI 调整：移除「功能限制」阶段步骤（6 步→5 步），移除导航禁用/左侧面板隐藏逻辑，返回按钮加宽至 180px"
+        },
+        {
+          "type": "fix",
+          "text": "SiUI 按钮 SVG 渲染崩溃（Python 3.12+ SystemError: QSvgRenderer 的 bytes buffer GC 提前释放，改用 QByteArray 拷贝数据）"
+        },
+        {
+          "type": "new",
+          "text": "icon_loader.py 新增 load_common_svg_bytes() 供 SiUI setSvgIcon() 使用"
+        },
+        {
+          "type": "new",
+          "text": "5 个 SVG 图标文件：check.svg / download.svg / key.svg / trash.svg / warning.svg"
+        },
+        {
+          "type": "refactor",
+          "text": "更新器全面重构为链式补丁架构：支持跨版本跳级更新，自动构建从当前版本到最新的补丁链"
+        },
+        {
+          "type": "new",
+          "text": "github_checker 链式补丁检查：GET /releases?per_page=30 拉取全部 Release，_build_update_chain 自动串联 patch_*.zip"
+        },
+        {
+          "type": "new",
+          "text": "链式下载支持：逐个下载补丁链中所有 patch_*.zip，chain_download_progress / chain_download_finished 信号"
+        },
+        {
+          "type": "new",
+          "text": "链式更新管理器 4 步流程：备份配置 → 逐个解压 → 合并文件覆盖 → 更新版本号重启"
+        },
+        {
+          "type": "opt",
+          "text": "更新对话框移除大版本安装包路径：移除「前往 GitHub 页面」/「一键下载安装包」按钮，全部统一为「下载并更新」"
+        }
+      ]
+    },
+    {
+      "version": "v6.3.3",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "GitHub Release 检查器仓库地址更新（littlelion-Creeper → Chapin-Y）：仓库已转移导致 API 返回 301 重定向，PyQt5 不跟随跨主机重定向时收到 {\"message\":\"Moved Permanently\"} 无 tag_name，触发「缺少版本号」错误"
+        },
+        {
+          "type": "opt",
+          "text": "检查更新请求添加显式跨主机重定向跟随策略（NoLessSafeRedirectPolicy，Qt 5.15+）"
+        },
+        {
+          "type": "opt",
+          "text": "GitHub API 错误响应前置检测：从响应体中提取 message 字段，拦截重定向/未授权等通用错误"
+        },
+        {
+          "type": "opt",
+          "text": "关于页面 UI 重构：信息展示改为双列表格布局（100px 右对齐键 + stretch=1 左对齐值），新增开源组件声明卡片（PyQt5 + SiliconUI）"
+        }
+      ]
+    },
+    {
+      "version": "v6.3.2",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "基于 GitHub Releases 的在线更新检查器：启动自动检测 + 设置页手动触发，静默检测不打断用户"
+        },
+        {
+          "type": "new",
+          "text": "增量补丁 (patch_*.zip) 自动下载 + 校验 + 同进程覆盖 + 软重启"
+        },
+        {
+          "type": "new",
+          "text": "大版本更新 (MINOR/MAJOR) 对话框提供「一键下载安装包」+「前往 GitHub 页面」双选项"
+        },
+        {
+          "type": "new",
+          "text": "设置→关于页面「检查更新」按钮 + 「启动时自动检查更新」复选框"
+        },
+        {
+          "type": "new",
+          "text": "底部状态栏下载进度条（渐变样式）+ 实时字节数显示"
+        },
+        {
+          "type": "new",
+          "text": "GitHub 更新信息对话框，使用 @components 通用组件（TitleBar/StarButton/StarCheckBox）"
+        },
+        {
+          "type": "new",
+          "text": "icon/common/github.svg 图标"
+        }
+      ]
+    },
+    {
+      "version": "v6.3.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "扩展包管理页面返回后无法再次进入的崩溃（wrapped C/C++ object of type SiLabel has been deleted）：空状态提示 _empty_hint 在 refresh_list 清空循环中被 deleteLater 后 C++ 对象销毁，但 Python 引用仍存导致悬空指针崩溃"
+        }
+      ]
+    },
+    {
+      "version": "v6.3.0",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "扩展包系统（.sep）：超级插件架构，全权限+内置入口+安装即启用，独立于 plugins/ 的 extensions/ 目录"
+        },
+        {
+          "type": "new",
+          "text": "ExtensionManager 核心类：支持 .sep ZIP 包安装/文件夹安装/自动发现/禁用重启生效"
+        },
+        {
+          "type": "new",
+          "text": "ExtensionAPI：继承 PluginSafeAPI + get_main_window() 直接暴露全量核心对象 + register_top_menu/register_center_page/modify_theme_colors 高级方法"
+        },
+        {
+          "type": "new",
+          "text": "扩展包管理面板（centre_stack 页面）：SiUI 平面卡片列表+SiToggleButtonRefactor 状态切换+SiLongPressButtonRefactor 长按删除"
+        },
+        {
+          "type": "new",
+          "text": "顶部导航栏「扩展」菜单按钮（含「管理扩展包」子菜单），独立于插件按钮区"
+        },
+        {
+          "type": "new",
+          "text": "加载时序优化：扩展包在管理器就绪后、UI 构建前（阶段 D→E 之间）加载，允许扩展现有 UI"
+        },
+        {
+          "type": "new",
+          "text": "extension.svg 图标 + docs/extension_dev_guide.md 开发文档"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.12",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "侧边通用消息弹窗 SideMessageBox：5 种预设类型（normal/success/info/warning/error），按钮交互+自动消除混合模式，悬浮暂停折叠，静态 API（.information()/.success() 等）"
+        },
+        {
+          "type": "opt",
+          "text": "设置对话框主界面全面迁移 SiUI：导航按钮→SiToggleButtonRefactor，底部按钮→SiPushButtonRefactor，导航容器→SiScrollAreaRefactor，清理 QSS 死规则（7 条）"
+        },
+        {
+          "type": "opt",
+          "text": "API 配置页 SiUI 重构 v2.0.0：SiPushButton→SiPushButtonRefactor，SiLineEdit→SiCapsuleLineEdit，容器→SiPanelCard，加错误保护回退路径"
+        },
+        {
+          "type": "opt",
+          "text": "关于页面 SiUI 重构 v2.0.0：卡片→SiPanelCard，标签→SiLabel，切换开关→SiToggleButtonRefactor，长按清理→SiLongPressButtonRefactor"
+        },
+        {
+          "type": "opt",
+          "text": "日志设置页面 SiUI 重构 v3.0.0：开关→SiSwitchRefactor，微调框→SiSpinBox/SiDoubleSpinBox，图标 emoji→SVG log.svg"
+        },
+        {
+          "type": "fix",
+          "text": "质询模拟卡片容器深色模式显示浅色：移除内联 setStyleSheet，移至 QSS 模板组件跨主题管理"
+        },
+        {
+          "type": "fix",
+          "text": "API Key 密码切换时光标丢失：切换前保存/切换后恢复 cursorPosition 与 text"
+        },
+        {
+          "type": "fix",
+          "text": "API 配置页 D 盘 EXE 无法显示：新增 _safe_set_style_data / _safe_create_card 错误保护，SiUI 组件失败时自动降级为 Qt 原生"
+        },
+        {
+          "type": "fix",
+          "text": "SiCapsuleLineEdit 聚焦时底部紫色指示线改为主题色 accent_blue"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.11",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "设置对话框内容区高度不自动调整（三处根因：add_silabel 缺少 QWidget.layout() 回退导致标题静默丢失、updateGeometry 传播到 QScrollArea 后短路跳过、窗口模式高度钳制被过度移除）"
+        },
+        {
+          "type": "opt",
+          "text": "抽取设置页通用工具模块 _page_utils.py，about_page 与 api_config 消除代码重复（safe_set_style_data / safe_create_card / add_silabel / make_transparent_row）"
+        },
+        {
+          "type": "opt",
+          "text": "关于页面全面改用 tc() 动态主题色，消除全部硬编码色值（6处 #f38ba8 / #a6e3a1 / #6c7086 / #1e1e2e），结构去重提取 3 个工厂函数"
+        },
+        {
+          "type": "opt",
+          "text": "API 配置页改用共享工具函数 + 闭包 nonlocal 替代列表 hack，代码减少 22%（345→268行）"
+        },
+        {
+          "type": "opt",
+          "text": "SiGlobal 颜色同步补齐 22 个缺失的 SiColor→theme.json 映射（工具提示/单选/复选框/文字按钮/长按按钮/开关/滚动条/进度条/标题指示器等）"
+        },
+        {
+          "type": "new",
+          "text": "about.svg / api.svg 设置页 SVG 图标文件"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.10",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "设置页→API 配置全面升级 SiUI 重构版组件：SiPushButtonRefactor / SiCapsuleLineEdit / SiPanelCard，废弃旧版 SiPushButton/SiLineEdit"
+        },
+        {
+          "type": "fix",
+          "text": "API 配置页 9 项 SiUI 兼容性错误（不存在的类名/方法名/枚举值），现已正常打开"
+        },
+        {
+          "type": "fix",
+          "text": "API 配置页 SiCapsuleLineEdit 黑块显示：style_data 全部改用 tc() 同步主题色"
+        },
+        {
+          "type": "fix",
+          "text": "API 配置页颜色不匹配主界面：按钮/卡片/编辑框颜色均使用 theme.json 定义色值"
+        },
+        {
+          "type": "fix",
+          "text": "API 配置页原布局 bug：温度标签误添加到模型列而非温度列"
+        },
+        {
+          "type": "opt",
+          "text": "简化 API 配置页布局：删除连接参数标题、最大 Tokens 和温度展示行"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.9",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "设置页外观 → 导航栏 →「显示导航栏按钮名称」开关，控制左右两侧所有导航按钮下方文字标签的显示/隐藏"
+        },
+        {
+          "type": "fix",
+          "text": "导航栏标签开关状态在应用重启后不持久化：启动时从 config.json 读取 show_nav_labels 并应用到导航栏"
+        },
+        {
+          "type": "fix",
+          "text": "插件按钮标签不受导航栏名称开关控制：新建标签时跟随 _labels_visible 状态标志"
+        },
+        {
+          "type": "fix",
+          "text": "深色模式下搜索框 placeholder 文字变为黑色：QSS 模板中补充 QLineEdit::placeholder 显式颜色 @subtext@"
+        },
+        {
+          "type": "fix",
+          "text": "QSS 模板 checker 误报未定义 @key@ 占位符（updater.qss 文档注释中的假阳性）"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.8",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "导出 .docx 时报错 \"value must be , got \"：自定义 Mm 类不被 python-docx 识别，改用 docx.shared.Mm"
+        },
+        {
+          "type": "fix",
+          "text": "导出 .docx 纸张大小不随设置同步：_page_size_mm() 直接返回 reportlab 的 points 值而非 mm，导致页面偏大 2.8 倍，增加单位转换"
+        },
+        {
+          "type": "fix",
+          "text": "EXE 版启动时 NameError: name 'A4' is not defined：reportlab/docx 条件导入 except 分支缺少回退常量，导致模块级 PAGE_SIZE_MAP/ALIGN_MAP_DOCX 解析失败"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.7",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "浅色主题下更新弹窗配色异常：updater.qss 中 15 处硬编码色值全部替换为 @key@ 占位符，更新说明背景/文字/边框/标题栏等随主题正确切换"
+        },
+        {
+          "type": "opt",
+          "text": "更新内容显示区从纯文本（QTextEdit）改为 Markdown 渲染（QTextBrowser），release_notes 支持标题/列表/粗体等格式"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.6",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "「打开项目」菜单/快捷键完全无效：explorer_manager.py 方法名不匹配 + glue.py 缺少 _on_open_project 回调，导致菜单项与 Ctrl+O 均静默失败"
+        },
+        {
+          "type": "fix",
+          "text": "「退出」菜单完全无效：glue.py 缺少 _on_exit_app 回调，菜单退出无响应"
+        },
+        {
+          "type": "fix",
+          "text": "关闭窗口不保存文件：StarDebate_app.py 存在两个冲突 closeEvent，且未调用 super() 导致 GlueCodeMixin 的 .stardebate 保存/插件关闭逻辑死代码化"
+        },
+        {
+          "type": "opt",
+          "text": "删除「保存项目」菜单项（从未实现，一直为死链接）"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.5",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "更新对话框 QSS 样式加载失效：四个对话框类（发现更新/更新进度/成功提示/恢复弹窗）改用模板替换函数 _load_updater_qss()，适配 v6.2.0+ 模板系统"
+        },
+        {
+          "type": "fix",
+          "text": "更新完成弹窗版本号显示为\"v最新版本\"：_trigger_restart() 在清理状态文件前保存 target_version，确保弹窗正确显示实际目标版本"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.4",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "opt",
+          "text": "启动横幅：将 \"★ StarDebate\" 文字标题替换为软件主Logo图标（96×96 SVG），视觉更统一"
+        },
+        {
+          "type": "new",
+          "text": "icon/common/main.svg 主Logo矢量图标文件"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.3",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "浅色主题下 6 处硬编码深色背景色（框架画布、质询问答、训练按钮、设置页、警告卡片）现改用 @key@ 动态取色，跟随主题切换"
+        },
+        {
+          "type": "new",
+          "text": "theme.json 新增 bg_question / bg_answer 两个颜色键，质询面板正反方背景色在深浅主题下分别适配"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.2",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "通用提示弹窗（CustomDialog）标题栏背景未设置，显示为透明"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "refactor",
+          "text": "QSS 主题系统全面重构：引入模板机制（@key@ 占位符），33 个 QSS 模板替代旧的 66 个硬编码文件"
+        },
+        {
+          "type": "new",
+          "text": "theme.json 新增 7 个颜色键"
+        },
+        {
+          "type": "new",
+          "text": "开发工具链：模板生成/验证/引用地图"
+        },
+        {
+          "type": "opt",
+          "text": "新主题开发门槛降低：只需创建 theme.json，无需碰任何 QSS 文件"
+        },
+        {
+          "type": "opt",
+          "text": "所有 QLabel 控件默认透明背景"
+        },
+        {
+          "type": "fix",
+          "text": "设置页备用样式 f-string 与 CSS 大括号冲突"
+        },
+        {
+          "type": "fix",
+          "text": "设置页版本号标签背景缺失透明"
+        }
+      ]
+    },
+    {
+      "version": "v6.2.0",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "refactor",
+          "text": "一辩稿编辑器：删除正反方 Tab 切换，改为单编辑器页面，通过结构树节点自动切换立场"
+        },
+        {
+          "type": "new",
+          "text": "新建一辩稿时弹出立场选择弹窗（竖向卡片式选择），两方文件都不存在时自动弹出"
+        },
+        {
+          "type": "new",
+          "text": "设置页「切换文件时自动保存」开关，控制切换立场时自动保存或弹窗询问"
+        },
+        {
+          "type": "opt",
+          "text": "工具栏按钮合并为统一行：[保存]蓝底白字 [索引] [查看分析] [AI分析]"
+        },
+        {
+          "type": "opt",
+          "text": "AI写稿「导入」按钮从两个合并为一个，自动导入到对应立场"
+        },
+        {
+          "type": "fix",
+          "text": "键盘快捷键和字数统计在单编辑器模式下正常工作"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.9",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "替换软件图标（窗口图标、任务栏图标、标题栏图标统一显示新图标）"
+        },
+        {
+          "type": "opt",
+          "text": "标题栏支持图片图标（TitleBar 新增 icon_path 参数，优先加载图片回退文字）"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.8",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "修复设置页最大化后显示高度仍维持窗口模式大小的问题"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.7",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "修复插件导航按钮回调因 PyQt5 clicked 信号传递 checked 参数导致 TypeError"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.6",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "opt",
+          "text": "开发者模式：开启时弹出警告确认弹窗（类型改为警告）"
+        },
+        {
+          "type": "opt",
+          "text": "通用弹窗增加 12px 圆角（Windows 无边框窗口支持）"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.5",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "开发者模式（设置→关于→开发者模式开关，关闭时隐藏调试台入口）"
+        },
+        {
+          "type": "new",
+          "text": "更新器 JSON 字段级合并（config.json 更新时保留用户配置）"
+        },
+        {
+          "type": "opt",
+          "text": "关于页面 UI，新增开发者模式卡片"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.4",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "更新器底层支持 JSON 字段级合并"
+        },
+        {
+          "type": "opt",
+          "text": "更新器文档同步至 v2.2.0"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.3",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "修复引导面板注入位置干扰原有 centre_stack 索引"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "fix",
+          "text": "修复更新包中更新日志缺失问题"
+        }
+      ]
+    },
+    {
+      "version": "v6.1.0",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "介绍与引导页（首次运行 + 版本更新后展示）"
+        },
+        {
+          "type": "opt",
+          "text": "启动速度优化，加载逻辑调整"
+        },
+        {
+          "type": "fix",
+          "text": "修复已知 UI 显示异常"
+        }
+      ]
+    },
+    {
+      "version": "v6.0.8",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "本地增量更新器模块"
+        },
+        {
+          "type": "opt",
+          "text": "更新流程改进"
+        }
+      ]
+    },
+    {
+      "version": "v6.0.7",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "插件系统升级，支持更多 API"
+        },
+        {
+          "type": "opt",
+          "text": "改进 AI 分析响应速度"
+        }
+      ]
+    },
+    {
+      "version": "v6.0.6",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "资料池 AI 综合总结导出"
+        },
+        {
+          "type": "fix",
+          "text": "修正部分 QSS 样式不跟随主题问题"
+        }
+      ]
+    }
+  ]
+}

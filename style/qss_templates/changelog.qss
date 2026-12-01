@@ -1,0 +1,113 @@
+/* ============================================================
+   Changelog — GitHub Release 风格
+   模板占位符由 theme.json 的 colors 替换；作用域限定在 #changelogView 内部
+   ============================================================ */
+
+#changelogView{background:transparent}
+#changelogScroll{background:transparent;border:none}
+#changelogContent{background:transparent}
+#changelogColumn{background:transparent}
+#changelogHolder{background:transparent}
+#changelogFooter{background:transparent}
+
+/* ── 版本卡片 ───────────────────────────────────────────── */
+#changelogCard{
+    background-color:@surface@;
+    border:1px solid @divider@;
+    border-radius:8px;
+}
+#changelogCard:hover{background-color:@hover@}
+
+#changelogVersion{
+    color:@text@;
+    font-size:13pt;
+    font-weight:bold;
+    background:transparent;
+}
+#changelogCount{
+    color:@muted@;
+    font-size:10pt;
+    background:transparent;
+}
+#changelogSep{background-color:@border@;border:none}
+
+/* ── 条目正文 ───────────────────────────────────────────── */
+#changelogItemText{
+    color:@text@;
+    font-size:11pt;
+    background:transparent;
+}
+
+/* ── 条目类型徽章：浅底 + 同色字（GitHub label 风格） ────── */
+#changelogBadgeNew,
+#changelogBadgeOpt,
+#changelogBadgeFix,
+#changelogBadgeRefactor{
+    font-size:9pt;
+    border-radius:10px;
+    border:none;
+}
+#changelogBadgeNew{background-color:@badge_new_bg@;color:@accent_green@}
+#changelogBadgeOpt{background-color:@badge_opt_bg@;color:@accent_yellow@}
+#changelogBadgeFix{background-color:@badge_fix_bg@;color:@accent_red@}
+#changelogBadgeRefactor{background-color:@badge_refactor_bg@;color:@accent_purple@}
+
+/* ── header 状态标签：描边胶囊 ──────────────────────────── */
+#changelogBadgeLatest,
+#changelogBadgePrerelease{
+    font-size:9pt;
+    padding:0 9px;
+    border-radius:10px;
+}
+#changelogBadgeLatest{
+    color:@accent_green@;
+    background-color:@badge_latest_bg@;
+    border:1px solid @accent_green@;
+}
+#changelogBadgePrerelease{
+    color:@accent_orange@;
+    background-color:@badge_pre_bg@;
+    border:1px solid @accent_orange@;
+}
+
+/* ── 底部加载更多 ───────────────────────────────────────── */
+#changelogFooterHint{
+    color:@muted@;
+    font-size:10pt;
+    background:transparent;
+}
+
+/* ── 空态 ───────────────────────────────────────────────── */
+#changelogEmptyCard{
+    background-color:@surface@;
+    border:1px dashed @border@;
+    border-radius:8px;
+}
+#changelogEmptyTitle{
+    color:@text@;
+    font-size:13pt;
+    font-weight:bold;
+    background:transparent;
+}
+#changelogEmptyDesc{
+    color:@muted@;
+    font-size:10pt;
+    background:transparent;
+}
+
+/* ── 滚动条 ─────────────────────────────────────────────── */
+#changelogScroll QScrollBar:vertical{
+    background:transparent;
+    width:10px;
+    margin:0;
+}
+#changelogScroll QScrollBar::handle:vertical{
+    background-color:@border@;
+    border-radius:5px;
+    min-height:30px;
+}
+#changelogScroll QScrollBar::handle:vertical:hover{background-color:@muted@}
+#changelogScroll QScrollBar::add-line:vertical,
+#changelogScroll QScrollBar::sub-line:vertical{height:0;background:transparent}
+#changelogScroll QScrollBar::add-page:vertical,
+#changelogScroll QScrollBar::sub-page:vertical{background:transparent}
