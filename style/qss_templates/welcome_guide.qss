@@ -1,11 +1,54 @@
-/* Welcome Guide — Notion Dark 主题 */
+/* Welcome Guide — 极简留白 + 悬浮卡片（字号单位 pt，层级对齐 changelog.qss） */
+
+/* ── 面板骨架 ── */
 #welcomeGuidePanel{background-color:@surface@;border-radius:8px}
+#welcomeContentArea{background:transparent}
+#welcomePage{background:transparent}
 #welcomeStack{background:transparent}
-#welcomeCloseBtn{background-color:transparent;color:@muted@;border:none;border-radius:4px;font-size:14px;font-weight:bold}
+#welcomeTitle{color:@text@;font-family:"Microsoft YaHei";font-size:13pt;font-weight:bold;background:transparent}
+#welcomeCloseBtn{background-color:transparent;color:@muted@;border:none;border-radius:4px;font-size:13pt;font-weight:bold}
 #welcomeCloseBtn:hover{background-color:@hover@;color:@text@}
 #welcomeCloseBtn:pressed{background-color:@overlay@}
-#welcomeCard{background-color:@base@;border:1px solid @overlay@;border-radius:8px}
+
+/* ── 滚动区 ── */
+#welcomeScroll{background:transparent;border:none}
+#welcomeScroll > QWidget > QWidget{background:transparent}
+#welcomeScrollBody{background:transparent}
+
+/* ── 左上角常驻「最近编辑版本」卡片 ── */
+#welcomeVersionCard{background-color:@base@;border:1px solid @border@;border-radius:12px}
+#welcomeVersionIcon{background:transparent;border:none}
+#welcomeVersionLabel{color:@subtext@;font-family:"Microsoft YaHei";font-size:10pt;background:transparent}
+#welcomeVersionValue{color:@text@;font-family:"Microsoft YaHei";font-size:13pt;font-weight:bold;background:transparent}
+
+/* ── 步骤 1 欢迎页 ── */
+#welcomeHeroTitle{color:@accent_blue@;font-family:"Microsoft YaHei";font-size:22pt;font-weight:bold;background:transparent}
+#welcomeHeroVersion{color:@subtext@;font-family:"Microsoft YaHei";font-size:10pt;background:transparent}
+#welcomeHeroSub{color:@subtext@;font-family:"Microsoft YaHei";font-size:11pt;background:transparent}
+#welcomeFeatureList{color:@text@;font-family:"Microsoft YaHei";font-size:11pt;background:transparent}
+
+/* ── 步骤 2 功能速览 ── */
+#welcomeSectionTitle{color:@text@;font-family:"Microsoft YaHei";font-size:13pt;font-weight:bold;background:transparent}
+#welcomeCard{background-color:@base@;border:1px solid @border@;border-radius:10px}
 #welcomeCard:hover{background-color:@hover@;border-color:@accent_blue@}
 #welcomeCard:pressed{background-color:@overlay@}
-#welcomeDontShowCheck::indicator{width:16px;height:16px;border-radius:3px;border:1px solid @border@;background-color:@base@}
-#welcomeDontShowCheck::indicator:checked{background-color:@accent_green@;border-color:@accent_green@}
+#welcomeCardIcon{background:transparent;border:none}
+#welcomeCardTitle{color:@text@;font-family:"Microsoft YaHei";font-size:11pt;font-weight:bold;background:transparent}
+#welcomeCardDesc{color:@subtext@;font-family:"Microsoft YaHei";font-size:10pt;background:transparent}
+
+/* ── 步骤 3 快速上手 ── */
+#welcomeStepCard{background-color:@base@;border:1px solid @border@;border-radius:12px}
+#welcomeStepCard:hover{border-color:@accent_blue@}
+#welcomeStepNum{background-color:@accent_blue@;color:@white@;border-radius:9px;font-family:"Microsoft YaHei";font-size:11pt;font-weight:bold}
+#welcomeStepTitle{color:@text@;font-family:"Microsoft YaHei";font-size:12pt;font-weight:bold;background:transparent}
+#welcomeStepDesc{color:@subtext@;font-family:"Microsoft YaHei";font-size:10pt;background:transparent}
+
+/* ── 步骤 5 完成页 ── */
+#welcomeCompleteIcon{background:transparent;border:none}
+#welcomeCompleteTitle{color:@accent_green@;font-family:"Microsoft YaHei";font-size:22pt;font-weight:bold;background:transparent}
+#welcomeCompleteDesc{color:@subtext@;font-family:"Microsoft YaHei";font-size:11pt;background:transparent}
+#welcomeDontShowCheck{background:transparent}
+#welcomeDontShowText{color:@text@;font-family:"Microsoft YaHei";font-size:10pt;background:transparent}
+
+/* ── 底部步骤指示器 ── */
+#welcomeIndicator{color:@subtext@;font-family:"Microsoft YaHei";font-size:10pt;background:transparent}
