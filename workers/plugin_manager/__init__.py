@@ -248,7 +248,8 @@ class PluginInfo:
                 self.plugin_id, page_id, meta,
                 module_path=self.settings_path
             )
-        except Exception:
+        except BaseException:
+            # SystemError（Python 3.12 BytesIO）不是 Exception 子类
             print(f"[Plugin] 自动注册插件 '{self.name}' 设置页失败:")
             traceback.print_exc()
 

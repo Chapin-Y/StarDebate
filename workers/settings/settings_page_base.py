@@ -90,24 +90,33 @@ class SettingsPageInfo:
             return True
         if not self.module_path:
             return False
-        try:
-            if os.path.isfile(self.module_path):
-                # 文件路径模式
-                spec = importlib.util.spec_from_file_location(
-                    f"settings_page_{self.page_id}", self.module_path
+        import gc
+
+        # Python 3.12+ 下 exec_module 加载 .pyc 可能抛
+        # "SystemError: deallocated BytesIO object has exported buffers"，
+        # 它是 BaseException 而非 Exception，必须兜住；GC 后重试一次通常可恢复。
+        for attempt in range(2):
+            gc.collect()
+            try:
+                if os.path.isfile(self.module_path):
+                    spec = importlib.util.spec_from_file_location(
+                        f"settings_page_{self.page_id}", self.module_path
+                    )
+                    if spec is None or spec.loader is None:
+                        return False
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                else:
+                    mod = importlib.import_module(self.module_path)
+                self._module = mod
+                return True
+            except BaseException:
+                self._module = None
+                traceback.print_exc()
+                _logger.exception(
+                    "设置页模块加载失败(第 %d 次): %s", attempt + 1, self.page_id
                 )
-                if spec is None or spec.loader is None:
-                    return False
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-            else:
-                # 模块路径模式（dotted notation，适用于 PyInstaller 打包后）
-                mod = importlib.import_module(self.module_path)
-            self._module = mod
-            return True
-        except Exception:
-            traceback.print_exc()
-            return False
+        return False
 
     def build_widget(self, parent_dialog) -> Any:
         """构建页面 widget（延迟创建，仅首次调用时构建）"""
@@ -257,8 +266,10 @@ class PageRegistry:
                     "meta": meta,
                     "module_path": module_path,
                 })
-            except Exception:
+            except BaseException:
+                # SystemError（Python 3.12 BytesIO）不是 Exception 子类
                 traceback.print_exc()
+                _logger.exception("扫描设置页失败: %s", entry)
 
         _builtin_pages.sort(key=lambda p: p["meta"].get("order", 100))
         return _builtin_pages
