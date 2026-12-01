@@ -337,35 +337,8 @@ class UIAssemblyMixin:
         status_layout.addWidget(self.status_label)
         status_layout.addStretch()
 
-        # 下载进度条（默认隐藏，更新下载时显示）
-        self._dl_progress_bar = QProgressBar()
-        self._dl_progress_bar.setObjectName("dlProgressBar")
-        self._dl_progress_bar.setFixedWidth(160)
-        self._dl_progress_bar.setFixedHeight(12)
-        self._dl_progress_bar.setTextVisible(False)
-        self._dl_progress_bar.setRange(0, 100)
-        self._dl_progress_bar.setValue(0)
-        self._dl_progress_bar.setVisible(False)
-        self._dl_progress_bar.setStyleSheet(
-            f"QProgressBar {{"
-            f"  background: {tc('overlay')};"
-            f"  border: 1px solid {tc('border')};"
-            f"  border-radius: 4px;"
-            f"}}"
-            f"QProgressBar::chunk {{"
-            f"  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
-            f"    stop:0 {tc('accent_blue')}, stop:1 {tc('accent_green')});"
-            f"  border-radius: 3px;"
-            f"}}"
-        )
-        status_layout.addWidget(self._dl_progress_bar)
-
-        # 下载字节数标签（进度条旁）
-        self._dl_size_label = QLabel("")
-        self._dl_size_label.setFont(QFont("Microsoft YaHei", 9))
-        self._dl_size_label.setFixedWidth(120)
-        self._dl_size_label.setVisible(False)
-        status_layout.addWidget(self._dl_size_label)
+        # 下载进度条 + 字节数标签（默认隐藏，更新下载时显示）
+        self._build_status_progress_widgets(status_layout)
 
         self._ai_loading_bar = AILoadingBar(self)
 
@@ -693,6 +666,48 @@ class UIAssemblyMixin:
     #  状态栏进度控制（供 UpdateManager._show_github_status 调用）
     # ═══════════════════════════════════════════════════════════════════
 
+    def _build_status_progress_widgets(self, status_layout):
+        """构建状态栏下载进度条与字节数标签（默认隐藏，更新下载时显示）。
+
+        独立成方法，方便 tools/test_status_progress.py 直接复用同一套构建逻辑。
+        """
+        self._dl_progress_bar = QProgressBar()
+        self._dl_progress_bar.setObjectName("dlProgressBar")
+        self._dl_progress_bar.setFixedWidth(320)
+        self._dl_progress_bar.setFixedHeight(12)
+        self._dl_progress_bar.setTextVisible(False)
+        self._dl_progress_bar.setRange(0, 100)
+        self._dl_progress_bar.setValue(0)
+        self._dl_progress_bar.setVisible(False)
+        self._dl_progress_bar.setStyleSheet(
+            f"QProgressBar {{"
+            f"  background: {tc('overlay')};"
+            f"  border: 1px solid {tc('border')};"
+            f"  border-radius: 4px;"
+            f"}}"
+            f"QProgressBar::chunk {{"
+            f"  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
+            f"    stop:0 {tc('accent_blue')}, stop:1 {tc('accent_green')});"
+            f"  border-radius: 3px;"
+            f"}}"
+        )
+        status_layout.addWidget(self._dl_progress_bar)
+
+        # 下载字节数标签（进度条旁）
+        # 宽度不用固定像素：全局 QSS 会覆盖 setFont，只有运行时按实际字体测量才不截断
+        self._dl_size_label = QLabel("")
+        self._dl_size_label.setFont(QFont("Microsoft YaHei", 9))
+        self._dl_size_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self._dl_size_label.setFixedWidth(self._dl_size_label_width())
+        self._dl_size_label.setVisible(False)
+        status_layout.addWidget(self._dl_size_label)
+
+    def _dl_size_label_width(self) -> int:
+        """按当前实际字体测量字节数标签所需的固定宽度（含最宽文本余量）。"""
+        fm = self._dl_size_label.fontMetrics()
+        # _fmt_size 的最宽常见形态：左侧 "1023.9 KB"、右侧 "1023.9 MB"
+        return fm.horizontalAdvance("1023.9 KB/1023.9 MB") + 16
+
     def _show_status_progress(self, text: str, received: int, total: int):
         """在状态栏显示下载进度条。"""
         if not hasattr(self, '_dl_progress_bar') or self._dl_progress_bar is None:
@@ -702,7 +717,13 @@ class UIAssemblyMixin:
         self._dl_progress_bar.setVisible(True)
         if hasattr(self, '_dl_size_label'):
             from workers.updater.update_manager import _fmt_size
-            self._dl_size_label.setText(f"{_fmt_size(received)}/{_fmt_size(total)}")
+            size_text = f"{_fmt_size(received)}/{_fmt_size(total)}"
+            self._dl_size_label.setText(size_text)
+            # 常规按最宽形态取固定宽度（避免抖动），超长文本再单独放宽兜底
+            need = self._dl_size_label.fontMetrics().horizontalAdvance(size_text) + 16
+            self._dl_size_label.setFixedWidth(
+                max(self._dl_size_label_width(), need)
+            )
             self._dl_size_label.setVisible(True)
         if hasattr(self, 'status_label') and self.status_label:
             self.status_label.setText(text)
