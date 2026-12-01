@@ -343,6 +343,10 @@ def _refresh_backup_list(page: QWidget, parent_dialog) -> None:
         cleanup_button.setVisible(bool(backups))
     if not backups:
         entries_layout.addWidget(BodyLabel("暂无配置备份，更新后将自动备份旧配置"))
+        card = getattr(page, "_backup_card", None)
+        if card is not None:
+            entries_layout.activate()
+            card.setFixedHeight(max(entries_layout.sizeHint().height() + 32, 64))
         return
 
     for backup in backups:
@@ -372,6 +376,13 @@ def _refresh_backup_list(page: QWidget, parent_dialog) -> None:
         row.addWidget(delete_button)
         row.addWidget(restore_button)
         entries_layout.addWidget(row_widget)
+
+    # 条目卡片高度必须跟随内容，否则 SettingCardGroup 会把卡片拉满整组，
+    # 条目被垂直居中，上下出现大片空白。
+    card = getattr(page, "_backup_card", None)
+    if card is not None:
+        entries_layout.activate()
+        card.setFixedHeight(max(entries_layout.sizeHint().height() + 32, 64))
 
 
 def _on_delete_backup(parent_dialog, backup_subdir: str, page: QWidget) -> None:
