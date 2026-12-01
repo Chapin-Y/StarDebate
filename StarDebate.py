@@ -128,22 +128,10 @@ def _load_harmonyos_font():
 
 
 def _apply_global_qss(app: QApplication):
-    """应用全局 QSS 样式（ToolTip 等）。"""
-    app.setStyleSheet("""
-        QMainWindow, QWidget {
-            background-color: #1e1e2e;
-        }
-        QToolTip {
-            max-width: 390px;
-            padding: 10px 14px;
-            border: 1px solid #585b70;
-            border-radius: 8px;
-            background-color: #313244;
-            color: #cdd6f4;
-            font-size: 18px;
-            font-family: "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
-        }
-    """)
+    """应用应用级 QSS（顶层窗口兜底底色 + ToolTip），颜色跟随当前主题。"""
+    from components.app_qss import apply_app_qss
+
+    apply_app_qss(app)
 
 
 def _emergency_force_quit(app: QApplication):

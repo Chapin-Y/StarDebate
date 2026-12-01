@@ -273,9 +273,8 @@ QLineEdit:focus {
     border-bottom: 2px solid @accent_blue@;
 }
 
-QLineEdit::placeholder {
-    color: @subtext@;
-}
+/* placeholder 颜色无法用 QSS 控制（::placeholder / placeholder-text-color 均无效），
+   由 components/placeholder_color.py 通过控件 palette 设置，主题切换时刷新 */
 
 /* ========== 树形控件 ========== */
 QTreeWidget {

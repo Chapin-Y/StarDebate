@@ -241,6 +241,20 @@ class AppConfigManager:
         # 5) 同步 SiGlobal 颜色（PyQt-SiliconUI 主题桥接）
         self._sync_siglobal_colors(colors)
 
+        # 6) 刷新应用级 QSS（顶层窗口兜底底色 + ToolTip 跟随新主题）
+        try:
+            from components.app_qss import apply_app_qss
+            apply_app_qss()
+        except Exception:
+            pass
+
+        # 7) 刷新输入框 placeholder 颜色（QSS 无法控制，必须走控件 palette）
+        try:
+            from components.placeholder_color import refresh_placeholder_colors
+            refresh_placeholder_colors()
+        except Exception:
+            pass
+
         self._mw._title_bar_applied = False
 
     def _apply_style_legacy(self, theme_dir: str):
@@ -274,6 +288,20 @@ class AppConfigManager:
                 self._sync_siglobal_colors(legacy_colors_wrapped)
             except Exception:
                 pass
+
+        # 刷新应用级 QSS（旧模式下同样要保持顶层窗口底色跟随主题）
+        try:
+            from components.app_qss import apply_app_qss
+            apply_app_qss()
+        except Exception:
+            pass
+
+        # 刷新输入框 placeholder 颜色
+        try:
+            from components.placeholder_color import refresh_placeholder_colors
+            refresh_placeholder_colors()
+        except Exception:
+            pass
 
     @staticmethod
     def _load_theme_colors(theme_dir: str) -> dict[str, str]:

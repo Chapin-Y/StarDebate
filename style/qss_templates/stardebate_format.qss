@@ -51,9 +51,7 @@
     border-bottom: 2px solid @accent_blue@;
 }
 
-#stardebateFormatPanel QLineEdit::placeholder {
-    color: @subtext@;
-}
+/* placeholder 颜色由 components/placeholder_color.py 统一设置，QSS 无法控制 */
 
 QScrollBar:vertical {
     background: transparent;

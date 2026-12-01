@@ -2,8 +2,10 @@
    Notion 深色主题 — settings.qss
    ============================================ */
 
+/* 只设文字与字体：背景色必须交给下面的具名容器规则。
+   无限定的 background-color 会被整棵子树继承，把未显式设色的控件
+   （例如主题预览里的色条区）染成本主题底色，造成预览颜色与 theme.json 不符。 */
 QWidget {
-    background-color: @base@;
     color: @text@;
     font-family: "HarmonyOS Sans SC";
 }

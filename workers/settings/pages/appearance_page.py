@@ -7,9 +7,9 @@ import logging
 import os
 import traceback
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QMouseEvent, QPainter, QPen
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
+from PyQt5.QtWidgets import QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import CardWidget, FlowLayout
 
 from components.res_path import get_resource_root
@@ -52,6 +52,125 @@ def get_default_config() -> dict:
     return {"theme": "notion_dark", "show_nav_labels": True}
 
 
+class ThemePreview(QWidget):
+    """迷你界面预览，全部用 theme.json 的颜色自绘。
+
+    为什么自绘：早期用 QLabel/QWidget 拼装时，未显式设色的容器（如底部色条区）
+    会继承激活主题甚至祖先 setStyleSheet 的背景色，导致预览颜色和 theme.json 不一致。
+    改为单控件 QPainter 绘制后，预览只认传入的 colors，与任何 QSS 继承无关。
+    """
+
+    WIDTH = 163
+    HEIGHT = 120
+    TITLE_H = 20
+    SIDEBAR_W = 24
+    STRIP_H = 10
+    RADIUS = 8
+
+    # 5 个色点使用互不相同的键，避免 accent_purple 与 accent_blue 同值导致重色
+    ACCENT_KEYS = (
+        ("accent_green", "#2EA043"),
+        ("accent_blue", "#2E6DDE"),
+        ("accent_yellow", "#C8A030"),
+        ("accent_red", "#E74C3C"),
+        ("accent_pink", "#D08770"),
+    )
+
+    TEXT_LINES = "辩论论点\n论据支撑\n反驳推演"
+
+    def __init__(self, colors: dict, parent=None):
+        super().__init__(parent)
+        self._colors = colors or {}
+        self.setFixedSize(self.WIDTH, self.HEIGHT)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def _color(self, key: str, fallback: str) -> QColor:
+        color = QColor(str(self._colors.get(key) or ""))
+        return color if color.isValid() else QColor(fallback)
+
+    def paintEvent(self, event):
+        base = self._color("base", "#1E1E2E")
+        surface = self._color("surface", "#181825")
+        overlay = self._color("overlay", "#313244")
+        text = self._color("text", "#CDD6F4")
+        subtext = self._color("subtext", "#A6ADC8")
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+
+        frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        path = QPainterPath()
+        path.addRoundedRect(frame, self.RADIUS, self.RADIUS)
+        painter.setClipPath(path)
+        painter.fillPath(path, base)
+
+        # 标题栏
+        painter.fillRect(
+            QRectF(1, 1, self.WIDTH - 2, self.TITLE_H), surface
+        )
+        # 侧边导航栏
+        painter.fillRect(
+            QRectF(
+                1,
+                1 + self.TITLE_H,
+                self.SIDEBAR_W,
+                self.HEIGHT - self.TITLE_H - self.STRIP_H - 2,
+            ),
+            surface,
+        )
+
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        painter.setFont(font)
+
+        # 标题文字
+        painter.setPen(subtext)
+        painter.drawText(
+            QRectF(8, 1, self.WIDTH - 16, self.TITLE_H),
+            Qt.AlignLeft | Qt.AlignVCenter,
+            "★ StarDebate",
+        )
+
+        # 侧栏 8 条短横线（自绘，不依赖字体渲染）
+        painter.setPen(QPen(subtext, 1))
+        line_x0 = 6.0
+        line_x1 = self.SIDEBAR_W - 6.0
+        line_y = 1 + self.TITLE_H + 8.0
+        for _ in range(8):
+            painter.drawLine(QPointF(line_x0, line_y), QPointF(line_x1, line_y))
+            line_y += 9.0
+
+        # 正文三行
+        painter.setPen(text)
+        painter.drawText(
+            QRectF(
+                1 + self.SIDEBAR_W + 6,
+                1 + self.TITLE_H + 6,
+                self.WIDTH - self.SIDEBAR_W - 14,
+                self.HEIGHT - self.TITLE_H - self.STRIP_H - 12,
+            ),
+            Qt.AlignLeft | Qt.AlignTop,
+            self.TEXT_LINES,
+        )
+
+        # 底部 5 个色点
+        painter.setPen(Qt.NoPen)
+        dot_radius = 3.0
+        dot_center_x = 6.0 + dot_radius
+        dot_center_y = self.HEIGHT - 1 - self.STRIP_H / 2
+        for key, fallback in self.ACCENT_KEYS:
+            painter.setBrush(self._color(key, fallback))
+            painter.drawEllipse(QPointF(dot_center_x, dot_center_y), dot_radius, dot_radius)
+            dot_center_x += 2 * dot_radius + 3
+
+        # 外边框
+        painter.setClipping(False)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(overlay, 1))
+        painter.drawRoundedRect(frame, self.RADIUS, self.RADIUS)
+
+
 class ThemeCard(CardWidget):
     """主题预览卡片；点击只改变待保存的选中状态。"""
 
@@ -59,8 +178,6 @@ class ThemeCard(CardWidget):
 
     CARD_WIDTH = 195
     CARD_HEIGHT = 232
-    PREVIEW_WIDTH = 163
-    PREVIEW_HEIGHT = 120
 
     def __init__(self, theme_id: str, theme_data: dict, is_current: bool, parent=None):
         super().__init__(parent)
@@ -74,75 +191,15 @@ class ThemeCard(CardWidget):
 
     def _build(self):
         colors = self._theme_data.get("colors", {})
-        base = colors.get("base", "#1e1e2e")
-        surface = colors.get("surface", "#181825")
-        overlay = colors.get("overlay", "#313244")
         text_color = colors.get("text", "#cdd6f4")
         subtext = colors.get("subtext", "#a6adc8")
-        accents = [
-            colors.get("accent_green", "#a6e3a1"),
-            colors.get("accent_purple", "#2E6DDE"),
-            colors.get("accent_blue", "#89b4fa"),
-            colors.get("accent_yellow", "#f9e2ab"),
-            colors.get("accent_red", "#f38ba8"),
-        ]
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 10)
         layout.setSpacing(8)
 
-        preview = QWidget()
-        preview.setObjectName("themePreview")
-        preview.setFixedSize(self.PREVIEW_WIDTH, self.PREVIEW_HEIGHT)
-        preview.setStyleSheet(
-            f"#themePreview {{"
-            f" background-color: {base};"
-            f" border: 1px solid {overlay};"
-            f" border-radius: 8px;"
-            f" }}"
-        )
-        preview_layout = QVBoxLayout(preview)
-        preview_layout.setContentsMargins(0, 0, 0, 0)
-        preview_layout.setSpacing(0)
-
-        title_bar = QLabel("  ★ StarDebate")
-        title_bar.setFixedHeight(20)
-        title_bar.setStyleSheet(
-            f"background-color: {surface}; color: {subtext}; font-size: 11px;"
-            "border-top-left-radius: 7px; border-top-right-radius: 7px; padding: 2px 8px;"
-        )
-        preview_layout.addWidget(title_bar)
-
-        body = QWidget()
-        body_layout = QHBoxLayout(body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(0)
-        sidebar = QLabel("\n".join(["─"] * 8))
-        sidebar.setFixedWidth(24)
-        sidebar.setStyleSheet(
-            f"background-color: {surface}; color: {subtext}; font-size: 11px;"
-            "padding: 2px 0; border: none;"
-        )
-        body_layout.addWidget(sidebar)
-        content = QLabel("辩论论点\n论据支撑\n反驳推演")
-        content.setStyleSheet(
-            f"background-color: {base}; color: {text_color}; font-size: 11px;"
-            "padding: 6px; border: none;"
-        )
-        body_layout.addWidget(content, 1)
-        preview_layout.addWidget(body, 1)
-
-        swatches = QWidget()
-        swatch_layout = QHBoxLayout(swatches)
-        swatch_layout.setContentsMargins(6, 2, 6, 2)
-        swatch_layout.setSpacing(3)
-        for color in accents:
-            dot = QLabel()
-            dot.setFixedSize(6, 6)
-            dot.setStyleSheet(f"background-color: {color}; border-radius: 3px; border: none;")
-            swatch_layout.addWidget(dot)
-        swatch_layout.addStretch()
-        preview_layout.addWidget(swatches)
+        # 预览整体自绘，颜色只取自 theme.json，不受任何 QSS 继承影响
+        preview = ThemePreview(colors, self)
         layout.addWidget(preview, alignment=Qt.AlignCenter)
 
         name_label = QLabel(self._theme_data.get("name", self._theme_id))
@@ -150,6 +207,7 @@ class ThemeCard(CardWidget):
         name_label.setStyleSheet(
             f"color: {text_color}; font-size: 13px; font-weight: bold; background: transparent;"
         )
+        name_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         layout.addWidget(name_label)
 
         theme_type = self._theme_data.get("type", "dark")
@@ -161,10 +219,8 @@ class ThemeCard(CardWidget):
         status_label.setStyleSheet(
             f"color: {subtext}; font-size: 11px; background: transparent;"
         )
+        status_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         layout.addWidget(status_label)
-
-        for child in self.findChildren(QWidget):
-            child.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
     def paintEvent(self, event):
         painter = QPainter(self)

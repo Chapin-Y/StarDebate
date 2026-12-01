@@ -192,6 +192,12 @@ class MaterialPoolManager:
     def build_search_bar(self) -> QWidget:
         c = QWidget(); c.setFixedHeight(32); ly = QHBoxLayout(c); ly.setContentsMargins(4, 0, 4, 0); ly.setSpacing(4)
         self._search_input = QLineEdit(); self._search_input.setObjectName("lineEdit"); self._search_input.setPlaceholderText("搜索资料池..."); self._search_input.setFont(QFont("Microsoft YaHei", 10))
+        # placeholder 颜色 QSS 控制不了，创建时按当前主题设置，切换主题时由 apply_style 统一刷新
+        try:
+            from components.placeholder_color import apply_placeholder_color
+            apply_placeholder_color(self._search_input)
+        except Exception:
+            pass
         self._search_input.setFixedSize(400, 32)
         self._search_input.returnPressed.connect(self._on_search); ly.addWidget(self._search_input); ly.addWidget(self._mk_btn("搜索", 80, self._on_search)); return c
 
