@@ -1,73 +1,64 @@
-"""WelcomeGuideStepPanel — 步骤式引导面板（5 步骤）。"""
+"""WelcomeGuideStepPanel — 步骤式引导面板（5 步骤）。
+
+步骤 0/1/2/4 为 2026-12 重做的极简卡片风；步骤 3 更新日志保持原样。
+左上角由 WelcomeVersionBadge 常驻展示「最近编辑版本」。
+"""
+
+import os
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QStackedWidget, QTextBrowser, QCheckBox, QFrame, QScrollArea, QGridLayout,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedWidget,
+    QFrame, QScrollArea, QGridLayout,
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QFont, QFontMetrics
 
 from components.theme_colors import tc
 from components.star_button import StarButton
+from components.res_path import get_resource_root
 from workers.changelog import ChangelogView
-from .welcome_guide_components import ClickableCard, render_svg_themed
+from .welcome_guide_components import (
+    ClickableCard, GuideStepCard, GuideCheckBox, WelcomeVersionBadge,
+    render_svg_themed,
+)
 
-
-def _build_guide_html():
-    """构建快速上手页 HTML，颜色+字号跟随当前主题。"""
-    t = tc("text"); s = tc("subtext")
-    surf = tc("surface"); ov = tc("overlay"); hv = tc("hover")
-    ac = tc("accent_blue")
-    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-@keyframes fadeSlideUp{{from{{opacity:0;transform:translateY(16px)}}to{{opacity:1;transform:translateY(0)}}}}
-@keyframes fadeIn{{from{{opacity:0}}to{{opacity:1}}}}
-body{{font-family:"Microsoft YaHei","HarmonyOS Sans SC",sans-serif;background:transparent;color:{t};margin:0;padding:4px 0}}
-.title-line{{font-size:13pt;font-weight:700;color:{t};margin-bottom:12px;padding-bottom:8px;border-bottom:1.5px solid {ov};animation:fadeIn .3s ease-out}}
-.step-card{{background:{surf};border-radius:8px;padding:12px 16px 14px;margin-bottom:12px;animation:fadeSlideUp .45s ease-out both;border:1px solid transparent}}
-.step-card:nth-child(1){{animation-delay:0s}}.step-card:nth-child(2){{animation-delay:.08s}}
-.step-card:nth-child(3){{animation-delay:.16s}}.step-card:nth-child(4){{animation-delay:.24s}}
-.step-card:nth-child(5){{animation-delay:.32s}}
-.step-card:hover{{background:{hv};border-color:{ov};transition:all .25s}}
-.step-num{{float:left;width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:11pt;font-weight:700;background:{ac};color:#fff;margin-right:12px}}
-.step-title{{display:block;font-size:11pt;font-weight:700;color:{t};line-height:32px}}
-.step-desc{{font-size:11pt;color:{s};margin:6px 0 0 44px;line-height:1.5}}
-.jump-btn{{display:inline-block;margin-top:8px;margin-left:44px;padding:4px 14px;border-radius:5px;font-size:11pt;color:{ac};border:1px solid {ov};cursor:pointer;transition:all .2s}}
-.jump-btn:hover{{background:{ac};color:#fff;border-color:{ac}}}
-</style></head><body>
-<div class="title-line">&#x1F680; 快速上手 &mdash; 5 步学会使用 StarDebate</div>
-<div class="step-card"><span class="step-num">1</span><span class="step-title">新建或打开辩论稿</span>
-<div class="step-desc">点击左侧「项目管理器」，创建或打开一个 .stardebate 辩论稿文件，开始你的辩论准备。</div>
-<div class="jump-btn" onclick="location.href='cmd:open_project'">&#x1F3AF; 前往项目管理器</div></div>
-<div class="step-card"><span class="step-num">2</span><span class="step-title">撰写辩论内容</span>
-<div class="step-desc">在编辑器中撰写立论、驳论、结辩等模块内容，支持关键词标记与自定义词典。</div>
-<div class="jump-btn" onclick="location.href='cmd:open_editor'">&#x1F3AF; 前往编辑器</div></div>
-<div class="step-card"><span class="step-num">3</span><span class="step-title">AI 辅助分析</span>
-<div class="step-desc">使用 AI 分析功能，获取论点分析与反驳建议，正反双方全覆盖。</div>
-<div class="jump-btn" onclick="location.href='cmd:open_analysis'">&#x1F3AF; 前往 AI 分析</div></div>
-<div class="step-card"><span class="step-num">4</span><span class="step-title">梳理辩论框架</span>
-<div class="step-desc">通过框架管理器可视化辩论逻辑结构，支持立场、定义、判准、论点、论据、价值 6 类节点。</div>
-<div class="jump-btn" onclick="location.href='cmd:open_framework'">&#x1F3AF; 前往框架管理器</div></div>
-<div class="step-card"><span class="step-num">5</span><span class="step-title">实战训练</span>
-<div class="step-desc">进入模拟训练或接质训练，将理论转化为实战能力。支持立论驳论练习、快速刷题、模拟质询等。</div>
-<div class="jump-btn" onclick="location.href='cmd:open_training'">&#x1F3AF; 前往训练</div></div>
-</body></html>"""
 
 _FEATURE_CARDS = [
-    ("debate.svg","辩论稿编辑器","创建与编辑辩论稿","open_debate"),
-    ("analysis.svg","AI 分析","正反方论点分析","open_analysis"),
-    ("framework.svg","框架管理","辩论逻辑结构梳理","open_framework"),
-    ("train.svg","模拟训练","实战演练与刷题","open_training"),
-    ("cross.svg","接质训练","质询问答练习","open_cross"),
-    ("material.svg","资料池","资料管理与AI总结","open_material"),
-    ("speech.svg","演讲词撰写","演讲稿辅助撰写","open_speech"),
-    ("expand.svg","AI 扩写","AI辅助内容扩展","open_expand"),
-    ("note.svg","笔记","辩论笔记记录","open_notes"),
-    ("tournament.svg","比赛管理","赛程安排与管理","open_tournament"),
+    ("debate.svg", "辩论稿编辑器", "创建与编辑辩论稿", "open_debate"),
+    ("analysis.svg", "AI 分析", "正反方论点分析", "open_analysis"),
+    ("framework.svg", "框架管理", "辩论逻辑结构梳理", "open_framework"),
+    ("train.svg", "模拟训练", "实战演练与刷题", "open_training"),
+    ("cross.svg", "接质训练", "质询问答练习", "open_cross"),
+    ("material.svg", "资料池", "资料管理与AI总结", "open_material"),
+    ("speech.svg", "演讲词撰写", "演讲稿辅助撰写", "open_speech"),
+    ("expand.svg", "AI 扩写", "AI辅助内容扩展", "open_expand"),
+    ("note.svg", "笔记", "辩论笔记记录", "open_notes"),
+    ("tournament.svg", "比赛管理", "赛程安排与管理", "open_tournament"),
+]
+
+# 第 3 页（快速上手）步骤数据：编号、标题、说明、按钮文案、跳转动作
+_GUIDE_STEPS = [
+    (1, "新建或打开辩论稿",
+     "点击左侧「项目管理器」，创建或打开一个 .stardebate 辩论稿文件，开始你的辩论准备。",
+     "前往项目管理器", "open_project"),
+    (2, "撰写辩论内容",
+     "在编辑器中撰写立论、驳论、结辩等模块内容，支持关键词标记与自定义词典。",
+     "前往编辑器", "open_editor"),
+    (3, "AI 辅助分析",
+     "使用 AI 分析功能，获取论点分析与反驳建议，正反双方全覆盖。",
+     "前往 AI 分析", "open_analysis"),
+    (4, "梳理辩论框架",
+     "通过框架管理器可视化辩论逻辑结构，支持立场、定义、判准、论点、论据、价值 6 类节点。",
+     "前往框架管理器", "open_framework"),
+    (5, "实战训练",
+     "进入模拟训练或接质训练，将理论转化为实战能力。支持立论驳论练习、快速刷题、模拟质询等。",
+     "前往训练", "open_training"),
 ]
 
 
 class WelcomeGuideStepPanel(QFrame):
     """步骤式引导面板。"""
+
     finished = pyqtSignal()
     skipped = pyqtSignal()
     completed = pyqtSignal()
@@ -80,11 +71,17 @@ class WelcomeGuideStepPanel(QFrame):
         self._total_steps = 5
         self._mode = "first_run"
         self._changelog_only_mode = False
+        self._prev_step_before_changelog = 0
+        self._feature_cards = []
+        self._guide_cards = []
+        self._check_icon = None
         self._log = getattr(mw, '_log_client', None)
         self.setObjectName("welcomeGuidePanel")
         if self._log:
             self._log.info("[WELCOME] WelcomeGuideStepPanel 创建完成")
         self._build_ui()
+
+    # ── 对外 API ────────────────────────────────────────────────
 
     def set_mode(self, mode: str):
         if self._log:
@@ -92,26 +89,48 @@ class WelcomeGuideStepPanel(QFrame):
         self._mode = mode
         self._current_step = 0
         self._total_steps = 5
+        self._changelog_only_mode = False
+        self._restore_nav_controls()
         self._update_step()
         # 步骤 4 每次进入时重新读盘（保持与 config/changelog.json 同步）
         if mode == "update":
             self._reload_changelog()
 
     def show_changelog_only(self):
-        """纯更新日志模式 — 隐藏导航控件，仅显示日志内容+关闭按钮。"""
+        """纯更新日志模式 — 隐藏导航控件与版本卡片，仅显示日志内容。"""
+        if not self._changelog_only_mode:
+            self._prev_step_before_changelog = self._current_step
         self._changelog_only_mode = True
         self._btn_skip.setVisible(False)
         self._btn_prev.setVisible(False)
         self._btn_next.setVisible(False)
         self._indicator.setVisible(False)
         self._title_lbl.setText("更新日志")
+        self._version_badge.setVisible(False)
         self._reload_changelog()
         self._stack.setCurrentIndex(3)
+        if self._log:
+            self._log.info(f"[WELCOME] 进入纯日志模式，原步骤 {self._prev_step_before_changelog}")
 
     def refresh_theme(self):
-        """主题切换后刷新更新日志配色（由 config_manager.switch_theme 调用）。"""
+        """主题切换后刷新 4 个步骤页（文字颜色由全局 QSS 重载）。"""
+        if self._log:
+            self._log.info("[WELCOME] refresh_theme: 重绘引导页卡片与图标")
         if getattr(self, "_cl_view", None) is not None:
             self._cl_view.refresh_theme()
+        if self._version_badge is not None:
+            self._version_badge.refresh_theme()
+        for card in self._feature_cards:
+            card.refresh_theme()
+        for card in self._guide_cards:
+            card.refresh_theme()
+        self._render_check_icon()
+        self._chk.refresh_theme()
+        for btn in (self._btn_close, self._btn_skip, self._btn_prev, self._btn_next):
+            btn.update()
+        self.update()
+
+    # ── 内部方法 ────────────────────────────────────────────────
 
     def _reload_changelog(self):
         """重新读取更新日志数据（监视钩子：功能数据刷新）。"""
@@ -121,24 +140,42 @@ class WelcomeGuideStepPanel(QFrame):
             self._log.info("[WELCOME] 刷新更新日志数据")
         self._cl_view.reload()
 
+    def _restore_nav_controls(self):
+        """恢复被纯日志模式隐藏的导航控件。"""
+        self._btn_skip.setVisible(True)
+        self._btn_prev.setVisible(True)
+        self._btn_next.setVisible(True)
+        self._indicator.setVisible(True)
+
     def _build_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 16)
         layout.setSpacing(10)
+
         # 标题栏
         hdr = QHBoxLayout()
         self._title_lbl = QLabel("欢迎使用 StarDebate")
-        self._title_lbl.setFont(QFont("Microsoft YaHei", 15, QFont.Bold))
-        self._title_lbl.setStyleSheet(f"color:{tc('text')};background:transparent;")
+        self._title_lbl.setObjectName("welcomeTitle")
         hdr.addWidget(self._title_lbl)
         hdr.addStretch()
-        self._btn_close = StarButton("✕", layout_mode="text_only")
+        self._btn_close = StarButton("×", layout_mode="text_only")
         self._btn_close.setObjectName("welcomeCloseBtn")
-        self._btn_close.setFixedSize(28, 28)
+        self._btn_close.setFixedSize(34, 34)
         self._btn_close.clicked.connect(self._on_close)
         hdr.addWidget(self._btn_close)
         layout.addLayout(hdr)
-        # 步骤内容
+
+        # 内容区：QStackedWidget + 左上角常驻版本卡片（覆盖层）
+        self._content_area = QWidget()
+        self._content_area.setObjectName("welcomeContentArea")
+        content_lay = QVBoxLayout(self._content_area)
+        content_lay.setContentsMargins(0, 0, 0, 0)
+        content_lay.setSpacing(0)
+
+        # 先建卡片，让各页能按卡片实际高度留出顶部避让空间
+        self._version_badge = WelcomeVersionBadge(self._content_area)
+        self._content_top_margin = 16 + self._version_badge.height() + 16
+
         self._stack = QStackedWidget()
         self._stack.setObjectName("welcomeStack")
         self._stack.addWidget(self._build_step_welcome())
@@ -146,13 +183,19 @@ class WelcomeGuideStepPanel(QFrame):
         self._stack.addWidget(self._build_step_guide())
         self._stack.addWidget(self._build_step_changelog())
         self._stack.addWidget(self._build_step_complete())
-        layout.addWidget(self._stack, stretch=1)
+        content_lay.addWidget(self._stack)
+
+        self._version_badge.move(16, 16)
+        self._version_badge.raise_()
+
+        layout.addWidget(self._content_area, stretch=1)
+
         # 指示器
         self._indicator = QLabel("步骤 1/5")
-        self._indicator.setFont(QFont("Microsoft YaHei", 10))
+        self._indicator.setObjectName("welcomeIndicator")
         self._indicator.setAlignment(Qt.AlignCenter)
-        self._indicator.setStyleSheet(f"color:{tc('muted')};background:transparent;")
         layout.addWidget(self._indicator)
+
         # 按钮栏
         btn_ly = QHBoxLayout()
         btn_ly.setSpacing(12)
@@ -167,77 +210,111 @@ class WelcomeGuideStepPanel(QFrame):
         btn_ly.addWidget(self._btn_prev)
         self._btn_next = StarButton("下一步 →", layout_mode="text_only", accent=tc("accent"))
         self._btn_next.setObjectName("primaryBtnStar")
-        self._btn_next.setFixedHeight(32)
+        self._btn_next.setFixedHeight(36)
         self._btn_next.clicked.connect(self._on_next)
         btn_ly.addWidget(self._btn_next)
         layout.addLayout(btn_ly)
 
+    # ── 步骤页 ──────────────────────────────────────────────────
+
     def _build_step_welcome(self):
         page = QWidget()
+        page.setObjectName("welcomePage")
         lay = QVBoxLayout(page)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(12)
         lay.setAlignment(Qt.AlignCenter)
-        lay.setSpacing(14)
+
         t = QLabel("StarDebate ★ 辩之星")
-        t.setFont(QFont("Microsoft YaHei", 26, QFont.Bold))
+        t.setObjectName("welcomeHeroTitle")
         t.setAlignment(Qt.AlignCenter)
-        t.setStyleSheet(f"color:{tc('accent_blue')};background:transparent;")
         lay.addWidget(t)
+
         ver = getattr(self._manager, '_current_version', "")
         v = QLabel(f"v{ver}")
-        v.setFont(QFont("Microsoft YaHei", 12))
+        v.setObjectName("welcomeHeroVersion")
         v.setAlignment(Qt.AlignCenter)
-        v.setStyleSheet(f"color:{tc('muted')};background:transparent;")
         lay.addWidget(v)
+
         s = QLabel("一个专为辩论爱好者打造的智能写作与训练平台")
-        s.setFont(QFont("Microsoft YaHei", 14))
+        s.setObjectName("welcomeHeroSub")
         s.setAlignment(Qt.AlignCenter)
-        s.setStyleSheet(f"color:{tc('subtext')};background:transparent;")
         lay.addWidget(s)
-        f = QLabel("● 辩论稿编辑  ● AI 分析  ● 框架管理  ● 模拟训练\n● 接质训练    ● 资料池  ● 演讲词撰写  ● AI 扩写\n● 笔记        ● 比赛管理")
-        f.setFont(QFont("Microsoft YaHei", 11))
+
+        f = QLabel("● 辩论稿编辑  ● AI 分析  ● 框架管理  ● 模拟训练\n"
+                   "● 接质训练    ● 资料池  ● 演讲词撰写  ● AI 扩写\n"
+                   "● 笔记        ● 比赛管理")
+        f.setObjectName("welcomeFeatureList")
         f.setAlignment(Qt.AlignCenter)
-        f.setStyleSheet(f"color:{tc('text')};background:transparent;padding:12px;")
         lay.addWidget(f)
         return page
 
     def _build_step_cards(self):
         page = QWidget()
+        page.setObjectName("welcomePage")
         lay = QVBoxLayout(page)
-        lay.setSpacing(12)
-        t = QLabel("✨ 核心功能速览 — 点击卡片跳转")
-        t.setFont(QFont("Microsoft YaHei", 16, QFont.Bold))
+        lay.setContentsMargins(16, 8, 16, 8)
+        lay.setSpacing(8)
+
+        t = QLabel("核心功能速览 — 点击卡片跳转")
+        t.setObjectName("welcomeSectionTitle")
         t.setAlignment(Qt.AlignCenter)
-        t.setStyleSheet(f"color:{tc('text')};background:transparent;")
         lay.addWidget(t)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("background:transparent;border:none;")
+
+        scroll = self._make_scroll()
         container = QWidget()
-        container.setStyleSheet("background:transparent;")
+        container.setObjectName("welcomeScrollBody")
         grid = QGridLayout(container)
         grid.setSpacing(10)
-        grid.setContentsMargins(10, 10, 10, 10)
-        grid.setAlignment(Qt.AlignCenter)
+        # 顶部留出版本卡片高度，避免首行卡片被遮挡
+        grid.setContentsMargins(0, self._content_top_margin, 0, 0)
+        grid.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
         for i, (sn, title, desc, act) in enumerate(_FEATURE_CARDS):
             card = ClickableCard(sn, title, desc, act)
             card.clicked.connect(self._on_card_clicked)
+            self._feature_cards.append(card)
             grid.addWidget(card, i // 5, i % 5)
+
+        # 所有卡片统一按字体实测尺寸放大，避免高 DPI 下文字被裁切
+        fm_title = QFontMetrics(QFont("Microsoft YaHei", 11, QFont.Bold))
+        fm_desc = QFontMetrics(QFont("Microsoft YaHei", 10))
+        max_title_w = max(fm_title.horizontalAdvance(t) for _, t, _, _ in _FEATURE_CARDS)
+        max_desc_w = max(fm_desc.horizontalAdvance(d) for _, _, d, _ in _FEATURE_CARDS)
+        card_w = max(152, min(188, max(max_title_w, max_desc_w) + 36))
+        card_h = max(140, 22 + 34 + 8 + fm_title.height() + 2 * fm_desc.height() + 8)
+        for card in self._feature_cards:
+            card.setFixedSize(card_w, card_h)
+
         scroll.setWidget(container)
         lay.addWidget(scroll, stretch=1)
         return page
 
     def _build_step_guide(self):
         page = QWidget()
+        page.setObjectName("welcomePage")
         lay = QVBoxLayout(page)
-        lay.setContentsMargins(0, 0, 0, 0)
-        br = QTextBrowser()
-        br.setObjectName("welcomeHtmlBrowser")
-        br.setOpenExternalLinks(False)
-        br.setOpenLinks(False)
-        br.anchorClicked.connect(self._on_guide_link)
-        br.setHtml(_build_guide_html())
-        br.setStyleSheet(f"QTextBrowser{{background:transparent;border:none;color:{tc('text')};}}")
-        lay.addWidget(br)
+        lay.setContentsMargins(16, 8, 16, 8)
+        lay.setSpacing(8)
+
+        t = QLabel("快速上手 — 5 步学会使用 StarDebate")
+        t.setObjectName("welcomeSectionTitle")
+        t.setAlignment(Qt.AlignCenter)
+        lay.addWidget(t)
+
+        scroll = self._make_scroll()
+        container = QWidget()
+        container.setObjectName("welcomeScrollBody")
+        col = QVBoxLayout(container)
+        col.setContentsMargins(0, self._content_top_margin, 0, 0)
+        col.setSpacing(10)
+        for num, title, desc, btn_text, action in _GUIDE_STEPS:
+            card = GuideStepCard(num, title, desc, btn_text, action)
+            card.jump.connect(self._navigate_to)
+            self._guide_cards.append(card)
+            col.addWidget(card)
+        col.addStretch(1)
+        scroll.setWidget(container)
+        lay.addWidget(scroll, stretch=1)
         return page
 
     def _build_step_changelog(self):
@@ -250,44 +327,91 @@ class WelcomeGuideStepPanel(QFrame):
 
     def _build_step_complete(self):
         page = QWidget()
+        page.setObjectName("welcomePage")
         lay = QVBoxLayout(page)
+        lay.setContentsMargins(24, 24, 24, 24)
+        lay.setSpacing(14)
         lay.setAlignment(Qt.AlignCenter)
-        lay.setSpacing(18)
+
+        self._check_icon = QLabel()
+        self._check_icon.setObjectName("welcomeCompleteIcon")
+        self._check_icon.setFixedSize(68, 68)
+        self._check_icon.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self._check_icon, 0, Qt.AlignCenter)
+        self._render_check_icon()
+
         d = QLabel("准备就绪！")
-        d.setFont(QFont("Microsoft YaHei", 24, QFont.Bold))
+        d.setObjectName("welcomeCompleteTitle")
         d.setAlignment(Qt.AlignCenter)
-        d.setStyleSheet(f"color:{tc('accent_green')};background:transparent;")
         lay.addWidget(d)
+
         t = QLabel("你已经了解了 StarDebate 的基本功能。\n现在可以开始你的辩论之旅了！")
-        t.setFont(QFont("Microsoft YaHei", 14))
+        t.setObjectName("welcomeCompleteDesc")
         t.setAlignment(Qt.AlignCenter)
-        t.setStyleSheet(f"color:{tc('subtext')};background:transparent;")
         lay.addWidget(t)
-        self._chk = QCheckBox("不再显示此引导")
-        self._chk.setFont(QFont("Microsoft YaHei", 11))
-        self._chk.setStyleSheet(f"color:{tc('text')};background:transparent;spacing:8px;")
+
+        self._chk = GuideCheckBox(
+            "不再显示此引导",
+            checked=self._manager.is_auto_show_disabled(),
+        )
+        self._chk.toggled.connect(self._on_dont_show_changed)
         lay.addWidget(self._chk, 0, Qt.AlignCenter)
-        btn = StarButton("开始使用 StarDebate", layout_mode="text_only", accent=tc("accent"))
+
+        btn = StarButton("开始使用 StarDebate", layout_mode="text_only",
+                         accent=tc("accent"))
         btn.setObjectName("primaryBtnStar")
-        btn.setFixedHeight(38)
-        btn.setMinimumWidth(200)
-        btn.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
+        btn_font = QFont("Microsoft YaHei", 12, QFont.Bold)
+        btn.setFont(btn_font)
+        btn.setFixedHeight(max(44, QFontMetrics(btn_font).height() + 18))
+        btn.setMinimumWidth(240)
         btn.clicked.connect(self._on_complete)
         lay.addWidget(btn, 0, Qt.AlignCenter)
         return page
 
+    # ── 辅助 ────────────────────────────────────────────────────
+
+    def _make_scroll(self) -> QScrollArea:
+        """创建透明背景的滚动区。"""
+        scroll = QScrollArea()
+        scroll.setObjectName("welcomeScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        return scroll
+
+    def _render_check_icon(self):
+        """渲染完成页对勾图标（主题色 accent_green）。"""
+        if self._check_icon is None:
+            return
+        path = os.path.join(get_resource_root(), "icon", "common", "check.svg")
+        if os.path.isfile(path):
+            self._check_icon.setPixmap(
+                render_svg_themed(path, 68, color_key="accent_green")
+            )
+        else:
+            self._check_icon.setText("✓")
+
     def _update_step(self):
         self._stack.setCurrentIndex(self._current_step)
-        self._indicator.setText(f"步骤 {self._current_step+1}/{self._total_steps}")
+        self._indicator.setText(f"步骤 {self._current_step + 1}/{self._total_steps}")
         self._btn_prev.setVisible(self._current_step > 0)
-        self._btn_next.setText("🚀 完成" if self._current_step == self._total_steps - 1 else "下一步 →")
+        self._btn_next.setText("完成" if self._current_step == self._total_steps - 1 else "下一步 →")
         titles = ["欢迎使用 StarDebate", "核心功能速览", "快速上手", "更新日志", "完成设置"]
         if self._current_step < len(titles):
             self._title_lbl.setText(titles[self._current_step])
+        # 版本卡片只在重做的 4 页显示，更新日志页保持原样
+        self._version_badge.setVisible(self._current_step != 3)
+
+    # ── 事件 ────────────────────────────────────────────────────
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._version_badge.raise_()
 
     def _on_next(self):
         if self._log:
-            self._log.info(f"[WELCOME] 下一步: step {self._current_step+1} -> {min(self._current_step+2, self._total_steps)}")
+            self._log.info(f"[WELCOME] 下一步: step {self._current_step + 1} -> "
+                           f"{min(self._current_step + 2, self._total_steps)}")
         if self._current_step == self._total_steps - 1:
             self._on_complete()
         else:
@@ -296,7 +420,7 @@ class WelcomeGuideStepPanel(QFrame):
 
     def _on_prev(self):
         if self._log:
-            self._log.info(f"[WELCOME] 上一步: step {self._current_step+1} -> {self._current_step}")
+            self._log.info(f"[WELCOME] 上一步: step {self._current_step + 1} -> {self._current_step}")
         if self._current_step > 0:
             self._current_step -= 1
             self._update_step()
@@ -309,13 +433,13 @@ class WelcomeGuideStepPanel(QFrame):
 
     def _on_close(self):
         if self._changelog_only_mode:
-            # 纯日志模式关闭：不保存版本号，直接返回
+            # 纯日志模式关闭：不保存版本号，恢复进入前的步骤
             self._changelog_only_mode = False
-            self._btn_skip.setVisible(True)
-            self._btn_prev.setVisible(True)
-            self._btn_next.setVisible(True)
-            self._indicator.setVisible(True)
+            self._current_step = self._prev_step_before_changelog
+            self._restore_nav_controls()
             self._update_step()
+            if self._log:
+                self._log.info(f"[WELCOME] 退出纯日志模式，恢复步骤 {self._current_step}")
             cs = getattr(self._mw, 'centre_stack', None)
             if cs and cs.count() > 0:
                 cs.setCurrentIndex(0)
@@ -324,18 +448,22 @@ class WelcomeGuideStepPanel(QFrame):
             self._log.info("[WELCOME] 用户关闭引导")
         self.finished.emit()
 
+    def _on_dont_show_changed(self, checked: bool):
+        disabled = bool(checked)
+        self._manager.set_auto_show_disabled(disabled)
+        if self._log:
+            self._log.info(f"[WELCOME] 「不再显示此引导」切换: {disabled}")
+
     def _on_complete(self):
         if self._log:
             self._log.info("[WELCOME] 用户完成引导")
+        # 兜底同步一次勾选状态（正常路径已在 stateChanged 中即时保存）
+        self._manager.set_auto_show_disabled(self._chk.isChecked())
         self.completed.emit()
         self.finished.emit()
 
     def _on_card_clicked(self, action: str):
         self._navigate_to(action)
-
-    def _on_guide_link(self, url):
-        if url.scheme() == "cmd":
-            self._navigate_to(url.path())
 
     def _navigate_to(self, action: str):
         self._on_close()
