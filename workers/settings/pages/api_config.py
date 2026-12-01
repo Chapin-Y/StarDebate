@@ -228,13 +228,17 @@ def _build_provider_radios(parent, page, current_config):
     for index, (key, label, description) in enumerate(PROVIDER_OPTIONS):
         radio = RadioButton(label, card)
         radio._ptype = key
+        radio.setStyleSheet(f"RadioButton {{ font-size: 16px; color: {tc('text')}; }}")
         if key == ptype:
             radio.setChecked(True)
         group.addButton(radio, index)
         layout.addWidget(radio)
         if description:
             hint = CaptionLabel(description, card)
-            hint.setContentsMargins(24, 0, 0, 0)
+            hint.setContentsMargins(28, 0, 0, 0)
+            hint.setStyleSheet(
+                f"font-size: 12px; color: {tc('muted')}; background: transparent;"
+            )
             layout.addWidget(hint)
         page._provider_radios[key] = radio
 
