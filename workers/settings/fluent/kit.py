@@ -43,6 +43,7 @@ def _prepare_card(card: SettingCard) -> SettingCard:
     card.setMaximumHeight(16777215)
     card.contentLabel.setWordWrap(True)
     card.contentLabel.setTextFormat(Qt.PlainText)
+    card.contentLabel.setMinimumWidth(360)
     card.titleLabel.setTextFormat(Qt.PlainText)
     card.titleLabel.setStyleSheet(
         f"font-size: 18px; font-weight: 600; color: {tc('text')};"
@@ -52,6 +53,14 @@ def _prepare_card(card: SettingCard) -> SettingCard:
         f"font-size: 14px; color: {tc('subtext')}; background: transparent;"
     )
     card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+    # Fluent 默认把标题/描述区放在末尾 stretch 之前且不给 stretch，
+    # 文字区只拿到 sizeHint 宽度，右侧控件一宽就提前换行。
+    # 让文字列吃掉剩余宽度，右侧控件保持自身宽度。
+    for index in range(card.hBoxLayout.count()):
+        item = card.hBoxLayout.itemAt(index)
+        if item.spacerItem() is not None:
+            card.hBoxLayout.setStretch(index, 0)
+    card.hBoxLayout.setStretchFactor(card.vBoxLayout, 1)
     return card
 
 
