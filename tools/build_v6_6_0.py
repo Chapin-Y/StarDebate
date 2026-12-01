@@ -41,6 +41,8 @@ EXCLUDE_DIRS = {
 COPY_DIRS = {
     "components", "workers", "config", "icon", "style",
     "custom_formats", "plugin_manager",
+    # EXE 版 sys.path 只含 exe 根目录，Fluent 相关 pip 包需外置
+    "qfluentwidgets", "qframelesswindow", "darkdetect",
 }
 
 FACTORY_CONFIG = {

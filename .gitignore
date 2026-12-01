@@ -38,6 +38,11 @@ _update_staging/
 *.zip
 *.7z
 
+# ── Vendored pip packages (EXE 版外置依赖，随发布包分发，不入库) ──
+qfluentwidgets/
+qframelesswindow/
+darkdetect/
+
 # ── Local Data / Backups ──────────────────────────
 backups/
 临时文件/
