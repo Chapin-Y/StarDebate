@@ -99,7 +99,8 @@ class SettingsDialog(QDialog):
 
     def __init__(self, parent=None, app_version: str = "1.2.0",
                  initial_plugin_id: str = "",
-                 theme_change_callback: callable = None):
+                 theme_change_callback: callable = None,
+                 initial_page_id: str = ""):
         super().__init__(parent)
         self._app_version = app_version
         self._pages: list[SettingsPageInfo] = []
@@ -108,6 +109,7 @@ class SettingsDialog(QDialog):
         self._current_page: SettingsPageInfo | None = None
         self._plugin_callbacks: dict[str, callable] = {}  # plugin_id → collect_config 回调
         self._initial_plugin_id = initial_plugin_id
+        self._initial_page_id = initial_page_id
         self._theme_change_callback = theme_change_callback
         self._pending_theme = None  # 待应用的 theme_name
         self._page_sh = None  # 当前页面原始大小提示高度，用于最大化/还原切换
@@ -260,10 +262,15 @@ class SettingsDialog(QDialog):
         # 4. 构建导航按钮
         self._build_nav_buttons()
 
-        # 5. 默认选中第一页（若指定了 initial_plugin_id 则导航到该插件页）
+        # 5. 默认选中第一页；支持 initial_page_id / initial_plugin_id 直达
         if self._pages:
             target_idx = 0
-            if self._initial_plugin_id:
+            if self._initial_page_id:
+                for i, info in enumerate(self._pages):
+                    if info.page_id == self._initial_page_id:
+                        target_idx = i
+                        break
+            elif self._initial_plugin_id:
                 target_page_id = f"plugin_{self._initial_plugin_id}_settings"
                 for i, info in enumerate(self._pages):
                     if info.page_id == target_page_id:
