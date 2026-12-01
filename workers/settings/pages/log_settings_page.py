@@ -1,138 +1,45 @@
-"""
-日志系统设置页 — 使用 PyQt-SiliconUI 重构版组件
-========================================================================
-提供日志系统的集中可视化配置，整合以下子系统：
+"""日志系统设置页（Fluent）。
 
-  - DebugMonitorManager (5 项监视开关)
-  - ActivityChronicle   (4 类别起居注开关)
-  - NativeEventLogging  (6 钩子 + 线程/资源/节流)
-  - LogService          (清理/保留策略)
-
-配置持久化: config/log_settings.json
-========================================================================
+整合 DebugMonitorManager、ActivityChronicle、NativeEventLogging 与
+LogService 四类配置，持久化到 config/log_settings.json。
 """
+
+from __future__ import annotations
 
 import json
-import os
 import logging
+import os
+import traceback
 
-from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout,
+from PyQt5.QtWidgets import QWidget
+from qfluentwidgets import SettingCard
+
+from components.res_path import get_resource_root
+from workers.settings.fluent import (
+    SettingsPageBase,
+    double_spin_row,
+    hint_label,
+    spin_row,
+    switch_row,
 )
-
-# PyQt-SiliconUI 组件
-from siui.components.widgets import SiLabel
-from siui.components.editbox import SiSpinBox, SiDoubleSpinBox
-from siui.core import SiColor, SiGlobal
-from siui.gui.font import SiFont
-
-from components.theme_colors import tc
-
-# 共享设置页工具函数
-from workers.settings.pages._page_utils import (
-    safe_set_style_data,
-    safe_create_card,
-    add_silabel,
-    add_subheading,
-    add_log_switch_row,
-    add_advanced_field,
-)
+from workers.settings.fluent.icons import page_icon
 
 _logger = logging.getLogger("StarDebate.settings.log_settings")
-
-
-# ═══════════════════════════════════════
-#  页面元信息（由 SettingsDialog 自动扫描读取）
-# ═══════════════════════════════════════
 
 PAGE_INFO = {
     "id": "log_settings",
     "name": "日志",
-    "icon": "log",
+    "icon": "log.svg",
     "order": 50,
     "author": "StarDebate",
-    "version": "3.0.0",
-    "ui_kit": "legacy",
+    "version": "4.0.0",
+    "ui_kit": "fluent",
 }
 
 PAGE_CONFIG = {
     "save_path": "config/log_settings.json",
     "auto_save": True,
 }
-
-
-# ═══════════════════════════════════════
-#  默认配置
-# ═══════════════════════════════════════
-
-def get_default_config() -> dict:
-    return {
-        "version": 1,
-        "master_enabled": True,
-
-        "debug_monitor": {
-            "enabled": False,
-            "monitors": {
-                "variable_watch": False,
-                "function_watch": False,
-                "plugin_watch": False,
-                "api_watch": False,
-                "ai_watch": False,
-            },
-            "function_min_duration_ms": 0,
-        },
-
-        "chronicle": {
-            "enabled": True,
-            "categories_active": {
-                "feature": True,
-                "plugin": True,
-                "api": True,
-                "ai": True,
-            },
-            "min_duration_ms": 0,
-            "max_duration_ms": {
-                "feature": 0,
-                "api": 0,
-                "ai": 0,
-                "plugin": 0,
-            },
-            "capture_traceback": True,
-            "snapshot_interval_s": 2.0,
-        },
-
-        "log_service": {
-            "auto_clean": True,
-            "keep_normal_exit_log": False,
-        },
-
-        "native_event": {
-            "enabled": True,
-            "hooks": {
-                "qt_handler": True,
-                "excepthook": True,
-                "unraisablehook": True,
-                "audithook": True,
-                "gc_callbacks": True,
-                "c_exception_profile": False,
-            },
-            "thread_monitor": {
-                "stuck_threshold": 30,
-                "deadlock_threshold": 60,
-            },
-            "resource_monitor": {
-                "fd_threshold": 1000,
-            },
-            "throttle": {
-                "max_per_second": 50,
-            },
-        },
-    }
-
-
-# ═══════════════════════════════════════
-#  数据常量
-# ═══════════════════════════════════════
 
 MONITOR_LABELS_CN = {
     "variable_watch": "变量监视 [VAR]",
@@ -158,306 +65,312 @@ CHRONICLE_CATEGORIES_CN = {
 }
 
 CHRONICLE_CATEGORY_EXAMPLES = {
-    "feature": "✅ feature·xxx → ok (ms)",
-    "plugin": "▶  plugin·xxx → ok",
-    "api": "✓  api·xxx → ok (ms)",
-    "ai": "✅ ai·call_ai → ok (ms)",
+    "feature": "feature·xxx → ok (ms)",
+    "plugin": "plugin·xxx → ok",
+    "api": "api·xxx → ok (ms)",
+    "ai": "ai·call_ai → ok (ms)",
+}
+
+NATIVE_HOOK_LABELS = {
+    "qt_handler": ("Qt 内部错误 [L1]", "拦截 qWarning/qCritical/qFatal → SQLite"),
+    "excepthook": ("未捕获异常 [L2]", "sys.excepthook 增强，含完整 traceback"),
+    "unraisablehook": ("不可抛出异常 [L2]", "__del__/生成器/__exit__ 异常 (excepthook 盲区)"),
+    "audithook": ("审计事件 [L2]", "import/open/socket/ctypes 审计事件记录"),
+    "gc_callbacks": ("GC 回调 [L3]", "检测不可回收对象 + 可疑循环引用"),
+    "c_exception_profile": ("C 异常 Profile [L2]", "C 函数异常跟踪（有性能开销，默认关闭）"),
+}
+
+NATIVE_THREAD_LABELS = {
+    "stuck_threshold": ("线程卡死阈值", "秒", 5, 300, 5, 30),
+    "deadlock_threshold": ("死锁嫌疑阈值", "秒", 10, 600, 10, 60),
+}
+
+NATIVE_RESOURCE_LABELS = {
+    "fd_threshold": ("文件句柄阈值", "", 100, 10000, 100, 1000),
+}
+
+NATIVE_ADV_LABELS = {
+    "max_per_second": ("同源节流", "条/秒", 1, 500, 10, 50),
 }
 
 
-def _set_spin_style(spin):
-    """对 SiSpinBox/SiDoubleSpinBox 应用主题色。"""
-    safe_set_style_data(spin, "title_background_color", tc("surface"))
-    safe_set_style_data(spin, "title_color_idle", tc("muted"))
-    safe_set_style_data(spin, "title_color_focused", tc("text"))
-    safe_set_style_data(spin, "text_color", tc("text"))
-    safe_set_style_data(spin, "text_background_color", tc("base"))
-    safe_set_style_data(spin, "text_indicator_color_idle", tc("surface"))
-    safe_set_style_data(spin, "text_indicator_color_editing", tc("accent_blue"))
-    # 刷新内联 QSS（_initStyleSheet 将 text_color 写入 QLineEdit { color: ... }，
-    # 但只在 __init__ 调用一次，后续修改 style_data 需要手动重建样式表）
-    try:
-        spin._initStyleSheet()
-    except Exception:
-        pass
+def get_default_config() -> dict:
+    return {
+        "version": 1,
+        "master_enabled": True,
+        "debug_monitor": {
+            "enabled": False,
+            "monitors": {
+                "variable_watch": False,
+                "function_watch": False,
+                "plugin_watch": False,
+                "api_watch": False,
+                "ai_watch": False,
+            },
+            "function_min_duration_ms": 0,
+        },
+        "chronicle": {
+            "enabled": True,
+            "categories_active": {
+                "feature": True,
+                "plugin": True,
+                "api": True,
+                "ai": True,
+            },
+            "min_duration_ms": 0,
+            "max_duration_ms": {"feature": 0, "api": 0, "ai": 0, "plugin": 0},
+            "capture_traceback": True,
+            "snapshot_interval_s": 2.0,
+        },
+        "log_service": {
+            "auto_clean": True,
+            "keep_normal_exit_log": False,
+        },
+        "native_event": {
+            "enabled": True,
+            "hooks": {
+                "qt_handler": True,
+                "excepthook": True,
+                "unraisablehook": True,
+                "audithook": True,
+                "gc_callbacks": True,
+                "c_exception_profile": False,
+            },
+            "thread_monitor": {"stuck_threshold": 30, "deadlock_threshold": 60},
+            "resource_monitor": {"fd_threshold": 1000},
+            "throttle": {"max_per_second": 50},
+        },
+    }
 
-
-# ═══════════════════════════════════════
-#  构建页面
-# ═══════════════════════════════════════
 
 def build_page(parent_dialog, current_config: dict) -> QWidget:
-    """构建日志设置页。
-
-    Args:
-        parent_dialog: SettingsDialog 实例
-        current_config: 当前配置 dict (来自 log_settings.json 或默认值)
-
-    Returns:
-        QWidget: 页面内容
-    """
-    # 安全兜底：SystemError 是 BaseException，不继承 Exception，需要额外保护
     try:
         return _build_page_impl(parent_dialog, current_config)
     except BaseException:
+        traceback.print_exc()
         _logger.exception("日志设置页 build_page 崩溃")
-        # 返回一个极简占位页面，防止 SettingsDialog 切换页面时崩溃
-        fallback = QWidget()
-        fallback.setObjectName("settingsPage")
-        _logger.info("已返回日志设置页占位组件")
+        fallback = SettingsPageBase(
+            parent_dialog, "日志设置", "页面加载失败，请查看日志后重试。"
+        )
+        fallback._log_fallback = True
         return fallback
 
 
 def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
-    """日志设置页实现（内层，被 build_page 兜底保护）。"""
-    page = QWidget()
-    page.setObjectName("settingsPage")
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(16)
-
     cfg = current_config or get_default_config()
+    page = SettingsPageBase(
+        parent_dialog,
+        "日志设置",
+        "统一管理调试监视、起居注、日志服务与底层事件开关",
+    )
 
-    # ── 页标题 (H1: 20px) ──
-    add_silabel(page, "日志设置", SiColor.TEXT_A, font_size=22)
-    add_silabel(page, "统一管理调试监视、起居注、日志服务与底层事件开关",
-                SiColor.TEXT_C, word_wrap=True, font_size=13)
-
-    # ═══════════════════════════════════════
-    #  ① 日志系统总开关
-    # ═══════════════════════════════════════
-    master_card = safe_create_card(page)
-    add_silabel(master_card, "日志系统总开关", SiColor.TEXT_A, font_size=18)
-    add_silabel(master_card,
-                "关闭后将禁用所有日志监视与起居注（LogService 进程不受影响）",
-                SiColor.TEXT_C, word_wrap=True, font_size=12)
-
-    cb_master = add_log_switch_row(
-        master_card, "启用日志系统",
+    master_group = page.add_group("日志系统")
+    page._cb_master = switch_row(
+        "log.svg", "启用日志系统",
+        "关闭后将禁用所有日志监视与起居注（LogService 进程不受影响）",
         cfg.get("master_enabled", True),
     )
-    layout.addWidget(master_card)
+    master_group.addSettingCard(page._cb_master)
 
-    # ═══════════════════════════════════════
-    #  ② 调试监视
-    # ═══════════════════════════════════════
     monitor_cfg = cfg.get("debug_monitor", {})
     monitors = monitor_cfg.get("monitors", {})
-
-    monitor_card = safe_create_card(page)
-    add_silabel(monitor_card, "调试监视", SiColor.TEXT_A, font_size=18)
-    add_silabel(monitor_card, "DebugMonitor · 标签: [VAR] [FUNC] [PLUGIN] [API] [AI]",
-                SiColor.TEXT_C, word_wrap=True, font_size=12)
-
-    cb_monitor_enabled = add_log_switch_row(
-        monitor_card, "启用调试监视",
+    monitor_group = page.add_group("调试监视")
+    page._cb_monitor_enabled = switch_row(
+        "log.svg", "启用调试监视", "DebugMonitor · 标签: [VAR] [FUNC] [PLUGIN] [API] [AI]",
         monitor_cfg.get("enabled", False),
     )
-
-    # 5 项监视独立开关
-    monitor_checkboxes = {}
-    for mtype in ["variable_watch", "function_watch", "plugin_watch",
-                  "api_watch", "ai_watch"]:
-        cb = add_log_switch_row(
-            monitor_card,
-            MONITOR_LABELS_CN.get(mtype, mtype),
-            monitors.get(mtype, False),
-            description=MONITOR_DESCRIPTIONS.get(mtype, ""),
+    monitor_group.addSettingCard(page._cb_monitor_enabled)
+    page._monitor_checkboxes = {}
+    for monitor_type in MONITOR_LABELS_CN:
+        row = switch_row(
+            "log.svg",
+            MONITOR_LABELS_CN[monitor_type],
+            MONITOR_DESCRIPTIONS[monitor_type],
+            monitors.get(monitor_type, False),
         )
-        monitor_checkboxes[mtype] = cb
+        page._monitor_checkboxes[monitor_type] = row
+        monitor_group.addSettingCard(row)
+    page._spin_min_dur = spin_row(
+        "log.svg", "函数最低耗时阈值 (ms)", "低于该耗时的函数调用不记录",
+        monitor_cfg.get("function_min_duration_ms", 0), 0, 10000, 100,
+    )
+    monitor_group.addSettingCard(page._spin_min_dur)
 
-    # 函数最低耗时阈值
-    spin_min_dur = SiSpinBox(monitor_card, title="函数最低耗时阈值 (ms)")
-    spin_min_dur.setMinimum(0)
-    spin_min_dur.setMaximum(10000)
-    spin_min_dur.setSingleStep(100)
-    spin_min_dur.setValue(monitor_cfg.get("function_min_duration_ms", 0))
-    _set_spin_style(spin_min_dur)
-    add_advanced_field(monitor_card, "函数最低耗时阈值 (ms)", spin_min_dur)
-
-    layout.addWidget(monitor_card)
-
-    # ═══════════════════════════════════════
-    #  ③ 起居注
-    # ═══════════════════════════════════════
     chronicle_cfg = cfg.get("chronicle", {})
     categories = chronicle_cfg.get("categories_active", {})
-
-    chronicle_card = safe_create_card(page)
-    add_silabel(chronicle_card, "起居注", SiColor.TEXT_A, font_size=18)
-    add_silabel(chronicle_card, "ActivityChronicle · 标签: [CRON] — 自动记录操作成功/失败，无需修改代码",
-                SiColor.TEXT_C, word_wrap=True, font_size=12)
-
-    cb_chronicle_enabled = add_log_switch_row(
-        chronicle_card, "启用起居注 [CRON]",
+    chronicle_group = page.add_group("起居注")
+    page._cb_chronicle_enabled = switch_row(
+        "log.svg", "启用起居注 [CRON]",
+        "ActivityChronicle · 自动记录操作成功/失败，无需修改代码",
         chronicle_cfg.get("enabled", True),
     )
-
-    # 4 类别独立开关
-    chronicle_checkboxes = {}
-    for cat in ["feature", "plugin", "api", "ai"]:
-        cb = add_log_switch_row(
-            chronicle_card,
-            CHRONICLE_CATEGORIES_CN.get(cat, cat),
-            categories.get(cat, True),
-            description=CHRONICLE_CATEGORY_EXAMPLES.get(cat, ""),
+    chronicle_group.addSettingCard(page._cb_chronicle_enabled)
+    page._chronicle_checkboxes = {}
+    for category in CHRONICLE_CATEGORIES_CN:
+        row = switch_row(
+            "log.svg",
+            CHRONICLE_CATEGORIES_CN[category],
+            CHRONICLE_CATEGORY_EXAMPLES[category],
+            categories.get(category, True),
         )
-        chronicle_checkboxes[cat] = cb
-
-    # 最低记录耗时
-    add_subheading(chronicle_card, "── 高级选项 ──")
-    spin_chron_dur = SiSpinBox(chronicle_card, title="最低记录耗时 (ms)")
-    spin_chron_dur.setMinimum(0)
-    spin_chron_dur.setMaximum(60000)
-    spin_chron_dur.setSingleStep(100)
-    spin_chron_dur.setValue(chronicle_cfg.get("min_duration_ms", 0))
-    _set_spin_style(spin_chron_dur)
-    chronicle_card.addWidget(spin_chron_dur)
-
-    add_subheading(chronicle_card, "── 崩溃定位增强 ──")
-
-    # 完整 traceback 开关
-    cb_capture_tb = add_log_switch_row(
-        chronicle_card, "捕获完整异常堆栈",
+        page._chronicle_checkboxes[category] = row
+        chronicle_group.addSettingCard(row)
+    page._spin_chron_dur = spin_row(
+        "log.svg", "最低记录耗时 (ms)", "低于该耗时的操作不写入起居注",
+        chronicle_cfg.get("min_duration_ms", 0), 0, 60000, 100,
+    )
+    page._cb_capture_tb = switch_row(
+        "log.svg", "捕获完整异常堆栈", "记录未处理异常的完整 traceback 到起居注日志",
         chronicle_cfg.get("capture_traceback", True),
-        description="记录未处理异常的完整 traceback 到起居注日志",
     )
+    page._spin_snap = double_spin_row(
+        "log.svg", "操作路径快照间隔 (秒)", "定时记录当前操作路径，便于崩溃复盘",
+        chronicle_cfg.get("snapshot_interval_s", 2.0), 0, 30, 1, 1.0,
+    )
+    chronicle_group.addSettingCard(page._spin_chron_dur)
+    chronicle_group.addSettingCard(page._cb_capture_tb)
+    chronicle_group.addSettingCard(page._spin_snap)
 
-    # 快照间隔
-    spin_snap = SiDoubleSpinBox(chronicle_card, title="操作路径快照间隔 (秒)")
-    spin_snap.setMinimum(0)
-    spin_snap.setMaximum(30)
-    spin_snap.setSingleStep(1)
-    spin_snap.setValue(chronicle_cfg.get("snapshot_interval_s", 2.0))
-    _set_spin_style(spin_snap)
-    chronicle_card.addWidget(spin_snap)
-
-    layout.addWidget(chronicle_card)
-
-    # ═══════════════════════════════════════
-    #  ④ 日志服务
-    # ═══════════════════════════════════════
     service_cfg = cfg.get("log_service", {})
-
-    service_card = safe_create_card(page)
-    add_silabel(service_card, "日志服务", SiColor.TEXT_A, font_size=18)
-    add_silabel(service_card, "LogService · 日志文件的存储与清理策略",
-                SiColor.TEXT_C, word_wrap=True, font_size=12)
-
-    cb_auto_clean = add_log_switch_row(
-        service_card, "自动清理过期日志",
+    service_group = page.add_group("日志服务")
+    page._cb_auto_clean = switch_row(
+        "log.svg", "自动清理过期日志", "启动时自动删除 docs/log/ 下超过 7 天的 debug_*.log 文件",
         service_cfg.get("auto_clean", True),
-        description="启动时自动删除 docs/log/ 下超过 7 天的 debug_*.log 文件",
     )
-
-    cb_keep_normal = add_log_switch_row(
-        service_card, "保留正常退出日志",
+    page._cb_keep_normal = switch_row(
+        "log.svg", "保留正常退出日志", "程序正常退出时保留日志文件（关闭时正常退出将自动删除日志）",
         service_cfg.get("keep_normal_exit_log", False),
-        description="程序正常退出时保留日志文件（关闭时正常退出将自动删除日志）",
     )
+    service_group.addSettingCard(page._cb_auto_clean)
+    service_group.addSettingCard(page._cb_keep_normal)
 
-    layout.addWidget(service_card)
-
-    # ═══════════════════════════════════════
-    #  ⑤ 底层事件记录
-    # ═══════════════════════════════════════
-    from workers.settings.pages.native_log_settings_ui import (
-        build_native_event_card, collect_native_config
-    )
-
-    native_card, native_controls = build_native_event_card(cfg)
-    layout.addWidget(native_card)
-
-    # 弹性空间
-    layout.addStretch()
-
-    # ═══════════════════════════════════════
-    #  存储控件引用到 page (供 collect_config 使用)
-    # ═══════════════════════════════════════
-    page._cb_master = cb_master
-
-    page._cb_monitor_enabled = cb_monitor_enabled
-    page._monitor_checkboxes = monitor_checkboxes
-    page._spin_min_dur = spin_min_dur
-
-    page._cb_chronicle_enabled = cb_chronicle_enabled
-    page._chronicle_checkboxes = chronicle_checkboxes
-    page._spin_chron_dur = spin_chron_dur
-    page._cb_capture_tb = cb_capture_tb
-    page._spin_snap = spin_snap
-
-    page._cb_auto_clean = cb_auto_clean
-    page._cb_keep_normal = cb_keep_normal
-
-    page._native_controls = native_controls
-    page._collect_native_config = collect_native_config
-
-    # ── 安全刷新 SiUI 样式 ──
-    try:
-        if SiGlobal.siui is not None and hasattr(SiGlobal.siui, "reloadStyleSheetRecursively"):
-            SiGlobal.siui.reloadStyleSheetRecursively(page)
-    except Exception:
-        pass
-
+    _build_native_event_group(page, cfg)
     return page
 
 
-# ═══════════════════════════════════════
-#  收集配置
-# ═══════════════════════════════════════
+def _info_row(icon_name: str, title: str, content: str) -> SettingCard:
+    card = SettingCard(page_icon(icon_name), title, content)
+    card.setMinimumHeight(50)
+    card.setMaximumHeight(16777215)
+    card.contentLabel.setWordWrap(True)
+    return card
+
+
+def _build_native_event_group(page: SettingsPageBase, cfg: dict) -> None:
+    native_cfg = cfg.get("native_event", {})
+    defaults = get_default_config()["native_event"]
+    group = page.add_group("底层事件记录")
+    controls = {"hook_switches": {}}
+
+    controls["sw_native_enabled"] = switch_row(
+        "log.svg", "启用底层事件记录", "关闭后所有钩子和监视器静默跳过",
+        native_cfg.get("enabled", defaults["enabled"]),
+    )
+    group.addSettingCard(controls["sw_native_enabled"])
+
+    hooks_cfg = native_cfg.get("hooks", {})
+    for hook_key, (label, description) in NATIVE_HOOK_LABELS.items():
+        row = switch_row(
+            "log.svg", label, description,
+            hooks_cfg.get(hook_key, defaults["hooks"][hook_key]),
+        )
+        controls["hook_switches"][hook_key] = row
+        group.addSettingCard(row)
+
+    thread_cfg = native_cfg.get("thread_monitor", {})
+    for key, (label, suffix, minimum, maximum, step, default) in NATIVE_THREAD_LABELS.items():
+        title = f"{label} ({suffix})" if suffix else label
+        row = spin_row(
+            "log.svg", title, "", thread_cfg.get(key, default),
+            minimum, maximum, step,
+        )
+        controls[f"spin_{key}"] = row
+        group.addSettingCard(row)
+
+    resource_cfg = native_cfg.get("resource_monitor", {})
+    for key, (label, suffix, minimum, maximum, step, default) in NATIVE_RESOURCE_LABELS.items():
+        title = f"{label} ({suffix})" if suffix else label
+        row = spin_row(
+            "log.svg", title, "", resource_cfg.get(key, default),
+            minimum, maximum, step,
+        )
+        controls[f"spin_{key}"] = row
+        group.addSettingCard(row)
+
+    throttle_cfg = native_cfg.get("throttle", {})
+    for key, (label, suffix, minimum, maximum, step, default) in NATIVE_ADV_LABELS.items():
+        title = f"{label} ({suffix})" if suffix else label
+        row = spin_row(
+            "log.svg", title, "", throttle_cfg.get(key, default),
+            minimum, maximum, step,
+        )
+        controls[f"spin_{key}"] = row
+        group.addSettingCard(row)
+
+    group.addSettingCard(_info_row(
+        "warning.svg",
+        "性能提示",
+        "c_exception Profile 启用 sys.setprofile，有显著开销。建议仅在调试 CPU 不敏感的场景开启。",
+    ))
+    group.addSettingCard(_info_row(
+        "log.svg",
+        "数据文件",
+        "docs/log/native.db（自动保留最近 7 天 / 50000 条）",
+    ))
+
+    page._native_controls = controls
+    page._collect_native_config = _collect_native_config
+
+
+def _collect_native_config(controls: dict) -> dict:
+    native = get_default_config()["native_event"]
+    native["enabled"] = controls["sw_native_enabled"].isChecked()
+    for key, row in controls["hook_switches"].items():
+        native["hooks"][key] = row.isChecked()
+    for key in NATIVE_THREAD_LABELS:
+        native["thread_monitor"][key] = controls[f"spin_{key}"].value()
+    for key in NATIVE_RESOURCE_LABELS:
+        native["resource_monitor"][key] = controls[f"spin_{key}"].value()
+    for key in NATIVE_ADV_LABELS:
+        native["throttle"][key] = controls[f"spin_{key}"].value()
+    return native
+
 
 def collect_config(page_widget: QWidget) -> dict:
-    """从页面控件收集当前配置并返回 dict。"""
-    monitors_enabled = {}
-    for mtype, sw in page_widget._monitor_checkboxes.items():
-        monitors_enabled[mtype] = sw.isChecked()
-
-    categories_enabled = {}
-    for cat, sw in page_widget._chronicle_checkboxes.items():
-        categories_enabled[cat] = sw.isChecked()
+    if getattr(page_widget, "_log_fallback", False):
+        return get_default_config()
 
     config = {
         "version": 1,
         "master_enabled": page_widget._cb_master.isChecked(),
-
         "debug_monitor": {
             "enabled": page_widget._cb_monitor_enabled.isChecked(),
-            "monitors": monitors_enabled,
+            "monitors": {
+                key: row.isChecked()
+                for key, row in page_widget._monitor_checkboxes.items()
+            },
             "function_min_duration_ms": page_widget._spin_min_dur.value(),
         },
-
         "chronicle": {
             "enabled": page_widget._cb_chronicle_enabled.isChecked(),
-            "categories_active": categories_enabled,
-            "min_duration_ms": page_widget._spin_chron_dur.value(),
-            "max_duration_ms": {
-                "feature": 0,
-                "api": 0,
-                "ai": 0,
-                "plugin": 0,
+            "categories_active": {
+                key: row.isChecked()
+                for key, row in page_widget._chronicle_checkboxes.items()
             },
+            "min_duration_ms": page_widget._spin_chron_dur.value(),
+            "max_duration_ms": {"feature": 0, "api": 0, "ai": 0, "plugin": 0},
             "capture_traceback": page_widget._cb_capture_tb.isChecked(),
             "snapshot_interval_s": page_widget._spin_snap.value(),
         },
-
         "log_service": {
             "auto_clean": page_widget._cb_auto_clean.isChecked(),
             "keep_normal_exit_log": page_widget._cb_keep_normal.isChecked(),
         },
-
-        "native_event": page_widget._collect_native_config(
-            page_widget._native_controls
-        ),
+        "native_event": page_widget._collect_native_config(page_widget._native_controls),
     }
-
     _apply_to_runtime(page_widget, config)
-
     return config
 
-
-# ═══════════════════════════════════════
-#  运行时同步
-# ═══════════════════════════════════════
 
 def _apply_to_runtime(page_widget: QWidget, config: dict):
     """将配置变更同步到各运行时组件。"""
@@ -466,33 +379,23 @@ def _apply_to_runtime(page_widget: QWidget, config: dict):
         if mw is None:
             return
 
-        # ── ① 同步 DebugMonitorManager ──
         from workers.debug_console.debug_monitor_manager import DebugMonitorManager
         mgr = DebugMonitorManager.instance()
-
         master_enabled = config.get("master_enabled", True)
         monitor_cfg = config.get("debug_monitor", {})
-
         mgr.enabled = master_enabled and monitor_cfg.get("enabled", False)
-        for mtype, enabled in monitor_cfg.get("monitors", {}).items():
-            mgr.set_monitor(mtype, enabled)
-
+        for monitor_type, enabled in monitor_cfg.get("monitors", {}).items():
+            mgr.set_monitor(monitor_type, enabled)
         mgr._config.setdefault("options", {})
-        mgr._config["options"]["function_min_duration_ms"] = (
-            monitor_cfg.get("function_min_duration_ms", 0)
-        )
+        mgr._config["options"]["function_min_duration_ms"] = monitor_cfg.get("function_min_duration_ms", 0)
         mgr._save_config()
 
-        # ── ② 同步 ActivityChronicle ──
-        if hasattr(mw, '_log_client') and mw._log_client:
+        if hasattr(mw, "_log_client") and mw._log_client:
             chronicle_cfg = config.get("chronicle", {})
             chronicle_enabled = master_enabled and chronicle_cfg.get("enabled", True)
             mw._log_client.chronicle_enabled = chronicle_enabled
-
-            from components.res_path import get_resource_root
             chronicle_config_path = os.path.join(
-                get_resource_root(),
-                "config", "chronicle_config.json"
+                get_resource_root(), "config", "chronicle_config.json"
             )
             try:
                 chronicle_config = {
@@ -511,18 +414,16 @@ def _apply_to_runtime(page_widget: QWidget, config: dict):
                 with open(chronicle_config_path, "w", encoding="utf-8") as f:
                     json.dump(chronicle_config, f, indent=4, ensure_ascii=False)
             except Exception:
-                pass
-
+                _logger.debug("写入 chronicle_config.json 失败", exc_info=True)
     except Exception:
-        pass
+        _logger.debug("同步日志运行时配置失败", exc_info=True)
 
 
 def _get_main_window(page_widget: QWidget):
-    """向上遍历获取主窗口引用。"""
     try:
         parent = page_widget.parent()
         while parent:
-            if hasattr(parent, '_log_client'):
+            if hasattr(parent, "_log_client"):
                 return parent
             parent = parent.parent()
     except Exception:
