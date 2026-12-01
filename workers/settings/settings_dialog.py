@@ -175,7 +175,11 @@ class SettingsDialog(QDialog):
 
         # 右侧内容区
         right_area = QWidget()
-        right_area.setStyleSheet(f"background-color: {tc('base')};")
+        right_area.setObjectName("settingsRightArea")
+        # 必须带选择器：无限定 background-color 会被子 QLabel 继承，造成文字黑底
+        right_area.setStyleSheet(
+            f"#settingsRightArea {{ background-color: {tc('base')}; }}"
+        )
         right_layout = QVBoxLayout(right_area)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(0)
@@ -206,8 +210,10 @@ class SettingsDialog(QDialog):
         footer = QFrame()
         footer.setObjectName("settingsFooter")
         footer.setStyleSheet(
-            f"background-color: {tc('surface')};"
-            f"border-top: 1px solid {tc('border')};"
+            f"#settingsFooter {{"
+            f" background-color: {tc('surface')};"
+            f" border-top: 1px solid {tc('border')};"
+            f" }}"
         )
         footer.setFixedHeight(48)
         ft_layout = QHBoxLayout(footer)

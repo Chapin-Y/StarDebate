@@ -92,9 +92,14 @@ class ThemeCard(CardWidget):
         layout.setSpacing(8)
 
         preview = QWidget()
+        preview.setObjectName("themePreview")
         preview.setFixedSize(self.PREVIEW_WIDTH, self.PREVIEW_HEIGHT)
         preview.setStyleSheet(
-            f"background-color: {base}; border: 1px solid {overlay}; border-radius: 8px;"
+            f"#themePreview {{"
+            f" background-color: {base};"
+            f" border: 1px solid {overlay};"
+            f" border-radius: 8px;"
+            f" }}"
         )
         preview_layout = QVBoxLayout(preview)
         preview_layout.setContentsMargins(0, 0, 0, 0)

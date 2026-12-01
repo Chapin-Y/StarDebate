@@ -28,6 +28,8 @@ from qfluentwidgets import (
     TitleLabel,
 )
 
+from components.theme_colors import tc
+
 from .icons import page_icon
 
 _logger = logging.getLogger("StarDebate.settings.fluent")
@@ -36,12 +38,19 @@ DEFAULT_ICON = "form.svg"
 
 
 def _prepare_card(card: SettingCard) -> SettingCard:
-    """解除 SettingCard 的固定高度并允许描述换行。"""
-    card.setMinimumHeight(50)
+    """解除 SettingCard 的固定高度、放大字号并允许描述换行。"""
+    card.setMinimumHeight(64)
     card.setMaximumHeight(16777215)
     card.contentLabel.setWordWrap(True)
     card.contentLabel.setTextFormat(Qt.PlainText)
     card.titleLabel.setTextFormat(Qt.PlainText)
+    card.titleLabel.setStyleSheet(
+        f"font-size: 15px; font-weight: 600; color: {tc('text')};"
+        " background: transparent;"
+    )
+    card.contentLabel.setStyleSheet(
+        f"font-size: 13px; color: {tc('subtext')}; background: transparent;"
+    )
     card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
     return card
 
@@ -147,6 +156,7 @@ class ComboBoxRow(SettingCard):
         super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
         _prepare_card(self)
         self.comboBox = ComboBox(self)
+        self.comboBox.setFixedHeight(36)
         for option in options:
             self.comboBox.addItem(str(option), userData=option)
         index = self.comboBox.findData(current)
@@ -172,6 +182,7 @@ class SpinBoxRow(SettingCard):
         super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
         _prepare_card(self)
         self.spinBox = SpinBox(self)
+        self.spinBox.setFixedHeight(36)
         self.spinBox.setRange(minimum, maximum)
         self.spinBox.setSingleStep(step)
         self.spinBox.setValue(value)
@@ -195,6 +206,7 @@ class DoubleSpinBoxRow(SettingCard):
         super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
         _prepare_card(self)
         self.spinBox = DoubleSpinBox(self)
+        self.spinBox.setFixedHeight(36)
         self.spinBox.setRange(minimum, maximum)
         self.spinBox.setDecimals(decimals)
         self.spinBox.setSingleStep(step)
@@ -223,6 +235,7 @@ class LineEditRow(SettingCard):
         self.lineEdit.setPlaceholderText(placeholder)
         self.lineEdit.setReadOnly(read_only)
         self.lineEdit.setMinimumWidth(220)
+        self.lineEdit.setFixedHeight(36)
         self.hBoxLayout.addWidget(self.lineEdit, 1, Qt.AlignRight)
         self.hBoxLayout.addSpacing(16)
         self.lineEdit.textChanged.connect(self.textChanged.emit)
@@ -240,6 +253,7 @@ class ButtonRow(SettingCard):
         _prepare_card(self)
         button_type = PrimaryPushButton if primary else PushButton
         self.button = button_type(text, self)
+        self.button.setFixedHeight(36)
         self.hBoxLayout.addWidget(self.button, 0, Qt.AlignRight)
         self.hBoxLayout.addSpacing(16)
         self.button.clicked.connect(self.clicked.emit)
