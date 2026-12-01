@@ -157,10 +157,83 @@ def write_config_version(new_version: str):
     print(f"  [bump] config.json version -> {new_version}")
 
 
+# ── Release「## 摘要」区块（供更新弹窗展示，发布侧强制校验）─────────────
+SUMMARY_HEADING = "## 摘要"
+SUMMARY_COUNT = 3
+SUMMARY_MAX_LEN = 24
+
+_EMOJI_RE = re.compile(
+    "[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]"
+)
+_COMMIT_PREFIX_RE = re.compile(
+    r"^(feat|fix|refactor|opt|chore|docs|style|test|perf|build|ci|revert)"
+    r"(\([^)]*\))?\s*[:：]\s*",
+    re.IGNORECASE,
+)
+_AUTO_FALLBACKS = ["优化整体使用体验", "修复若干已知问题", "提升运行稳定性"]
+
+
+def _clean_highlight(text: str) -> str:
+    """去掉 emoji 与 commit 前缀，压平空白并截断到 SUMMARY_MAX_LEN 字。"""
+    s = _COMMIT_PREFIX_RE.sub("", text.strip())
+    s = _EMOJI_RE.sub("", s)
+    s = re.sub(r"\s+", " ", s).strip(" -—")
+    return s[:SUMMARY_MAX_LEN]
+
+
+def extract_release_summary(notes: str) -> list[str]:
+    """解析 Release body 的「## 摘要」区块，返回其中的条目（最多 3 条）。"""
+    if not notes:
+        return []
+    lines = notes.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if re.match(r"^#{2}\s*摘要\s*$", line.strip()):
+            start = i
+            break
+    if start is None:
+        return []
+    items = []
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if re.match(r"^#{1,6}\s+", stripped):
+            break
+        m = re.match(r"^[-*•]\s+(.+)$", stripped)
+        if m:
+            items.append(m.group(1).strip())
+        elif items:
+            break
+    return [i for i in items if i][:SUMMARY_COUNT]
+
+
+def validate_release_notes(notes: str) -> None:
+    """校验「## 摘要」：存在、恰好 3 条、每条 ≤24 字、无 emoji。"""
+    items = extract_release_summary(notes)
+    if not items:
+        raise ValueError(
+            "Release body 缺少「## 摘要」区块；请按发布规范补充 3 条摘要（每条 ≤24 字）"
+        )
+    if len(items) != SUMMARY_COUNT:
+        raise ValueError(
+            f"「## 摘要」需恰好 {SUMMARY_COUNT} 条，当前为 {len(items)} 条"
+        )
+    for i, item in enumerate(items, 1):
+        if len(item) > SUMMARY_MAX_LEN:
+            raise ValueError(
+                f"「## 摘要」第 {i} 条超长（{len(item)} 字 > {SUMMARY_MAX_LEN}）: {item}"
+            )
+        if _EMOJI_RE.search(item):
+            raise ValueError(f"「## 摘要」第 {i} 条含 emoji: {item}")
+
+
 def auto_release_notes(from_tag: str, to_version: str) -> str:
+    """从 git commits 自动生成 Release Notes（含合规「## 摘要」区块）。"""
     rc, out, _ = run_cmd(
         ["git", "log", "--oneline", f"{from_tag}..HEAD", "--no-merges"])
-    lines = []
+    body_lines = []
+    summary = []
     if rc == 0 and out:
         for line in out.split("\n"):
             m = re.match(r"^[0-9a-f]+\s+(.+)$", line.strip())
@@ -168,14 +241,33 @@ def auto_release_notes(from_tag: str, to_version: str) -> str:
                 continue
             msg = m.group(1)
             if msg.startswith("feat:"):
-                lines.append(f"- ✨ {msg[5:].strip()}")
+                body_lines.append(f"- ✨ {msg[5:].strip()}")
             elif msg.startswith("fix:"):
-                lines.append(f"- 🐛 {msg[4:].strip()}")
+                body_lines.append(f"- 🐛 {msg[4:].strip()}")
             elif msg.startswith("refactor:"):
-                lines.append(f"- ♻ {msg[9:].strip()}")
+                body_lines.append(f"- ♻ {msg[9:].strip()}")
             else:
-                lines.append(f"- {msg}")
-    return f"## v{to_version}\n\n" + ("\n".join(lines) or "- 未记录变更详情")
+                body_lines.append(f"- {msg}")
+            cleaned = _clean_highlight(msg)
+            if cleaned and cleaned not in summary:
+                summary.append(cleaned)
+            if len(summary) >= SUMMARY_COUNT:
+                break
+    # 自动模式不足 3 条时用通用文案补齐（正式发布请手写 --notes）
+    if len(summary) < SUMMARY_COUNT:
+        for fallback in _AUTO_FALLBACKS:
+            if len(summary) >= SUMMARY_COUNT:
+                break
+            if fallback not in summary:
+                summary.append(fallback)
+
+    summary_block = "\n".join(f"- {s}" for s in summary)
+    detail_block = "\n".join(body_lines) or "- 未记录变更详情"
+    return (
+        f"## v{to_version}\n\n"
+        f"{SUMMARY_HEADING}\n{summary_block}\n\n"
+        f"{detail_block}"
+    )
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -530,7 +622,14 @@ def main():
         notes = auto_release_notes(f"v{current}", target)
         print(f"\n📝 Release Notes:\n{notes[:400]}")
     else:
-        notes = f"## v{target}\n\n- （请补充更新说明）"
+        notes = f"## v{target}\n\n{SUMMARY_HEADING}\n- （请补充更新说明）"
+
+    # 校验「## 摘要」：缺失/条数/字数/emoji 不合规时拒绝继续
+    try:
+        validate_release_notes(notes)
+    except ValueError as e:
+        print(f"\n[ERROR] Release 摘要校验失败: {e}", file=sys.stderr)
+        raise SystemExit(1)
 
     # notes 落盘（便于后续手动 gh 上传 / 桥接补丁引用）
     notes_path = os.path.join(args.out, "release_notes.md")

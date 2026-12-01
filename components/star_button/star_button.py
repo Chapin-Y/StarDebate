@@ -69,8 +69,8 @@ class StarButton(QWidget):
         if icon is not None:
             self.setIcon(icon)
 
-        # 非透明底色按钮 → 文字颜色
-        if self._accent:
+        # 文字颜色：accent 实色按钮默认白字；显式传 text_color 时也作用于非 accent 按钮
+        if self._accent or self._text_color:
             color = self._text_color if self._text_color else "#ffffff"
             self._text_label.setStyleSheet(
                 f"QLabel {{ background: transparent; border: none; color: {color}; }}"

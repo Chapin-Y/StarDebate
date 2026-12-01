@@ -20,12 +20,17 @@ from components.res_path import get_resource_root
 _COMMON_ICON_DIR = os.path.join(get_resource_root(), "icon", "common")
 
 
-def load_common_icon(svg_name: str) -> QIcon:
-    """加载 icon/common/ 下的 SVG 图标文件，返回主题色适配的 QIcon。"""
+def load_common_icon(svg_name: str, size: int = 16) -> QIcon:
+    """加载 icon/common/ 下的 SVG 图标文件，返回主题色适配的 QIcon。
+
+    Args:
+        svg_name: SVG 文件名（相对 icon/common/）。
+        size: 渲染尺寸（像素），默认 16。
+    """
     icon_path = os.path.join(_COMMON_ICON_DIR, svg_name)
     if not os.path.isfile(icon_path):
         return None
-    return NavBarManager._render_svg_themed(icon_path, size=16)
+    return NavBarManager._render_svg_themed(icon_path, size=size)
 
 
 def load_common_svg_bytes(svg_name: str) -> bytes:
