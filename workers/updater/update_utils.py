@@ -183,6 +183,78 @@ def get_update_beta_channel() -> bool:
 
 
 # ════════════════════════════════════════════════════════════════════════
+#  更新检查结果缓存
+# ════════════════════════════════════════════════════════════════════════
+
+_UPDATE_CHECK_CACHE_KEY = "update_check_cache"
+
+
+def _read_config_dict() -> dict:
+    """读取 config/config.json；文件缺失或格式错误时返回空字典。"""
+    try:
+        with open(get_config_path("config/config.json"), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def is_update_check_cache_valid(cache: dict | None, cfg: dict | None = None) -> bool:
+    """判断检查结果缓存是否仍然可展示。
+
+    有效条件：结构完整、通道与当前配置一致、检查时版本与当前版本一致。
+    通道切换或版本变化（含更新完成）后旧结果不可再展示，按无缓存处理。
+    """
+    if not isinstance(cache, dict):
+        return False
+    required = ("latest_version", "is_latest", "channel", "checked_version")
+    if any(key not in cache for key in required):
+        return False
+    cfg = _read_config_dict() if cfg is None else cfg
+    if bool(cache.get("channel")) != bool(cfg.get("update_beta_channel", False)):
+        return False
+    current_version = str(cfg.get("version", ""))
+    return bool(current_version) and str(cache.get("checked_version", "")) == current_version
+
+
+def get_update_check_cache() -> dict | None:
+    """读取最近一次成功的更新检查结果；缓存无效或不存在时返回 None。"""
+    cfg = _read_config_dict()
+    cache = cfg.get(_UPDATE_CHECK_CACHE_KEY)
+    if not is_update_check_cache_valid(cache, cfg):
+        return None
+    return cache
+
+
+def write_update_check_cache(is_latest: bool, latest_version: str) -> bool:
+    """成功检查后写入检查结果缓存（失败/被忽略分支不应调用）。
+
+    Args:
+        is_latest: 是否已是最新版本
+        latest_version: 远端最新版本号；已是最新时传当前版本
+    """
+    cfg = _read_config_dict()
+    if not cfg:
+        logger.warning("读取 config.json 失败，跳过更新检查缓存写入")
+        return False
+    latest = str(latest_version or cfg.get("version", "")).strip().lstrip("vV")
+    cfg[_UPDATE_CHECK_CACHE_KEY] = {
+        "is_latest": bool(is_latest),
+        "latest_version": latest,
+        "channel": bool(cfg.get("update_beta_channel", False)),
+        "checked_version": str(cfg.get("version", "")),
+        "checked_at": _time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    try:
+        with open(get_config_path("config/config.json"), "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception as e:
+        logger.error(f"写入更新检查缓存失败: {e}")
+        return False
+
+
+# ════════════════════════════════════════════════════════════════════════
 #  SHA256 校验
 # ════════════════════════════════════════════════════════════════════════
 

@@ -7,14 +7,21 @@ import logging
 import os
 import traceback
 
-from PyQt5.QtCore import QTimer
-from PyQt5.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CardWidget, PushButton
+from PyQt5.QtCore import QRectF, QTimer, Qt
+from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap
+from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, CardWidget, PrimaryPushButton, PushButton
 
 from components.popup_dialog import CustomDialog
+from components.res_path import get_resource_root
+from components.svg_renderer import SvgRenderer
+from components.theme_colors import tc
 from workers.settings.fluent import ButtonRow, SettingsPageBase, info_row, switch_row
 from workers.updater.update_utils import (
+    compare_versions,
     delete_backup,
+    get_update_beta_channel,
+    get_update_check_cache,
     list_backups,
     restore_config_from_backup,
 )
@@ -52,6 +59,152 @@ def get_default_config() -> dict:
     }
 
 
+class VersionCard(QWidget):
+    """关于页顶部的版本与更新卡片。
+
+    背景与边框由 paintEvent 按当前主题实时绘制，文字与按钮使用子控件；
+    不设置容器 stylesheet，避免背景色被后代 QLabel 继承成色块。
+    """
+
+    _CARD_RADIUS = 12
+    _LOGO_SIZE = 160
+
+    def __init__(self, version: str, on_check=None, parent=None):
+        super().__init__(parent)
+        self._version = str(version or "").strip().lstrip("vV") or "0.0.0"
+
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(32, 24, 32, 24)
+        outer.setSpacing(24)
+
+        left = QVBoxLayout()
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(0)
+
+        self._title_label = BodyLabel("当前版本", self)
+        self._version_label = BodyLabel(f"v{self._version}", self)
+        self._status_label = BodyLabel(self._compose_status_text(), self)
+        self._status_label.setTextFormat(Qt.RichText)
+        self._status_label.setWordWrap(True)
+        self._status_label.setMaximumWidth(400)
+        # 只设最小高度：窄窗口下允许折成更多行，避免文案被裁切。
+        self._status_label.setMinimumHeight(40)
+
+        self._check_button = PrimaryPushButton("检查更新", self)
+        self._check_button.setObjectName("versionCheckButton")
+        self._check_button.setFixedSize(112, 36)
+        if on_check is not None:
+            self._check_button.clicked.connect(on_check)
+
+        left.addWidget(self._title_label)
+        left.addSpacing(2)
+        left.addWidget(self._version_label)
+        left.addSpacing(8)
+        left.addWidget(self._status_label)
+        left.addSpacing(14)
+        left.addWidget(self._check_button, 0, Qt.AlignLeft)
+        left.addStretch(1)
+        outer.addLayout(left, 1)
+
+        self._logo_label = QLabel(self)
+        self._logo_label.setFixedSize(self._LOGO_SIZE, self._LOGO_SIZE)
+        self._logo_label.setAlignment(Qt.AlignCenter)
+        self._logo_label.setPixmap(self._load_logo())
+        outer.addWidget(self._logo_label, 0, Qt.AlignVCenter)
+
+        self._apply_label_colors()
+        self._apply_button_style()
+        self.setMinimumHeight(180)
+
+    # ── 内容 ────────────────────────────────────────────────────────
+
+    def _load_logo(self) -> QPixmap:
+        """渲染应用 Logo；native 模式保留 SVG 原有的蓝色。"""
+        svg_path = os.path.join(get_resource_root(), "icon", "common", "main.svg")
+        try:
+            return SvgRenderer.render(svg_path, self._LOGO_SIZE, mode="native")
+        except Exception:
+            _logger.debug("版本卡片 Logo 渲染失败", exc_info=True)
+            return QPixmap()
+
+    def _compose_status_text(self) -> str:
+        """按更新通道与最近一次成功的检查结果生成状态文案。"""
+        try:
+            cache = get_update_check_cache()
+        except Exception:
+            cache = None
+        if cache and not cache.get("is_latest", True):
+            latest = str(cache.get("latest_version", "")).strip().lstrip("vV")
+            if latest and compare_versions(latest, self._version) > 0:
+                return f"发现新版本 v{latest}，<br>点击检查更新查看。"
+        try:
+            beta = get_update_beta_channel()
+        except Exception:
+            beta = False
+        if beta:
+            return "已是最新测试版本。如需获取正式版<br>可随时检查更新。"
+        return "已是最新版本，<br>可随时检查更新。"
+
+    # ── 刷新 ────────────────────────────────────────────────────────
+
+    def refresh_status(self) -> None:
+        """检查结果缓存更新后刷新状态文案。"""
+        self._status_label.setText(self._compose_status_text())
+        # 文案行数可能变化（窄窗口折行），通知父布局重算卡片高度。
+        self._status_label.updateGeometry()
+        self.updateGeometry()
+
+    def refresh_theme(self) -> None:
+        """主题切换后重新取色并重绘。"""
+        self._apply_label_colors()
+        self._apply_button_style()
+        self.update()
+
+    def _apply_label_colors(self) -> None:
+        self._title_label.setStyleSheet(
+            f"color: {tc('subtext')}; background: transparent; font-size: 13px;"
+        )
+        self._version_label.setStyleSheet(
+            f"color: {tc('accent_blue')}; background: transparent; "
+            "font-size: 28px; font-weight: 700;"
+        )
+        self._status_label.setStyleSheet(
+            f"color: {tc('subtext')}; background: transparent; font-size: 14px;"
+        )
+
+    def _apply_button_style(self) -> None:
+        accent = tc("accent_blue")
+        hover = tc("accent_blue_hover", accent)
+        pressed = tc("accent_blue_pressed", accent)
+        self._check_button.setStyleSheet(
+            f"""
+            #versionCheckButton {{
+                background-color: {accent};
+                color: #FFFFFF;
+                border: none;
+                border-radius: 6px;
+                font-size: 14px;
+                padding: 0px;
+            }}
+            #versionCheckButton:hover {{ background-color: {hover}; }}
+            #versionCheckButton:pressed {{ background-color: {pressed}; }}
+            """
+        )
+
+    # ── 绘制 ────────────────────────────────────────────────────────
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            painter.setPen(QPen(QColor(tc("border")), 1))
+            painter.setBrush(QColor(tc("surface")))
+            painter.drawRoundedRect(rect, self._CARD_RADIUS, self._CARD_RADIUS)
+        finally:
+            painter.end()
+
+
 def build_page(parent_dialog, current_config: dict) -> QWidget:
     try:
         return _build_page_impl(parent_dialog, current_config)
@@ -64,10 +217,17 @@ def build_page(parent_dialog, current_config: dict) -> QWidget:
 def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     page = SettingsPageBase(parent_dialog, "关于", "查看应用信息与版本管理")
 
+    page._version_card = VersionCard(
+        current_config.get("version", "1.2.0"),
+        on_check=lambda: _on_github_check(parent_dialog),
+        parent=page,
+    )
+    page.add_widget(page._version_card)
+    _bind_version_card(page, parent_dialog)
+
     app_group = page.add_group("应用信息")
     for title, content in (
         ("应用名称", "StarDebate 辩之星"),
-        ("应用版本", current_config.get("version", "1.2.0")),
         ("开发者", "Oblivion"),
     ):
         app_group.addSettingCard(info_row("about.svg", title, content))
@@ -99,10 +259,6 @@ def _build_update_group(page: SettingsPageBase, parent_dialog, current_config: d
     select_row = ButtonRow("update.svg", "本地更新", "选择本地补丁包进行更新", "选择更新包", True)
     select_row.clicked.connect(lambda: _on_select_update(parent_dialog))
     group.addSettingCard(select_row)
-
-    check_row = ButtonRow("github.svg", "GitHub 更新", "检查 GitHub 上的新版本", "检查更新")
-    check_row.clicked.connect(lambda: _on_github_check(parent_dialog))
-    group.addSettingCard(check_row)
 
     page._auto_check_switch = switch_row(
         "update.svg", "启动时自动检查更新", "每次启动时检查 GitHub 发布页",
@@ -200,6 +356,20 @@ def _get_updater_manager(parent_dialog):
         except Exception:
             _logger.debug("创建 UpdateManager 失败", exc_info=True)
     return None
+
+
+def _bind_version_card(page: QWidget, parent_dialog) -> None:
+    """订阅检查结果缓存更新，检查完成后就地刷新卡片文案。"""
+    card = getattr(page, "_version_card", None)
+    if card is None:
+        return
+    manager = _get_updater_manager(parent_dialog)
+    if manager is None:
+        return
+    try:
+        manager.check_cache_updated.connect(card.refresh_status)
+    except Exception:
+        _logger.debug("订阅检查缓存更新信号失败", exc_info=True)
 
 
 def _on_select_update(parent_dialog) -> None:
