@@ -182,7 +182,7 @@ accent_pink, accent_yellow, accent_red
 | `title_bar.qss` | 自定义标题栏 + 顶部导航 | `#titleBar`, `#titleIcon`, `#titleDragArea`, `#minBtn`, `#maxBtn`, `#closeBtn`, `#topNavBtn`, `#topNavMenu` |
 | `nav_bar.qss` | 左右导航栏 | `#navPanel`, `#navToggleBtn` |
 | `structure.qss` | 结构树面板 | `#structurePanel`, `#structSideBtn`, `#aiStructBtn`, `#smallBtn` |
-| `settings.qss` | 设置对话框全局 | `#settingsNav`, `#settingsPage`, 导航按钮等 |
+| `settings.qss` | 仅 legacy 设置页（`ui_kit="legacy"`） | `#settingsPage`, 旧式导航按钮等；Fluent 页不加载此文件，颜色由 `qconfig` 桥接 |
 | `ref_doc.qss` | 资料稿卡 + 导入对话框 | `#refDocSearch`, `#refCardsScroll`, `#refCardsContainer`, `#refCard`, `#refCardIndex`, `#refCardSection*`, `#refDocImport*` |
 | `speech_editor.qss` | 一辩稿编辑器 | `#keywordBar`, `#keywordContainer`, `#keywordCard`, `#cardBtn`, `#addKeywordBtn`, `#speechContextMenu` |
 | `tournament.qss` | 赛程管理 | `#formatBrowseTab`, `#formatList`, `#formatDetailScroll`, `#assignNavBtn`, `#assignFormatCombo`, `#assignFormatBtn`, `#assignFormatSaveBtn`, `#positionCard`, `#formatAddBtn` |
