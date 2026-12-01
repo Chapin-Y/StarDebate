@@ -146,7 +146,7 @@ class SettingsDialog(QDialog):
         self._page_sh = None  # 当前页面原始大小提示高度，用于最大化/还原切换
 
         self.setWindowTitle("⚙️ 设置 - StarDebate")
-        self.resize(820, 580)
+        self.resize(1230, 870)
         self.setMinimumSize(680, 480)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
 

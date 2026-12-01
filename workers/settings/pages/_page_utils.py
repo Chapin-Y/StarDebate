@@ -8,7 +8,7 @@ import logging
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QBoxLayout, QFrame, QLabel, QWidget
+from PyQt5.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from siui.components.widgets import SiLabel
 from siui.core import SiColor
@@ -78,6 +78,83 @@ def make_transparent_row(parent) -> QWidget:
     row.setAttribute(Qt.WA_StyledBackground, True)
     row.setStyleSheet("background: transparent;")
     return row
+
+
+def add_subheading(parent, text: str) -> SiLabel | None:
+    """添加带前置间距的次级标题，用于分隔卡片内的功能分组。"""
+    container = QWidget(parent)
+    container.setAttribute(Qt.WA_StyledBackground, True)
+    container.setStyleSheet("background: transparent;")
+    layout = QVBoxLayout(container)
+    layout.setContentsMargins(0, 18, 0, 4)
+    layout.setSpacing(0)
+    label = SiLabel(container)
+    label.setText(text)
+    label.setTextColor(tc("accent_blue"))
+    label.setFont(SiFont.getFont(size=13))
+    label.setStyleSheet("background: transparent;")
+    label.setFixedHeight(22)
+    layout.addWidget(label)
+    if hasattr(parent, "addWidget"):
+        parent.addWidget(container)
+    elif parent.layout() is not None:
+        parent.layout().addWidget(container)
+    return label
+
+
+def add_log_switch_row(card, label_text: str, checked: bool,
+                       description: str = ""):
+    """构建日志设置专用开关行：主说明与次级描述在左侧纵向排列。"""
+    row = make_transparent_row(card)
+    row_layout = QHBoxLayout(row)
+    row_layout.setContentsMargins(0, 10, 0, 4)
+    row_layout.setSpacing(12)
+
+    text_container = QWidget(row)
+    text_container.setAttribute(Qt.WA_StyledBackground, True)
+    text_container.setStyleSheet("background: transparent;")
+    text_layout = QVBoxLayout(text_container)
+    text_layout.setContentsMargins(0, 0, 0, 0)
+    text_layout.setSpacing(2)
+
+    label = SiLabel(text_container)
+    label.setText(label_text)
+    label.setTextColor(tc("text"))
+    label.setFont(SiFont.getFont(size=14))
+    label.setStyleSheet("background: transparent;")
+    label.setFixedHeight(24)
+    text_layout.addWidget(label)
+
+    if description:
+        desc = SiLabel(text_container)
+        desc.setText(description)
+        desc.setTextColor(desc.getColor(SiColor.TEXT_C))
+        desc.setFont(SiFont.getFont(size=12))
+        desc.setStyleSheet("background: transparent;")
+        desc.setWordWrap(True)
+        text_layout.addWidget(desc)
+
+    row_layout.addWidget(text_container, stretch=1)
+
+    from siui.components.button import SiSwitchRefactor
+    sw = SiSwitchRefactor(row)
+    sw.setChecked(checked)
+    sw._progress = 1.0 if checked else 0.0
+    accent_color = tc("accent_blue")
+    safe_set_style_data(sw, "background_color_starting", accent_color)
+    safe_set_style_data(sw, "background_color_ending", accent_color)
+    safe_set_style_data(sw, "frame_color", tc("border"))
+    safe_set_style_data(sw, "thumb_color_checked", "white")
+    safe_set_style_data(sw, "thumb_color_unchecked", tc("muted"))
+    row_layout.addWidget(sw, alignment=Qt.AlignVCenter)
+    card.addWidget(row)
+    return sw
+
+
+def add_advanced_field(parent, title: str, widget) -> None:
+    """将阈值输入框归入高级选项分组，并提供明显的区块起点。"""
+    add_subheading(parent, f"── 高级选项 · {title} ──")
+    parent.addWidget(widget)
 
 
 def make_sep() -> QFrame:
