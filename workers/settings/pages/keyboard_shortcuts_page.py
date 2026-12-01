@@ -204,7 +204,7 @@ class KeyboardShortcutsPage(SettingsPageBase):
         self._search_input.textChanged.connect(self._on_search_changed)
         search_layout.addWidget(self._search_input, 1)
         reset_all_button = PushButton("全部重置", search_row)
-        reset_all_button.setFixedSize(104, 36)
+        reset_all_button.setFixedSize(132, 36)
         reset_all_button.clicked.connect(self._on_reset_all)
         search_layout.addWidget(reset_all_button)
         self.add_widget(search_row)
