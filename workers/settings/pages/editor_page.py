@@ -49,13 +49,20 @@ def build_page(parent_dialog, current_config: dict) -> QWidget:
         group = page.add_group("编辑行为")
 
         def _on_simplify_toggle(checked: bool):
-            mw._app_cfg.save_config(simplify_tree_names=checked)
-            current_path = mw._project_explorer.get_current_project_path()
-            if current_path:
-                mw._build_tree_from_path(current_path)
+            try:
+                mw._app_cfg.save_config(simplify_tree_names=checked)
+                explorer = getattr(mw, "_project_explorer", None)
+                current_path = explorer.get_current_project_path() if explorer else ""
+                if current_path:
+                    mw._build_tree_from_path(current_path)
+            except Exception:
+                _logger.exception("切换项目树文件名简化失败")
 
         def _on_auto_save_toggle(checked: bool):
-            mw._app_cfg.save_config(auto_save_on_switch=checked)
+            try:
+                mw._app_cfg.save_config(auto_save_on_switch=checked)
+            except Exception:
+                _logger.exception("切换自动保存设置失败")
 
         page._simplify = switch_row(
             "editor.svg",

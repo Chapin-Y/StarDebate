@@ -9,10 +9,8 @@ import json
 import logging
 import os
 import sys
-import traceback
 
 from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QDialog,
     QFrame,
@@ -177,7 +175,7 @@ class SettingsDialog(QDialog):
         right_area = QWidget()
         right_area.setStyleSheet(f"background-color: {tc('base')};")
         right_layout = QVBoxLayout(right_area)
-        right_layout.setContentsMargins(24, 20, 24, 0)
+        right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(0)
 
         self._scroll_area = ContentSizedScrollArea()
@@ -360,7 +358,9 @@ class SettingsDialog(QDialog):
             self._page_sh = int(widget.content_height_hint())
         else:
             self._page_sh = widget.sizeHint().height()
-        self._content_stack.setMinimumHeight(self._page_sh)
+        # 最小高度不能等于整页内容高度：Fluent 日志页可达 2500px+，
+        # 会把对话框撑出屏幕且让 QScrollArea 无法收缩出滚动条。
+        self._content_stack.setMinimumHeight(min(self._page_sh, 240))
         if not self.isMaximized():
             self._content_stack.setMaximumHeight(self._page_sh)
 

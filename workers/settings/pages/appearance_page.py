@@ -49,7 +49,7 @@ def get_default_config() -> dict:
                 }
     except (json.JSONDecodeError, OSError):
         pass
-    return {"theme": "notion_dark"}
+    return {"theme": "notion_dark", "show_nav_labels": True}
 
 
 class ThemeCard(CardWidget):
@@ -103,7 +103,7 @@ class ThemeCard(CardWidget):
         title_bar = QLabel("  ★ StarDebate")
         title_bar.setFixedHeight(20)
         title_bar.setStyleSheet(
-            f"background-color: {surface}; color: {subtext}; font-size: 10px;"
+            f"background-color: {surface}; color: {subtext}; font-size: 11px;"
             "border-top-left-radius: 7px; border-top-right-radius: 7px; padding: 2px 8px;"
         )
         preview_layout.addWidget(title_bar)
@@ -115,13 +115,13 @@ class ThemeCard(CardWidget):
         sidebar = QLabel("\n".join(["─"] * 8))
         sidebar.setFixedWidth(24)
         sidebar.setStyleSheet(
-            f"background-color: {surface}; color: {subtext}; font-size: 10px;"
+            f"background-color: {surface}; color: {subtext}; font-size: 11px;"
             "padding: 2px 0; border: none;"
         )
         body_layout.addWidget(sidebar)
         content = QLabel("辩论论点\n论据支撑\n反驳推演")
         content.setStyleSheet(
-            f"background-color: {base}; color: {text_color}; font-size: 10px;"
+            f"background-color: {base}; color: {text_color}; font-size: 11px;"
             "padding: 6px; border: none;"
         )
         body_layout.addWidget(content, 1)

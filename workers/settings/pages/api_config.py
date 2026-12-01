@@ -25,7 +25,6 @@ from workers.settings.api_providers import (
 from workers.settings.fluent import (
     ButtonRow,
     ComboBoxRow,
-    LineEditRow,
     SettingsPageBase,
     button_row,
     combo_row,
@@ -106,10 +105,6 @@ def get_default_config() -> dict:
         "webai_timeout": 60,
         "webai_max_retries": 2,
     }
-
-
-def _val(text: str, fallback: str = "未配置") -> str:
-    return text if text else fallback
 
 
 # ── Provider Type 选项 ──
@@ -261,8 +256,8 @@ def _log_provider_switch(old_id: str, new_id: str):
             mgr.log_api_result(
                 endpoint=f"provider:{new_id}", method="SWITCH", status_code=200,
                 request_summary=(
-                    f"API 服务商切换 | {get_provider_name(old_id)}"
-                    f" → {get_provider_name(new_id)}"
+                    f"API 服务商切换 | {API_PROVIDERS.get(old_id, {}).get('name', old_id)}"
+                    f" → {API_PROVIDERS.get(new_id, {}).get('name', new_id)}"
                 ),
             )
     except Exception:
@@ -482,13 +477,19 @@ def _on_test_clicked(page, parent):
     worker = APITestWorker(test_config)
 
     def on_result(success, message):
-        if button is not None:
-            button.setEnabled(True)
-            button.setText("测试连接")
-        if success:
-            CustomDialog.information(parent, "连接成功", message)
-        else:
-            CustomDialog.warning(parent, "连接失败", message)
+        # 对话框可能在请求期间已关闭，控件被销毁时直接忽略回调。
+        try:
+            if button is not None:
+                button.setEnabled(True)
+                button.setText("测试连接")
+            if success:
+                CustomDialog.information(parent, "连接成功", message)
+            else:
+                CustomDialog.warning(parent, "连接失败", message)
+        except RuntimeError:
+            _logger.debug("测试回调到达时设置页已销毁")
+        except Exception:
+            _logger.exception("处理连接测试结果失败")
 
     worker.test_finished.connect(on_result)
     worker.start()
@@ -795,12 +796,17 @@ def _on_install_chromium(page):
     thread.progress.connect(on_progress)
 
     def on_done(success):
-        btn.setEnabled(True)
-        if success:
-            btn.setText("Chromium 已安装")
-        else:
-            btn.setText("安装失败，点击重试")
-        _refresh_chromium_status(page)
+        try:
+            btn.setEnabled(True)
+            if success:
+                btn.setText("Chromium 已安装")
+            else:
+                btn.setText("安装失败，点击重试")
+            _refresh_chromium_status(page)
+        except RuntimeError:
+            _logger.debug("安装回调到达时设置页已销毁")
+        except Exception:
+            _logger.exception("处理 Chromium 安装结果失败")
 
     thread.finished.connect(on_done)
     thread.start()
