@@ -5575,6 +5575,9 @@ update_v5.0.0_to_v5.1.0.zip
 |--------|----------|
 | `update_started` | 用户确认开始更新流程 |
 | `update_cancelled` | 用户取消或更新失败 |
+| `check_cache_updated` | GitHub 检查成功并写入 `config.json` 的 `update_check_cache` 后触发；关于页版本卡片据此就地刷新文案 |
+
+> **检查结果缓存（v6.7+）**：`workers.updater.update_utils` 提供 `get_update_check_cache()` / `write_update_check_cache(is_latest, latest_version)` / `is_update_check_cache_valid()`。缓存字段为 `latest_version`、`is_latest`、`channel`、`checked_version`、`checked_at`；通道（`update_beta_channel`）或当前版本（`version`）变化后旧缓存自动失效，读取函数返回 `None`。
 
 #### 4.24.5 UpdateChecker（独立使用）
 

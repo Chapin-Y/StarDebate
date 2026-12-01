@@ -58,6 +58,7 @@ from .update_utils import (
     replace_locked_file,
     save_installed_manifest,
     cleanup_replaced_old_files,
+    write_update_check_cache,
     _merge_json_file,
 )
 from .update_checker import UpdateChecker
@@ -104,6 +105,8 @@ class UpdateManager(QObject):
     update_started = pyqtSignal()
     update_completed = pyqtSignal()
     update_cancelled = pyqtSignal()
+    # 检查结果缓存已更新（关于页据此就地刷新版本卡片文案）
+    check_cache_updated = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -149,6 +152,16 @@ class UpdateManager(QObject):
             except Exception:
                 pass
         logger.info(f"[monitor] updater.{event} → {detail}")
+
+    def _write_check_cache(self, is_latest: bool, latest_version: str) -> None:
+        """成功检查后写入结果缓存，并通知订阅方（关于页版本卡片）。"""
+        if not write_update_check_cache(is_latest, latest_version):
+            return
+        self._monitor(
+            "github.check_cache",
+            f"is_latest={bool(is_latest)}, v{latest_version}",
+        )
+        self.check_cache_updated.emit()
 
     # ═══════════════════════════════════════════════════════════════════
     #  启动检测
@@ -244,6 +257,9 @@ class UpdateManager(QObject):
             self._show_github_status(f"已忽略 v{latest_ver}，如需更新请在设置中重新启用")
             return
 
+        if latest_ver:
+            self._write_check_cache(False, latest_ver)
+
         self._monitor("github.found", f"链: {len(chain)} 个补丁, 终点 v{latest_ver}")
 
         # 在主窗口状态栏显示提示
@@ -280,9 +296,11 @@ class UpdateManager(QObject):
         当前版本为测试版（beta 序号段）时，说明稳定通道没有更高的正式版，
         提示用户等待下一个正式版，而非笼统的「已是最新」。
         """
-        self._monitor("github.uptodate", get_config_version())
+        current_ver = get_config_version()
+        self._write_check_cache(True, current_ver)
+        self._monitor("github.uptodate", current_ver)
         if self._main_window and hasattr(self._main_window, '_update_status'):
-            ver = get_config_version()
+            ver = current_ver
             try:
                 from .update_utils import version_sort_key
                 key = version_sort_key(ver)
@@ -294,7 +312,7 @@ class UpdateManager(QObject):
                     f"当前为测试版 v{ver}，暂无更高正式版；将在下一个正式版发布时更新"
                 )
             else:
-                self._main_window._update_status(f"已是最新版本 v{get_config_version()}")
+                self._main_window._update_status(f"已是最新版本 v{current_ver}")
 
     def _on_github_check_failed(self, error_msg: str) -> None:
         """GitHub 检查失败。"""
@@ -315,6 +333,9 @@ class UpdateManager(QObject):
             logger.info("GitHub 版本 v%s 已在忽略列表中，跳过", latest_ver)
             self._show_github_status(f"已忽略 v{latest_ver}，如需更新请在设置中重新启用")
             return
+
+        if latest_ver:
+            self._write_check_cache(False, latest_ver)
 
         self._show_github_status("正在检查更新（比对本地文件）...", is_progress=True)
         self._monitor("manifest.check", f"发现 v{latest_ver}，开始差异扫描")
