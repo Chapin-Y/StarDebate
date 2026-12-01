@@ -1,51 +1,38 @@
-"""
-API 配置设置页 — 使用 PyQt-SiliconUI 重构版组件
-v3.0: 新增 Web AI 网页版支持（AI 来源 + 登录管理 + Chromium 检测）
-v3.1: 新增多服务商支持（DeepSeek / 通义千问 / Kimi / 智谱 GLM / 自定义），
-      分桶存储 API Key 与模型选择，网页版仅限 DeepSeek。
+"""API 配置设置页（Fluent）。
+
+v3.1 的多服务商分桶结构保持不变；界面改用 SettingCard 行，
+测试连接、网页版登录与 Chromium 安装的线程/信号链路保持原状。
 """
 
 import logging
+import os
+import threading
 
-from PyQt5.QtCore import Qt, QObject, pyqtSignal
-from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QButtonGroup,
-)
-
-# PyQt-SiliconUI 重构版组件
-from siui.components.widgets import SiLabel
-from siui.components.editbox import SiCapsuleLineEdit
-from siui.components.button import (
-    SiPushButtonRefactor, SiProgressPushButton,
-    SiRadioButtonR, SiToggleButtonRefactor,
-)
-from siui.components.combobox import SiComboBox
-from siui.core import SiColor, SiGlobal
+from PyQt5.QtCore import QObject, Qt, pyqtSignal
+from PyQt5.QtWidgets import QButtonGroup, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, CaptionLabel, CardWidget, RadioButton
 
 from components.theme_colors import tc
-from components.icon_loader import load_common_icon, load_common_svg_bytes
-from siui.components.spinbox.spinbox import SiIntSpinBox
-
-# 服务商预设注册表
 from workers.settings.api_providers import (
     API_PROVIDERS,
     DEFAULT_ACTIVE_PROVIDER,
     PROVIDER_CUSTOM,
-    PROVIDER_DEEPSEEK,
     default_providers_section,
     get_provider,
     migrate_config,
     web_supported,
 )
-
-# 共享设置页工具函数
-from workers.settings.pages._page_utils import (
-    safe_set_style_data,
-    safe_create_card,
-    add_silabel,
-    make_transparent_row,
+from workers.settings.fluent import (
+    ButtonRow,
+    ComboBoxRow,
+    LineEditRow,
+    SettingsPageBase,
+    button_row,
+    combo_row,
+    line_edit_row,
+    spin_row,
 )
+from workers.settings.fluent.icons import page_icon
 
 _logger = logging.getLogger("StarDebate.settings.api_config")
 
@@ -98,8 +85,8 @@ PAGE_INFO = {
     "icon": "api.svg",
     "order": 10,
     "author": "StarDebate",
-    "version": "3.1.0",
-    "ui_kit": "legacy",
+    "version": "4.0.0",
+    "ui_kit": "fluent",
 }
 
 PAGE_CONFIG = {
@@ -229,89 +216,40 @@ def _on_provider_changed(page):
 
 
 def _build_provider_radios(parent, page, current_config):
-    """构建 AI 来源单选组（SiRadioButtonR ×3）"""
-    container = make_transparent_row(parent)
-    layout = QVBoxLayout(container)
-    layout.setContentsMargins(0, 4, 0, 4)
-    layout.setSpacing(4)
+    """构建 AI 来源单选组（Fluent RadioButton）。"""
+    card = CardWidget()
+    layout = QVBoxLayout(card)
+    layout.setContentsMargins(20, 16, 20, 16)
+    layout.setSpacing(6)
+    title = BodyLabel("AI 来源")
+    title.setStyleSheet("font-weight: bold;")
+    layout.addWidget(title)
 
-    group = QButtonGroup(parent)
+    group = QButtonGroup(page)
     page._provider_radio_group = group
     page._provider_radios = {}
-
     ptype = current_config.get("provider_type", "auto")
 
-    for idx, (key, label, desc) in enumerate(PROVIDER_OPTIONS):
-        rb = SiRadioButtonR(parent)
-        rb.setText(label)
-        rb.adjustSize()
-        rb._ptype = key
-
-        # [1] 先设置全部主题色（一定要在 setChecked 之前）
-        safe_set_style_data(rb, "text_color", tc("text"))
-        safe_set_style_data(rb, "indicator_idle_color", tc("overlay"))
-        safe_set_style_data(rb, "indicator_idle_strike_color", tc("surface"))
-        safe_set_style_data(rb, "indicator_hover_strike_color", tc("hover"))
-        safe_set_style_data(rb, "indicator_flash_color", tc("border"))
-        safe_set_style_data(rb, "indicator_flash_strike_color", tc("white"))
-        safe_set_style_data(rb, "indicator_selected_color", tc("selected_bg"))
-        safe_set_style_data(rb, "indicator_selected_strike_color", tc("accent_blue"))
-
-        # [2] 再触发选中（此时 style_data 已正确，_onToggled 能读到主题色）
+    for index, (key, label, description) in enumerate(PROVIDER_OPTIONS):
+        radio = RadioButton(label, card)
+        radio._ptype = key
         if key == ptype:
-            rb.setChecked(True)
+            radio.setChecked(True)
+        group.addButton(radio, index)
+        layout.addWidget(radio)
+        if description:
+            hint = CaptionLabel(description, card)
+            hint.setContentsMargins(24, 0, 0, 0)
+            layout.addWidget(hint)
+        page._provider_radios[key] = radio
 
-        # [3] 强制刷新：文字 QSS + 圆点颜色
-        #    SiRadioButtonR._initStyle() / _indi_color 均只在构造时初始化一次，
-        #    不会自动跟踪 style_data 的变化，需要手动刷新
-        rb._initStyle()  # 刷新文字颜色
-        rb._indi_color = QColor(tc("selected_bg" if rb.isChecked() else "overlay"))
-        rb._indi_strike_color = QColor(tc("accent_blue" if rb.isChecked() else "surface"))
-        rb.update()
-
-        group.addButton(rb, idx)
-        page._provider_radios[key] = rb
-        layout.addWidget(rb)
-
-        # 描述标签
-        if desc:
-            desc_lbl = SiLabel(parent)
-            desc_lbl.setText(desc)
-            desc_lbl.setStyleSheet(f"color: {tc('muted')}; font-size: 11px;")
-            desc_lbl.setMinimumHeight(16)
-            layout.addWidget(desc_lbl)
-
-    group.buttonClicked.connect(lambda: _on_provider_changed(page))
-    return container
+    group.buttonClicked.connect(lambda _button: _on_provider_changed(page))
+    return card
 
 
 # ── 服务商切换与模型选择辅助 ──
 
 _MODEL_CUSTOM_VALUE = "__custom__"
-_COMBO_FIXED_WIDTH = 320  # 服务商/模型下拉统一固定宽度，防止文字被裁剪
-
-
-def _style_combo(combo):
-    """统一修复 SiComboBox 在真实环境下的两个显示问题：
-
-    1. value_label 截断：关闭 AdjustSizeOnTextChanged（其度量在高 DPI +
-       全局字体下偏窄），改为固定宽度占满框内可用区，文字天然左对齐。
-    2. 菜单选项文字空白：菜单是独立顶层 Popup 窗口，不在页面控件树内，
-       页面级样式刷新覆盖不到，必须显式对菜单做递归样式刷新。
-    """
-    try:
-        from siui.core import Si
-        vl = combo.value_label
-        vl.setSiliconWidgetFlag(Si.AdjustSizeOnTextChanged, False)
-        vl.setFixedWidth(_COMBO_FIXED_WIDTH - 48)
-        combo.setFixedWidth(_COMBO_FIXED_WIDTH)
-    except Exception:
-        _logger.warning("SiComboBox 宽度修复失败", exc_info=True)
-    try:
-        from siui.core import SiGlobal
-        SiGlobal.siui.reloadStyleSheetRecursively(combo.menu())
-    except Exception:
-        _logger.warning("SiComboBox 菜单样式刷新失败", exc_info=True)
 
 
 def _log_provider_switch(old_id: str, new_id: str):
@@ -332,19 +270,19 @@ def _log_provider_switch(old_id: str, new_id: str):
 
 
 def _collect_current_model(page) -> str:
-    """从 UI 读取当前模型名（下拉选中值或自定义输入值）"""
-    pid = _get_active_provider(page)
-    preset = get_provider(pid)
-    edit = getattr(page, "_model_edit", None)
+    """从 UI 读取当前模型名（下拉选中值或自定义输入值）。"""
+    provider_id = _get_active_provider(page)
+    preset = get_provider(provider_id)
+    custom_row = getattr(page, "_model_custom_row", None)
+    custom_text = custom_row.text().strip() if custom_row is not None else ""
     if not preset["models"]:
-        # 自定义服务商：无预设清单，纯手输
-        return edit.text().strip() if edit is not None else ""
+        return custom_text
     combo = getattr(page, "_model_combo", None)
     if combo is None:
         return preset["default_model"]
-    value = combo.menu().value()
+    value = combo.currentData()
     if value == _MODEL_CUSTOM_VALUE:
-        return edit.text().strip() if edit is not None else ""
+        return custom_text
     return value or preset["default_model"]
 
 
@@ -373,126 +311,72 @@ def _sync_active_bucket(page):
 
 
 def _rebuild_model_combo(page, provider_id: str, select_model: str = ""):
-    """按服务商重建模型下拉选项，并恢复上次选择的模型"""
+    """按服务商重建模型下拉选项，并恢复上次选择的模型。"""
     combo = getattr(page, "_model_combo", None)
-    edit = getattr(page, "_model_edit", None)
-    if combo is None or edit is None:
+    custom_row = getattr(page, "_model_custom_row", None)
+    if combo is None:
         return
-
     preset = get_provider(provider_id)
     models = list(preset["models"])
 
-    # 清空菜单（siui SiMenu 无原生 clear，必须手动销毁旧选项）
-    # 注意：SiDenseVContainer.removeWidget() 只把控件从数组里 pop 出来，
-    # 既不 hide 也不 delete —— 旧选项仍是 body_ 的可见子控件，会与新选项
-    # 叠在同一坐标形成文字残影（反复重建一次叠一层）。
-    menu = combo.menu()
-    for opt in list(menu.options()):
-        try:
-            menu.body_.removeWidget(opt)
-        except Exception:
-            pass
-        if opt in menu.options_:
-            menu.options_.remove(opt)
-        try:
-            opt.hide()
-            opt.setParent(None)
-            opt.deleteLater()
-        except Exception:
-            pass
-    menu.current_index = None
-    menu.current_value = None
-    try:
-        menu.body_.arrangeWidget()  # 重排空容器，避免残留尺寸参与动画
-    except Exception:
-        pass
-
-    if not models:
-        # 自定义服务商：隐藏下拉，仅手输
-        combo.setVisible(False)
-        edit.setVisible(True)
-        edit.setText(select_model or "")
-        return
-
+    combo.blockSignals(True)
+    combo.clear()
     for model in models:
-        combo.addOption(model, value=model)
-    combo.addOption("自定义…", value=_MODEL_CUSTOM_VALUE)
+        combo.addItem(model, userData=model)
+    combo.addItem("自定义…", userData=_MODEL_CUSTOM_VALUE)
 
-    if select_model in models:
-        combo.menu().setIndex(models.index(select_model))
-        combo.value_label.setText(select_model)
-        edit.setVisible(False)
-        edit.setText("")
+    if select_model and select_model in models:
+        combo.setCurrentIndex(models.index(select_model))
+        custom_visible = False
     elif select_model:
-        combo.menu().setIndex(len(models))  # "自定义…"
-        combo.value_label.setText("自定义…")
-        edit.setVisible(True)
-        edit.setText(select_model)
+        combo.setCurrentIndex(len(models))
+        custom_visible = True
     else:
-        combo.menu().setIndex(0)
-        combo.value_label.setText(models[0])
-        edit.setVisible(False)
-        edit.setText("")
+        combo.setCurrentIndex(0)
+        custom_visible = not models
+    combo.blockSignals(False)
 
-    # 新增选项后刷新菜单样式（菜单是独立 Popup 窗口，页面级刷新覆盖不到）
-    try:
-        from siui.core import SiGlobal
-        SiGlobal.siui.reloadStyleSheetRecursively(menu)
-    except Exception:
-        pass
+    if custom_row is not None:
+        custom_row.setVisible(custom_visible)
+        custom_row.lineEdit.setText(select_model if custom_visible else "")
 
 
 def _on_model_combo_changed(page, value):
-    """模型下拉切换：选"自定义…"时显示手输框"""
-    edit = getattr(page, "_model_edit", None)
-    if edit is None:
+    """模型下拉切换：选择「自定义…」时显示手输框。"""
+    custom_row = getattr(page, "_model_custom_row", None)
+    if custom_row is None:
         return
+    custom_row.setVisible(value == _MODEL_CUSTOM_VALUE)
     if value == _MODEL_CUSTOM_VALUE:
-        edit.setVisible(True)
-        edit.setFocus()
-    else:
-        edit.setVisible(False)
-        edit.setText("")
+        custom_row.lineEdit.setFocus()
 
 
 def _on_active_provider_changed(page, new_id):
-    """服务商下拉切换：同步桶、刷新端点/Key/模型/网页版锁"""
+    """服务商下拉切换：同步桶、刷新端点/Key/模型/网页版锁。"""
     old_id = _get_active_provider(page)
     if new_id == old_id or new_id not in API_PROVIDERS:
         return
 
-    _sync_active_bucket(page)  # 先把旧服务商的 UI 值存回旧桶
+    _sync_active_bucket(page)
     page._active_provider = new_id
     bucket = page._providers_cfg.get(new_id) or {}
     preset = get_provider(new_id)
 
-    # ── 端点 ──
-    lbl = getattr(page, "_endpoint_label", None)
-    edit = getattr(page, "_endpoint_edit", None)
-    if new_id == PROVIDER_CUSTOM:
-        if lbl is not None:
-            lbl.setVisible(False)
-        if edit is not None:
-            edit.setVisible(True)
-            edit.setText(bucket.get("api_url", ""))
-    else:
-        if edit is not None:
-            edit.setVisible(False)
-        if lbl is not None:
-            lbl.setVisible(True)
-            lbl.setText(preset["api_url"])
+    endpoint_edit = getattr(page, "_endpoint_edit", None)
+    if endpoint_edit is not None:
+        if new_id == PROVIDER_CUSTOM:
+            endpoint_edit.setReadOnly(False)
+            endpoint_edit.setText(bucket.get("api_url", ""))
+        else:
+            endpoint_edit.setReadOnly(True)
+            endpoint_edit.setText(preset["api_url"])
 
-    # ── API Key（来自新服务商的桶） ──
     key_edit = getattr(page, "_edit_key", None)
-    if key_edit is not None and hasattr(key_edit, "setText"):
+    if key_edit is not None:
         key_edit.setText(bucket.get("api_key", ""))
 
-    # ── 模型 ──
     _rebuild_model_combo(page, new_id, bucket.get("model", ""))
-
-    # ── 网页版可用性（仅 DeepSeek） ──
     _apply_web_availability(page)
-
     _log_provider_switch(old_id, new_id)
 
 
@@ -509,450 +393,177 @@ def _build_test_config(page) -> dict:
 
 
 def _build_api_card(parent, page, current_config):
-    """构建 API 设置卡片"""
-    card = safe_create_card(parent)
+    """服务商、端点、密钥、模型与测试连接。"""
+    group = parent.add_group("服务商与凭据")
+    active_id = _get_active_provider(page)
+    active_bucket = page._providers_cfg.get(active_id) or {}
+    preset = get_provider(active_id)
 
-    if card is None:
-        from PyQt5.QtWidgets import QFrame, QLabel, QFormLayout
-        card = QFrame(parent)
-        card.setObjectName("settingsCard")
-        card.setStyleSheet(
-            f"background-color: {tc('surface')}; border: 1px solid {tc('border')}; "
-            f"border-radius: 10px; padding: 16px;"
-        )
-        # fallback 分支：从活动服务商的桶读取（迁移后无顶层扁平键）
-        _active = _get_active_provider(page)
-        _bucket = (page._providers_cfg.get(_active) or {}) if hasattr(page, "_providers_cfg") else {}
-        _preset = get_provider(_active)
-        _url = _bucket.get("api_url") or _preset["api_url"]
-        _key = _bucket.get("api_key", "")
-        _model = _bucket.get("model") or _preset["default_model"]
-        fl = QFormLayout(card)
-        fl.setSpacing(8)
-        url_lbl = QLabel("API 端点")
-        url_lbl.setStyleSheet(f"font-weight: bold; color: {tc('text')};")
-        fl.addRow(url_lbl, QLabel(_val(_url)))
-        key_lbl = QLabel("API Key")
-        key_lbl.setStyleSheet(f"font-weight: bold; color: {tc('text')};")
-        api_key_input = QLineEdit(_key)
-        api_key_input.setEchoMode(QLineEdit.Password)
-        api_key_input.setObjectName("settingsInput")
-        fl.addRow(key_lbl, api_key_input)
-        model_lbl = QLabel("模型")
-        model_lbl.setStyleSheet(f"font-weight: bold; color: {tc('text')};")
-        fl.addRow(model_lbl, QLabel(_val(_model)))
-        page._edit_key = api_key_input
-        return card
-
-    # ── 服务商（下拉选择，主导控件） ──
-    provider_row_widget = make_transparent_row(card)
-    provider_row = QHBoxLayout(provider_row_widget)
-    provider_row.setContentsMargins(0, 0, 0, 0)
-    provider_row.setSpacing(12)
-    add_silabel(provider_row_widget, "服务商", SiColor.TEXT_B, min_height=18)
-
-    try:
-        combo_provider = SiComboBox(provider_row_widget)
-        active_id = _get_active_provider(page)
-        for idx, (pid, preset) in enumerate(API_PROVIDERS.items()):
-            combo_provider.addOption(preset["name"], value=pid)
-            if pid == active_id:
-                combo_provider.menu().setIndex(idx)
-        # setIndex 不触发 indexChanged，需手动同步显示文本
-        combo_provider.value_label.setText(get_provider(active_id)["name"])
-        combo_provider.setFixedHeight(36)
-        _style_combo(combo_provider)
-        combo_provider.valueChanged.connect(
-            lambda v: _on_active_provider_changed(page, v)
-        )
-        page._provider_combo = combo_provider
-        provider_row.addWidget(combo_provider)
-        provider_row.addStretch()
-        card.addWidget(provider_row_widget)
-    except Exception:
-        _logger.warning("服务商下拉创建失败", exc_info=True)
-        page._provider_combo = None
-
-    # ── API 端点（预置服务商只读，自定义可编辑；同行互斥显示） ──
-    add_silabel(card, "API 端点", SiColor.TEXT_B)
-
-    endpoint_row_widget = make_transparent_row(card)
-    endpoint_row = QHBoxLayout(endpoint_row_widget)
-    endpoint_row.setContentsMargins(0, 0, 0, 0)
-    lbl_endpoint = add_silabel(
-        endpoint_row_widget, "", SiColor.TEXT_D, word_wrap=True, min_height=18
+    provider_row = ComboBoxRow(
+        "api.svg", "服务商", "切换服务商时会分别保存各自的密钥与模型"
     )
-    try:
-        edit_endpoint = SiCapsuleLineEdit(endpoint_row_widget)
-        edit_endpoint.setTitle("")
-        safe_set_style_data(edit_endpoint, "title_background_color", tc("surface"))
-        safe_set_style_data(edit_endpoint, "text_background_color", tc("base"))
-        safe_set_style_data(edit_endpoint, "text_color", tc("text"))
-        safe_set_style_data(edit_endpoint, "title_color_idle", tc("muted"))
-        safe_set_style_data(edit_endpoint, "title_color_focused", tc("text"))
-        try:
-            edit_endpoint._initStyleSheet()
-        except Exception:
-            pass
-        edit_endpoint.setPlaceholderText("https://your-proxy.example.com/v1/chat/completions")
-        edit_endpoint.setMinimumHeight(36)
-    except Exception:
-        _logger.warning("SiCapsuleLineEdit(端点) 创建失败，回退 QLineEdit", exc_info=True)
-        edit_endpoint = QLineEdit(endpoint_row_widget)
-        edit_endpoint.setPlaceholderText("https://your-proxy.example.com/v1/chat/completions")
-        edit_endpoint.setObjectName("settingsInput")
-    endpoint_row.addWidget(lbl_endpoint)
-    endpoint_row.addWidget(edit_endpoint, stretch=1)
-    card.addWidget(endpoint_row_widget)
-    page._endpoint_label = lbl_endpoint
-    page._endpoint_edit = edit_endpoint
+    for provider_id, provider in API_PROVIDERS.items():
+        provider_row.comboBox.addItem(provider["name"], userData=provider_id)
+    index = provider_row.comboBox.findData(active_id)
+    if index >= 0:
+        provider_row.comboBox.setCurrentIndex(index)
+    provider_row.valueChanged.connect(
+        lambda value: _on_active_provider_changed(page, value)
+    )
+    page._provider_combo = provider_row.comboBox
+    group.addSettingCard(provider_row)
 
-    # 初始按活动服务商设置端点显示形态
-    if _get_active_provider(page) == PROVIDER_CUSTOM:
-        lbl_endpoint.setVisible(False)
-        edit_endpoint.setText((page._providers_cfg.get(PROVIDER_CUSTOM) or {}).get("api_url", ""))
-    else:
-        edit_endpoint.setVisible(False)
-        lbl_endpoint.setText(get_provider(_get_active_provider(page))["api_url"])
+    endpoint_row = line_edit_row(
+        "api.svg", "API 端点",
+        "预置服务商使用官方端点；自定义服务商可填写代理地址",
+        preset["api_url"] if active_id != PROVIDER_CUSTOM
+        else active_bucket.get("api_url", ""),
+        "https://your-proxy.example.com/v1/chat/completions",
+        read_only=active_id != PROVIDER_CUSTOM,
+    )
+    page._endpoint_edit = endpoint_row.lineEdit
+    group.addSettingCard(endpoint_row)
 
-    # ── API Key（可编辑，读取活动服务商的桶） ──
-    add_silabel(card, "API Key", SiColor.TEXT_B)
+    key_row = line_edit_row(
+        "key.svg", "API Key",
+        "密钥按服务商分桶保存；点击右侧按钮可切换明文显示",
+        active_bucket.get("api_key", ""), "sk-...", password=True,
+    )
+    page._edit_key = key_row.lineEdit
+    group.addSettingCard(key_row)
 
-    key_row_widget = make_transparent_row(card)
-    key_row = QHBoxLayout(key_row_widget)
-    key_row.setContentsMargins(0, 0, 0, 0)
-    key_row.setSpacing(8)
+    model_row = combo_row(
+        "api.svg", "模型", "选择预设模型，或选择「自定义…」手动输入模型名",
+        options=[], current=None,
+    )
+    page._model_combo = model_row.comboBox
+    model_row.valueChanged.connect(
+        lambda value: _on_model_combo_changed(page, value)
+    )
+    group.addSettingCard(model_row)
 
-    active_key = (page._providers_cfg.get(_get_active_provider(page)) or {}).get("api_key", "")
+    page._model_custom_row = line_edit_row(
+        "api.svg", "自定义模型", "填写服务商支持的模型名称，例如 qwen-plus",
+        "", "输入模型名称",
+    )
+    page._model_custom_row.setVisible(False)
+    group.addSettingCard(page._model_custom_row)
+    _rebuild_model_combo(page, active_id, active_bucket.get("model", ""))
 
-    try:
-        edit_key = SiCapsuleLineEdit(card)
-        edit_key.setTitle("")
-        safe_set_style_data(edit_key, "title_background_color", tc("surface"))
-        safe_set_style_data(edit_key, "text_background_color", tc("base"))
-        safe_set_style_data(edit_key, "text_color", tc("text"))
-        safe_set_style_data(edit_key, "title_color_idle", tc("muted"))
-        safe_set_style_data(edit_key, "title_color_focused", tc("text"))
-        safe_set_style_data(edit_key, "text_indicator_color_editing", tc("accent_blue"))
-        try:
-            edit_key._initStyleSheet()
-        except Exception:
-            pass
-        edit_key.setPlaceholderText("sk-...")
-        edit_key.setEchoMode(QLineEdit.EchoMode.Password)
-        edit_key.setText(active_key)
-        edit_key.setMinimumHeight(36)
-        key_row.addWidget(edit_key, stretch=1)
-    except Exception:
-        _logger.warning("SiCapsuleLineEdit 创建失败，回退 QLineEdit", exc_info=True)
-        edit_key = QLineEdit(card)
-        edit_key.setPlaceholderText("sk-...")
-        edit_key.setEchoMode(QLineEdit.EchoMode.Password)
-        edit_key.setText(active_key)
-        edit_key.setObjectName("settingsInput")
-        key_row.addWidget(edit_key, stretch=1)
+    test_row = button_row(
+        "check.svg", "连接测试", "使用当前服务商、端点与模型发起一次真实请求",
+        "测试连接", primary=True,
+    )
+    page._btn_test = test_row.button
+    test_row.clicked.connect(lambda: _on_test_clicked(page, parent))
+    group.addSettingCard(test_row)
+    return group
 
-    try:
-        btn_toggle_key = SiPushButtonRefactor.withText("显示", card)
-        btn_toggle_key.setMinimumHeight(36)
-        btn_toggle_key.setMinimumWidth(60)
-        safe_set_style_data(btn_toggle_key, "button_color", tc("overlay"))
-        safe_set_style_data(btn_toggle_key, "background_color", tc("border"))
-        safe_set_style_data(btn_toggle_key, "text_color", tc("text"))
 
-        key_visible = False
-        def toggle_key():
-            nonlocal key_visible
-            key_visible = not key_visible
-            le = edit_key
-            cursor_pos = le.cursorPosition()
-            current_text = le.text()
-            le.setEchoMode(
-                QLineEdit.EchoMode.Normal if key_visible
-                else QLineEdit.EchoMode.Password
-            )
-            le.setText(current_text)
-            le.setCursorPosition(cursor_pos)
-            btn_toggle_key.setText("隐藏" if key_visible else "显示")
+def _on_test_clicked(page, parent):
+    from components.popup_dialog import CustomDialog
 
-        btn_toggle_key.clicked.connect(toggle_key)
-    except Exception:
-        _logger.warning("SiPushButtonRefactor(切换) 创建失败", exc_info=True)
-        btn_toggle_key = None
+    button = getattr(page, "_btn_test", None)
+    key_edit = getattr(page, "_edit_key", None)
+    key = key_edit.text().strip() if key_edit is not None else ""
+    if not key:
+        CustomDialog.warning(parent, "提示", "请先填写 API Key")
+        return
+    test_config = _build_test_config(page)
+    if not test_config.get("api_url"):
+        CustomDialog.warning(parent, "提示", "自定义服务商需要先填写 API 端点")
+        return
 
-    if btn_toggle_key is not None:
-        key_row.addWidget(btn_toggle_key)
-    card.addWidget(key_row_widget)
+    from workers.settings.api_test_worker import APITestWorker
 
-    # ── 模型（下拉选择预设模型 + 自定义输入） ──
-    try:
-        row_model = make_transparent_row(card)
-        row_model_layout = QHBoxLayout(row_model)
-        row_model_layout.setContentsMargins(0, 0, 0, 0)
-        add_silabel(row_model, "模型", SiColor.TEXT_B, min_height=18)
+    if button is not None:
+        button.setEnabled(False)
+        button.setText("测试中...")
+    worker = APITestWorker(test_config)
 
-        active_id = _get_active_provider(page)
-        active_bucket = page._providers_cfg.get(active_id) or {}
+    def on_result(success, message):
+        if button is not None:
+            button.setEnabled(True)
+            button.setText("测试连接")
+        if success:
+            CustomDialog.information(parent, "连接成功", message)
+        else:
+            CustomDialog.warning(parent, "连接失败", message)
 
-        # 自定义模型输入框（自定义服务商或选择"自定义…"时显示）
-        edit_model = SiCapsuleLineEdit(card)
-        edit_model.setTitle("")
-        safe_set_style_data(edit_model, "title_background_color", tc("surface"))
-        safe_set_style_data(edit_model, "text_background_color", tc("base"))
-        safe_set_style_data(edit_model, "text_color", tc("text"))
-        safe_set_style_data(edit_model, "title_color_idle", tc("muted"))
-        safe_set_style_data(edit_model, "title_color_focused", tc("text"))
-        try:
-            edit_model._initStyleSheet()
-        except Exception:
-            pass
-        edit_model.setPlaceholderText("输入模型名称，如 qwen-plus")
-        edit_model.setMinimumHeight(36)
-        page._model_edit = edit_model
-        row_model_layout.addWidget(edit_model, stretch=1)
+    worker.test_finished.connect(on_result)
+    worker.start()
+    page._test_worker = worker
 
-        # 预设模型下拉
-        combo_model = SiComboBox(row_model)
-        page._model_combo = combo_model
-        combo_model.setFixedHeight(36)
-        _style_combo(combo_model)
-        combo_model.valueChanged.connect(
-            lambda v: _on_model_combo_changed(page, v)
-        )
-        row_model_layout.addWidget(combo_model)
-        row_model_layout.addStretch()
-        _rebuild_model_combo(page, active_id, active_bucket.get("model", ""))
-        card.addWidget(row_model)
-    except Exception:
-        _logger.warning("模型行创建失败", exc_info=True)
-        page._model_combo = None
-        page._model_edit = None
 
-    # ── 测试连接 ──
-    try:
-        test_row_widget = make_transparent_row(card)
-        test_row = QHBoxLayout(test_row_widget)
-        test_row.setContentsMargins(0, 0, 0, 0)
-        test_row.addStretch()
+def _label_row(icon_name: str, title: str, label: QWidget):
+    from qfluentwidgets import SettingCard
 
-        btn_test = SiPushButtonRefactor.withText("测试连接", card)
-        btn_test.setMinimumHeight(36)
-        safe_set_style_data(btn_test, "button_color", tc("accent_blue"))
-        safe_set_style_data(btn_test, "background_color", tc("accent_blue_deep"))
-        safe_set_style_data(btn_test, "text_color", tc("white"))
-        safe_set_style_data(btn_test, "hover_color", tc("accent_blue_hover"))
-        safe_set_style_data(btn_test, "click_color", tc("accent_blue_pressed"))
-
-        if hasattr(edit_key, "text"):
-            def on_test():
-                from components.popup_dialog import CustomDialog
-                key = edit_key.text().strip()
-                if not key:
-                    CustomDialog.warning(parent, "提示", "请先填写 API Key")
-                    return
-                test_config = _build_test_config(page)
-                if not test_config.get("api_url"):
-                    CustomDialog.warning(parent, "提示", "自定义服务商需要先填写 API 端点")
-                    return
-                from workers.settings.api_test_worker import APITestWorker
-                btn_test.setEnabled(False)
-                btn_test.setText("测试中...")
-                worker = APITestWorker(test_config)
-
-                def on_result(success, msg):
-                    btn_test.setEnabled(True)
-                    btn_test.setText("测试连接")
-                    if success:
-                        CustomDialog.information(parent, "连接成功", msg)
-                    else:
-                        CustomDialog.warning(parent, "连接失败", msg)
-
-                worker.test_finished.connect(on_result)
-                worker.start()
-                page._test_worker = worker
-
-            btn_test.clicked.connect(on_test)
-            test_row.addWidget(btn_test)
-            card.addWidget(test_row_widget)
-    except Exception:
-        _logger.warning("测试按钮创建失败", exc_info=True)
-
-    page._edit_key = edit_key
+    card = SettingCard(page_icon(icon_name), title, None)
+    card.setMinimumHeight(50)
+    card.setMaximumHeight(16777215)
+    card.hBoxLayout.addWidget(label, 1, Qt.AlignRight)
+    card.hBoxLayout.addSpacing(16)
     return card
 
 
 def _build_web_card(parent, page):
-    """构建网页版设置卡片"""
-    card = safe_create_card(parent)
-    if card is None:
-        card = QWidget(parent)
-        card.setStyleSheet(
-            f"background-color: {tc('surface')}; border: 1px solid {tc('border')}; "
-            f"border-radius: 10px; padding: 16px;"
-        )
-        return card
-
-    # ── 登录状态 ──
-    page._web_status_label = SiLabel(card)
-    page._web_status_label.setMinimumHeight(20)
+    """网页版登录状态与操作。"""
+    group = parent.add_group("网页版登录")
+    page._web_status_label = BodyLabel("检测中...", group)
     page._web_status_label.setWordWrap(True)
-    page._web_status_label.setStyleSheet(f"color: {tc('muted')}; font-size: 12px;")
-    card.addWidget(page._web_status_label)
+    group.addSettingCard(_label_row("key.svg", "登录状态", page._web_status_label))
 
-    # ── 登录按钮 (SiToggleButtonRefactor) ──
-    try:
-        btn_login = SiToggleButtonRefactor(card)
-        btn_login.setText("登录 DeepSeek 网页版")
-        login_svg = load_common_svg_bytes("key.svg")
-        if login_svg:
-            btn_login.setSvgIcon(login_svg)
-        btn_login.setMinimumHeight(36)
-        safe_set_style_data(btn_login, "button_color", tc("accent_blue"))
-        safe_set_style_data(btn_login, "text_color", tc("white"))
-        safe_set_style_data(btn_login, "toggled_button_color", tc("accent_green"))
-        safe_set_style_data(btn_login, "toggled_text_color", tc("white"))
-        # 直接覆盖内部变量（动画属性），跳过动画延迟，确保初始渲染正确
-        btn_login._button_rect_color = QColor(tc("accent_blue"))
-        btn_login._text_color = QColor(tc("white"))
-        # 同步动画目标值
-        btn_login.reloadStyleData()
-        btn_login.adjustSize()
-        page._btn_web_login = btn_login
-        card.addWidget(btn_login)
-    except Exception:
-        _logger.warning("SiToggleButtonRefactor(登录) 创建失败", exc_info=True)
-        page._btn_web_login = None
+    login_row = ButtonRow(
+        "key.svg", "DeepSeek 网页版",
+        "登录后可免 API Key 使用网页版", "登录 DeepSeek 网页版", True,
+    )
+    page._btn_web_login = login_row.button
+    login_row.clicked.connect(lambda: _on_login_clicked(page))
+    group.addSettingCard(login_row)
 
-    # ── 清除登录状态 ──
-    try:
-        btn_logout = SiPushButtonRefactor.withText("清除登录状态", card)
-        trash_svg = load_common_svg_bytes("trash.svg")
-        if trash_svg:
-            btn_logout.setSvgIcon(trash_svg)
-        btn_logout.setMinimumHeight(36)
-        safe_set_style_data(btn_logout, "button_color", tc("overlay"))
-        safe_set_style_data(btn_logout, "background_color", tc("border"))
-        safe_set_style_data(btn_logout, "text_color", tc("text"))
-        page._btn_web_logout = btn_logout
-        card.addWidget(btn_logout)
-    except Exception:
-        _logger.warning("SiPushButtonRefactor(清除登录) 创建失败", exc_info=True)
-        page._btn_web_logout = None
-
-    return card
+    logout_row = ButtonRow(
+        "trash.svg", "清除登录状态", "删除本地保存的浏览器会话", "清除登录状态"
+    )
+    page._btn_web_logout = logout_row.button
+    logout_row.clicked.connect(lambda: _on_logout_clicked(page))
+    group.addSettingCard(logout_row)
+    return group
 
 
 def _build_chromium_card(parent, page):
-    """构建 Chromium 引擎状态卡片"""
-    card = safe_create_card(parent)
-    if card is None:
-        card = QWidget(parent)
-        card.setStyleSheet(
-            f"background-color: {tc('surface')}; border: 1px solid {tc('border')}; "
-            f"border-radius: 10px; padding: 16px;"
-        )
-        return card
-
-    # ── Chromium 状态标签 ──
-    page._chromium_status_label = SiLabel(card)
-    page._chromium_status_label.setMinimumHeight(20)
+    """Chromium 安装状态与操作。"""
+    group = parent.add_group("Chromium 引擎")
+    page._chromium_status_label = BodyLabel("检测中...", group)
     page._chromium_status_label.setWordWrap(True)
-    page._chromium_status_label.setStyleSheet(f"color: {tc('muted')}; font-size: 12px;")
-    card.addWidget(page._chromium_status_label)
+    group.addSettingCard(
+        _label_row("download.svg", "安装状态", page._chromium_status_label)
+    )
 
-    # ── 安装按钮 (SiProgressPushButton) ──
-    try:
-        btn_install = SiProgressPushButton(card)
-        btn_install.setText("安装 Chromium")
-        dl_svg = load_common_svg_bytes("download.svg")
-        if dl_svg:
-            btn_install.setSvgIcon(dl_svg)
-        btn_install.setMinimumHeight(36)
-        safe_set_style_data(btn_install, "button_color", tc("accent_blue"))
-        safe_set_style_data(btn_install, "text_color", tc("white"))
-        safe_set_style_data(btn_install, "progress_color", tc("accent_green"))
-        safe_set_style_data(btn_install, "complete_color", tc("accent_green"))
-        btn_install._progress_rect_color = QColor(tc("accent_green"))
-        btn_install.reloadStyleData()
-        btn_install.adjustSize()
-        page._btn_chromium_install = btn_install
-        card.addWidget(btn_install)
-    except Exception:
-        _logger.warning("SiProgressPushButton(安装Chromium) 创建失败", exc_info=True)
-        page._btn_chromium_install = None
-
-    return card
+    install_row = ButtonRow(
+        "download.svg", "安装 Chromium",
+        "网页版需要 Playwright Chromium（约 130MB）", "安装 Chromium", True,
+    )
+    page._btn_chromium_install = install_row.button
+    install_row.clicked.connect(lambda: _on_install_chromium(page))
+    group.addSettingCard(install_row)
+    return group
 
 
 def _build_timeout_card(parent, page, current_config):
-    """构建超时与重试设置卡片"""
-    card = safe_create_card(parent)
-    if card is None:
-        card = QWidget(parent)
-        card.setStyleSheet(
-            f"background-color: {tc('surface')}; border: 1px solid {tc('border')}; "
-            f"border-radius: 10px; padding: 16px;"
-        )
-        return card
+    """网页版超时与重试。"""
+    group = parent.add_group("网页版超时与重试")
+    page._edit_timeout = spin_row(
+        "api.svg", "单次超时", "网页版单次请求的最长等待时间",
+        int(current_config.get("webai_timeout", 60)), 10, 300, 5, " 秒",
+    )
+    page._edit_retry = spin_row(
+        "api.svg", "最大重试", "请求失败后的最大重试次数",
+        int(current_config.get("webai_max_retries", 2)), 0, 10, 1, " 次",
+    )
+    group.addSettingCard(page._edit_timeout)
+    group.addSettingCard(page._edit_retry)
+    return group
 
-    # 单次超时
-    try:
-        row_t = make_transparent_row(card)
-        row_tl = QHBoxLayout(row_t)
-        row_tl.setContentsMargins(0, 0, 0, 0)
-        add_silabel(row_t, "单次超时", SiColor.TEXT_B, min_height=18)
-
-        edit_timeout = SiIntSpinBox(card)
-        edit_timeout.setMinimum(10)
-        edit_timeout.setMaximum(300)
-        edit_timeout.setSingleStep(5)
-        edit_timeout.setValue(int(current_config.get("webai_timeout", 60)))
-        edit_timeout.setMinimumWidth(200)
-        edit_timeout.setMaximumWidth(300)
-        edit_timeout.setFixedHeight(40)
-        # 设置内层输入框颜色以跟随主题
-        edit_timeout.lineEdit().setStyleSheet(
-            f"color: {tc('text')}; background: transparent; border: none;"
-        )
-        row_tl.addWidget(edit_timeout)
-        add_silabel(row_t, "秒", SiColor.TEXT_D, min_height=18)
-        row_tl.addStretch()
-        page._edit_timeout = edit_timeout
-        card.addWidget(row_t)
-    except Exception:
-        _logger.warning("超时设置行创建失败", exc_info=True)
-
-    # 最大重试
-    try:
-        row_r = make_transparent_row(card)
-        row_rl = QHBoxLayout(row_r)
-        row_rl.setContentsMargins(0, 0, 0, 0)
-        add_silabel(row_r, "最大重试", SiColor.TEXT_B, min_height=18)
-
-        edit_retry = SiIntSpinBox(card)
-        edit_retry.setMinimum(0)
-        edit_retry.setMaximum(10)
-        edit_retry.setSingleStep(1)
-        edit_retry.setValue(int(current_config.get("webai_max_retries", 2)))
-        edit_retry.setMinimumWidth(200)
-        edit_retry.setMaximumWidth(300)
-        edit_retry.setFixedHeight(40)
-        # 设置内层输入框颜色以跟随主题
-        edit_retry.lineEdit().setStyleSheet(
-            f"color: {tc('text')}; background: transparent; border: none;"
-        )
-        row_rl.addWidget(edit_retry)
-        add_silabel(row_r, "次", SiColor.TEXT_D, min_height=18)
-        row_rl.addStretch()
-        page._edit_retry = edit_retry
-        card.addWidget(row_r)
-    except Exception:
-        _logger.warning("重试设置行创建失败", exc_info=True)
-
-    return card
-
-
-# ── 刷新状态辅助 ──
 
 def _format_logged_in_text(state_path: str) -> str:
     """格式化已登录状态文本（含 session 有效期）"""
@@ -965,139 +576,92 @@ def _format_logged_in_text(state_path: str) -> str:
     return "已登录"
 
 
-def _lazy_refresh_status_once(page):
-    """轻量刷新状态（页面切入时调用，不启动 Chrome / 子进程）"""
-    # 登录状态（文件 mtime 检测，不启动 Chrome）
-    from workers.web_ai.web_ai_manager import get_web_ai_manager
-    wm = get_web_ai_manager()
-    is_auth = wm.is_authenticated("deepseek")
-    status_label = getattr(page, "_web_status_label", None)
-    btn_login = getattr(page, "_btn_web_login", None)
-    if status_label:
-        if is_auth:
-            state_path = wm.get_state_path("deepseek")
-            status_label.setText(_format_logged_in_text(state_path))
-            status_label.setStyleSheet(f"color: {tc('accent_green')}; font-size: 12px;")
-            if btn_login:
-                btn_login.setChecked(True)
-                safe_set_style_data(btn_login, "toggled_button_color", tc("accent_green"))
-                safe_set_style_data(btn_login, "toggled_text_color", tc("white"))
-                btn_login._button_rect_color = QColor(tc("accent_green"))
-                btn_login._text_color = QColor(tc("white"))
-                btn_login.reloadStyleData()
-        else:
-            status_label.setText("未登录  |  请先登录 DeepSeek 网页版")
-            status_label.setStyleSheet(f"color: {tc('warning')}; font-size: 12px;")
-            if btn_login:
-                btn_login.setChecked(False)
-                safe_set_style_data(btn_login, "button_color", tc("accent_blue"))
-                safe_set_style_data(btn_login, "text_color", tc("white"))
-                btn_login._button_rect_color = QColor(tc("accent_blue"))
-                btn_login._text_color = QColor(tc("white"))
-                btn_login.reloadStyleData()
-
-    # Chromium 状态（文件系统扫描，不调用子进程）
-    from workers.web_ai.chromium_checker import get_chromium_checker
-    checker = get_chromium_checker()
-    installed = checker.is_chromium_installed_fast()
-    status_label = getattr(page, "_chromium_status_label", None)
-    btn_install = getattr(page, "_btn_chromium_install", None)
-    if status_label:
-        if installed:
-            status_label.setText("Chromium 已安装")
-            status_label.setStyleSheet(f"color: {tc('accent_green')}; font-size: 12px;")
-            if btn_install:
-                btn_install.setEnabled(False)
-                btn_install.setProgress(1.0)
-                btn_install.setText("Chromium 已安装")
-        else:
-            status_label.setText("Chromium 未安装  |  需下载 ~130MB（仅网页版需要）")
-            status_label.setStyleSheet(f"color: {tc('warning')}; font-size: 12px;")
-            if btn_install:
-                btn_install.setEnabled(True)
-                btn_install.setProgress(0.0)
-                btn_install.setText("安装 Chromium")
-
-
-def _refresh_web_status(page):
-    """刷新网页版登录状态"""
-    from workers.web_ai.web_ai_manager import get_web_ai_manager
-
-    status_label = getattr(page, "_web_status_label", None)
-    btn_login = getattr(page, "_btn_web_login", None)
-
-    if not status_label:
+def _set_status(label, text: str, color: str) -> None:
+    if label is None:
         return
+    label.setText(text)
+    label.setStyleSheet(f"color: {color};")
 
+
+def _lazy_refresh_status_once(page) -> None:
+    """轻量刷新状态（页面切入时调用，不启动 Chrome / 子进程）。"""
     try:
-        wm = get_web_ai_manager()
-        state_path = wm.get_state_path("deepseek")
-        is_auth = wm.is_authenticated("deepseek")
+        from workers.web_ai.web_ai_manager import get_web_ai_manager
 
-        if is_auth:
-            check_icon = load_common_icon("check.svg")
-            status_label.setText(_format_logged_in_text(state_path))
-            status_label.setStyleSheet(f"color: {tc('accent_green')}; font-size: 12px;")
-
-            if btn_login:
-                btn_login.setChecked(True)
-                # 选中态应修改 toggled_* 属性（_onButtonToggled(True) 读取这些值）
-                safe_set_style_data(btn_login, "toggled_button_color", tc("accent_green"))
-                safe_set_style_data(btn_login, "toggled_text_color", tc("white"))
-                btn_login._button_rect_color = QColor(tc("accent_green"))
-                btn_login._text_color = QColor(tc("white"))
-                btn_login.reloadStyleData()
+        manager = get_web_ai_manager()
+        authenticated = manager.is_authenticated("deepseek")
+        label = getattr(page, "_web_status_label", None)
+        button = getattr(page, "_btn_web_login", None)
+        if authenticated:
+            _set_status(
+                label,
+                _format_logged_in_text(manager.get_state_path("deepseek")),
+                tc("accent_green"),
+            )
+            if button is not None:
+                button.setChecked(True)
+                button.setText("已登录 · 点击登出")
         else:
-            warn_icon = load_common_icon("warning.svg")
-            status_label.setText("未登录  |  请先登录 DeepSeek 网页版")
-            status_label.setStyleSheet(f"color: {tc('warning')}; font-size: 12px;")
-
-            if btn_login:
-                btn_login.setChecked(False)
-                safe_set_style_data(btn_login, "button_color", tc("accent_blue"))
-                safe_set_style_data(btn_login, "text_color", tc("white"))
-                btn_login._button_rect_color = QColor(tc("accent_blue"))
-                btn_login._text_color = QColor(tc("white"))
-                btn_login.reloadStyleData()
+            _set_status(label, "未登录  |  请先登录 DeepSeek 网页版", tc("warning"))
+            if button is not None:
+                button.setChecked(False)
+                button.setText("登录 DeepSeek 网页版")
     except Exception:
-        status_label.setText("检测中...")
-        status_label.setStyleSheet(f"color: {tc('muted')}; font-size: 12px;")
-
-
-def _refresh_chromium_status(page):
-    """刷新 Chromium 安装状态"""
-    from workers.web_ai.chromium_checker import get_chromium_checker
-
-    status_label = getattr(page, "_chromium_status_label", None)
-    btn_install = getattr(page, "_btn_chromium_install", None)
-
-    if not status_label:
-        return
+        _logger.debug("刷新网页版登录状态失败", exc_info=True)
 
     try:
+        from workers.web_ai.chromium_checker import get_chromium_checker
+
+        installed = get_chromium_checker().is_chromium_installed_fast()
+        label = getattr(page, "_chromium_status_label", None)
+        button = getattr(page, "_btn_chromium_install", None)
+        if installed:
+            _set_status(label, "Chromium 已安装", tc("accent_green"))
+            if button is not None:
+                button.setEnabled(False)
+                button.setText("Chromium 已安装")
+        else:
+            _set_status(
+                label,
+                "Chromium 未安装  |  需下载 ~130MB（仅网页版需要）",
+                tc("warning"),
+            )
+            if button is not None:
+                button.setEnabled(True)
+                button.setText("安装 Chromium")
+    except Exception:
+        _logger.debug("刷新 Chromium 状态失败", exc_info=True)
+
+
+def _refresh_web_status(page) -> None:
+    _lazy_refresh_status_once(page)
+
+
+def _refresh_chromium_status(page) -> None:
+    try:
+        from workers.web_ai.chromium_checker import get_chromium_checker
+
         checker = get_chromium_checker()
         installed = checker.is_chromium_installed()
         version = checker.get_chromium_version() if installed else ""
-
+        label = getattr(page, "_chromium_status_label", None)
+        button = getattr(page, "_btn_chromium_install", None)
         if installed:
-            check_icon = load_common_icon("check.svg")
-            status_label.setText(f"Chromium 已安装  {version}")
-            status_label.setStyleSheet(f"color: {tc('accent_green')}; font-size: 12px;")
-            if btn_install:
-                btn_install.setEnabled(False)
-                btn_install.setProgress(1.0)
-                btn_install.setText("Chromium 已安装")
+            _set_status(label, f"Chromium 已安装  {version}", tc("accent_green"))
+            if button is not None:
+                button.setEnabled(False)
+                button.setText("Chromium 已安装")
         else:
-            warn_icon = load_common_icon("warning.svg")
-            status_label.setText("Chromium 未安装  |  需下载 ~130MB（仅网页版需要）")
-            status_label.setStyleSheet(f"color: {tc('warning')}; font-size: 12px;")
-            if btn_install:
-                btn_install.setEnabled(True)
-                btn_install.setProgress(0.0)
-                btn_install.setText("安装 Chromium")
+            _set_status(
+                label,
+                "Chromium 未安装  |  需下载 ~130MB（仅网页版需要）",
+                tc("warning"),
+            )
+            if button is not None:
+                button.setEnabled(True)
+                button.setText("安装 Chromium")
     except Exception:
-        status_label.setText("检测中...")
-        status_label.setStyleSheet(f"color: {tc('muted')}; font-size: 12px;")
+        _logger.debug("刷新 Chromium 状态失败", exc_info=True)
 
 
 def _on_login_clicked(page):
@@ -1197,11 +761,9 @@ def _on_install_chromium(page):
         return  # 已安装
 
     btn.setEnabled(False)
-    btn.setProgress(0.0)
 
     def on_progress(pct: float, text: str):
         try:
-            btn.setProgress(pct)
             btn.setText(f"下载中 {int(pct * 100)}%")
         except Exception:
             pass
@@ -1235,10 +797,8 @@ def _on_install_chromium(page):
     def on_done(success):
         btn.setEnabled(True)
         if success:
-            btn.setProgress(1.0)
             btn.setText("Chromium 已安装")
         else:
-            btn.setProgress(0.0)
             btn.setText("安装失败，点击重试")
         _refresh_chromium_status(page)
 
@@ -1252,98 +812,66 @@ def _on_install_chromium(page):
 # ═══════════════════════════════════════
 
 def build_page(parent_dialog, current_config: dict) -> QWidget:
-    # 缓存主窗口引用（供 _refresh_title_bar_login_btn 使用）
-    _get_main_window()
+    try:
+        return _build_page_impl(parent_dialog, current_config)
+    except BaseException:
+        import traceback
 
-    # ── v3.1: 迁移旧扁平结构为分桶结构（幂等） ──
+        traceback.print_exc()
+        _logger.exception("API 配置页构建失败")
+        fallback = SettingsPageBase(
+            parent_dialog, "API 配置", "页面加载失败，请查看日志后重试。"
+        )
+        fallback._api_fallback = True
+        return fallback
+
+
+def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
+    _get_main_window()
     current_config = migrate_config(current_config)
     if not current_config.get("provider_type"):
         current_config["provider_type"] = "api"
 
-    page = QWidget()
-
-    # ── 初始化服务商状态（必须在卡片构建之前） ──
-    _active = current_config.get("active_provider", DEFAULT_ACTIVE_PROVIDER)
-    if _active not in API_PROVIDERS:
-        _active = DEFAULT_ACTIVE_PROVIDER
-    page._active_provider = _active
+    page = SettingsPageBase(
+        parent_dialog, "API 配置", "配置 AI 连接方式，支持 API 与网页版"
+    )
+    active_id = current_config.get("active_provider", DEFAULT_ACTIVE_PROVIDER)
+    if active_id not in API_PROVIDERS:
+        active_id = DEFAULT_ACTIVE_PROVIDER
+    page._active_provider = active_id
     page._providers_cfg = {
-        pid: dict(bucket or {})
-        for pid, bucket in (current_config.get("providers") or {}).items()
+        provider_id: dict(bucket or {})
+        for provider_id, bucket in (current_config.get("providers") or {}).items()
     }
-    for pid, empty in default_providers_section().items():
-        page._providers_cfg.setdefault(pid, dict(empty))
+    for provider_id, empty in default_providers_section().items():
+        page._providers_cfg.setdefault(provider_id, dict(empty))
 
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(12)
-
-    add_silabel(page, "API 配置", SiColor.TEXT_A)
-    add_silabel(page, "配置 AI 连接方式，支持 API 与网页版", SiColor.TEXT_C, word_wrap=True)
-
-    # ── 1. AI 来源 ──
-    provider_row = _build_provider_radios(page, page, current_config)
-    layout.addWidget(provider_row)
-
-    # ── 2. API 设置 ──
+    page.add_widget(_build_provider_radios(page, page, current_config))
     page._api_card_container = _build_api_card(page, page, current_config)
-    layout.addWidget(page._api_card_container)
-
-    # ── 3. 网页版设置 ──
     page._web_card_container = _build_web_card(page, page)
-    layout.addWidget(page._web_card_container)
-
-    # ── 4. Chromium 引擎 ──
     page._chromium_card_container = _build_chromium_card(page, page)
-    layout.addWidget(page._chromium_card_container)
-
-    # ── 5. 超时与重试 ──
     page._timeout_card_container = _build_timeout_card(page, page, current_config)
-    layout.addWidget(page._timeout_card_container)
 
-    layout.addStretch()
-
-    # ── 绑定按钮事件 ──
-    if getattr(page, "_btn_web_login", None):
-        page._btn_web_login.clicked.connect(lambda: _on_login_clicked(page))
-
-    if getattr(page, "_btn_web_logout", None):
-        page._btn_web_logout.clicked.connect(lambda: _on_logout_clicked(page))
-
-    if getattr(page, "_btn_chromium_install", None):
-        page._btn_chromium_install.clicked.connect(lambda: _on_install_chromium(page))
-
-    # ── 初始可见性（含网页版可用性锁） ──
     _apply_web_availability(page)
 
-    # ── 页面激活回调（由 settings_dialog 在页面切换时调用） ──
     def _on_page_activated():
-        """轻量刷新状态（不启动 Chrome / 子进程）"""
         _lazy_refresh_status_once(page)
 
     page.on_page_activated = _on_page_activated
-
-    # ── 保存引用 / 配置（公共参数；分桶在 collect_config 时收集） ──
     page._saved_config = {
         "max_tokens": current_config.get("max_tokens", 4096),
         "temperature": current_config.get("temperature", 0.7),
     }
-
-    # ── 安全刷新 SiUI 样式 ──
-    try:
-        if SiGlobal.siui is not None and hasattr(SiGlobal.siui, "reloadStyleSheetRecursively"):
-            SiGlobal.siui.reloadStyleSheetRecursively(page)
-    except Exception:
-        _logger.warning("SiUI 样式刷新失败（非致命）", exc_info=True)
-
     return page
 
 
 def collect_config(page_widget: QWidget) -> dict:
     """收集页面所有配置（v3.1 分桶结构）"""
-    # 先把当前 UI 状态写回活动服务商的桶
-    _sync_active_bucket(page_widget)
+    if getattr(page_widget, "_api_fallback", False):
+        _logger.warning("API 配置页处于兜底状态，返回默认配置")
+        return get_default_config()
 
+    _sync_active_bucket(page_widget)
     cfg = page_widget._saved_config.copy()
 
     # 服务商分桶
