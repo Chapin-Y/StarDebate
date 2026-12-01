@@ -3,6 +3,8 @@
 > 基于 Gallery for siui 示例项目整理 (v1.14.514)
 >
 > ⚠️ 旧版控件包含缺陷，正逐步被重构控件取代。推荐优先使用重构控件。
+>
+> ⚠️ **v6.6.0 起，设置页已迁移到 PyQt-Fluent-Widgets**，本文档中的 SiUI 控件仍适用于主窗口、面板与 `ui_kit="legacy"` 的存量插件页；设置页请参考 [设置页开发指南](settings_page_dev_guide.md)。
 
 ---
 

@@ -1,6 +1,6 @@
 # StarDebate 插件开发文档
 
-> 版本：v6.3.0 | 更新时间：2026-06-27
+> 版本：v6.6.0 | 更新时间：2026-12-01
 >
 > 💡 **需要更高权限和更深集成？** 请参考 [扩展包开发文档](extension_dev_guide.md)。扩展包（.sep）拥有全部系统权限，可直接访问所有核心管理器，适合需要深度定制的场景。
 
@@ -237,6 +237,8 @@ def get_default_config() -> dict:
 ```
 
 **`ui_kit` 页面风格（v6.6.0 起）**
+
+> 完整实现说明、控件工厂与尺寸规范见 [设置页开发指南](settings_page_dev_guide.md)。
 
 - `"fluent"`：唯一官方支持路径。页面应使用 PyQt-Fluent-Widgets 的 `SettingCardGroup` / `SettingCard` 构建；设置窗口不会给该页叠加 `settings.qss`，明暗与强调色由全局 `qconfig` 自动跟随项目主题。
 - `"legacy"`：兼容兜底。用于尚未迁移的存量插件，页面容器会叠加 `settings.qss`，可用 `#settingsCard` / `#settingsLabel` 等旧 objectName。
@@ -4938,7 +4940,7 @@ def create_plugin_panel():
 
 #### 8.7.1 标准设置页结构
 
-> v6.6.0 起，内置设置页与新插件统一使用 Fluent（见 2.3 / 2.4 的 `ui_kit` 说明）。下面这套 `#settingsCard` + `settings.qss` 的写法仅适用于 `ui_kit="legacy"` 的存量页面。
+> v6.6.0 起，内置设置页与新插件统一使用 Fluent（见 2.3 / 2.4 的 `ui_kit` 说明，实现细节见 [设置页开发指南](settings_page_dev_guide.md)）。下面这套 `#settingsCard` + `settings.qss` 的写法仅适用于 `ui_kit="legacy"` 的存量页面。
 
 ```python
 """我的插件 - 设置页"""
