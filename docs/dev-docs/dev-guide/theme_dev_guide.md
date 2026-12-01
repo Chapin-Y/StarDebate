@@ -679,14 +679,39 @@ StarDebate 内置 SVG 渲染器（`components/svg_renderer/`），支持将项�
 
 **卡片规格：**
 - 尺寸：195 × 232 px
-- 微型界面预览（163 × 120 px），动态渲染：
-  - 顶部色条 → 标题栏颜色（`surface`）
-  - 侧边色块 → 导航栏颜色（`surface` 变体）
-  - 内容区 → 基础背景（`base`）
-  - 底部 5 色条 → 5 个 accent 颜色
+- 微型界面预览（163 × 120 px），由 `ThemePreview`（单控件 QPainter 自绘）绘制：
+  - 标题栏 → `surface`，文字 `subtext`
+  - 侧边导航栏 → `surface`，短横线 `subtext`
+  - 内容区 → `base`，正文文字 `text`
+  - 底部 5 个色点 → `accent_green` / `accent_blue` / `accent_yellow` / `accent_red` / `accent_pink`
 - 选中态 → `accent_purple` 2px 边框高亮
-- 当前使用主题显示 "✓ 当前使用" 标记
+- 当前使用主题显示 "· 当前使用" 标记
 - 卡片 `clicked` 信号 → 更新选中 → 保存时触发 `switch_theme()`
+
+**为什么自绘（重要约束）：**
+预览禁止用 QLabel/QWidget 拼装后再靠样式表上色。历史上底部色条区是唯一没有显式设色的容器，
+结果继承了祖先 `setStyleSheet` 的背景（`settings.qss` 里那条无限定的 `QWidget { background-color }`），
+把「Notion 浅色」卡片的色条区画成了当前激活主题的深色底。自绘后颜色只来自 `theme.json`，
+与 QSS 级联无关。新增预览元素时同样走 `ThemePreview.paintEvent`，不要再塞子控件。
+
+**回归检查：**
+```bash
+python tools/check_theme_cards.py            # 常规：断言各区域颜色 == theme.json
+python tools/check_theme_cards.py --stress   # 对抗：给祖先套无选择器背景色，验证自绘免疫
+```
+
+**应用级 QSS 的硬约束（`components/app_qss.py`）：**
+应用级样式表作用于**所有子孙控件**，因此只允许给顶层窗口设底色：
+
+```css
+QMainWindow, QDialog { background-color: {base}; }   /* 正确 */
+QWidget { background-color: {base}; }                /* 禁止 */
+```
+
+历史上 `StarDebate.py::_apply_global_qss()` 写过裸 `QMainWindow, QWidget { background-color: #1e1e2e }`
+（Catppuccin base 硬编码），它被 `settings.qss` 里的裸 `QWidget` 规则遮蔽多年；一旦清理后者，
+设置页内容区立刻整片变成 `#1e1e2e`（偏紫）。现该逻辑收敛到 `components/app_qss.py`，
+颜色取 `tc()`，并由 `AppConfigManager.apply_style()` 在切换主题后重新应用。
 
 **布局模式：**
 - 窗口模式：QHBoxLayout 单行 + 横向滚动（滚轮驱动）
@@ -711,7 +736,23 @@ StarDebate 内置 SVG 渲染器（`components/svg_renderer/`），支持将项�
 2. 控件 `objectName` 与 QSS 选择器不匹配
 3. 父级控件覆盖了子控件样式（检查 QSS 级联优先级）
 
-### Q3: 标题栏按钮颜色不改？
+### Q3: 切换主题后输入框的 placeholder 提示词颜色不变？
+
+QSS **无法**控制 placeholder 颜色：`QLineEdit::placeholder { color: … }` 是无效选择器，
+`placeholder-text-color` 属性在当前 Qt 构建同样无效（2026-12-01 实测）。placeholder 取
+`QPalette::PlaceholderText`，该 role 不会随 QSS 的 `color` 派生，也不随祖先样式表重建而重算，
+所以切主题后会停在旧颜色，重启才恢复。
+
+统一解在 `components/placeholder_color.py`：
+
+```python
+apply_placeholder_color(widget)        # 单个控件（新建输入框时调用）
+refresh_placeholder_colors()           # 全量刷新，apply_style() 已自动调用
+```
+
+控件级 `setPalette` 有效，`QApplication.setPalette` 对已存在控件无效——所以必须逐个刷。
+
+### Q4: 标题栏按钮颜色不改？
 
 标题栏按钮颜色由 `qproperty-*` 注入，确认 `title_bar.qss` 中包含：
 
@@ -730,7 +771,7 @@ StarDebate 内置 SVG 渲染器（`components/svg_renderer/`），支持将项�
 }
 ```
 
-### Q4: 颜色替换后某些区域颜色不对？
+### Q5: 颜色替换后某些区域颜色不对？
 
 批量替换脚本可能遗漏了部分颜色。以下派生/中间色也需要替换：
 
