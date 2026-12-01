@@ -41,6 +41,7 @@ def _prepare_card(card: SettingCard) -> SettingCard:
     """解除 SettingCard 的固定高度、放大字号并允许描述换行。"""
     card.setMinimumHeight(96)
     card.setMaximumHeight(16777215)
+    card.iconLabel.setFixedSize(24, 24)
     card.contentLabel.setWordWrap(True)
     card.contentLabel.setTextFormat(Qt.PlainText)
     card.contentLabel.setMinimumWidth(360)
@@ -133,6 +134,12 @@ class SettingsPageBase(QWidget):
 
 def card_group(title: str, parent=None) -> FluentSettingCardGroup:
     return FluentSettingCardGroup(title, parent)
+
+
+def info_row(icon_name: str, title: str, content: str = "") -> SettingCard:
+    """只读信息行，应用与设置行一致的尺寸与字号。"""
+    card = SettingCard(page_icon(icon_name or DEFAULT_ICON), title, content or None)
+    return _prepare_card(card)
 
 
 def add_row(group: FluentSettingCardGroup, row: QWidget) -> QWidget:
