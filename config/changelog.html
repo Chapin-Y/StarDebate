@@ -39,7 +39,16 @@ li:before{content:"\25B8 ";color:ACCENT_COLOR;font-size:12pt}
 <div class="timeline">
 
 <div class="version-node">
-<div class="version-header"><span class="version-tag">v6.6.0</span> <span class="version-badge badge-new">最新</span></div>
+<div class="version-header"><span class="version-tag">v6.6.1</span> <span class="version-badge badge-new">最新</span></div>
+<ul>
+<li style="animation-delay:0s"><span class="version-badge badge-fix">修复</span> 桌面端更新到 v6.6.0 后设置页打不开：boot 打包配置排除了 <code>PyQt5.QtXml</code>，导致 <code>qfluentwidgets</code> 导入失败，现重新编译引导器并加入该模块</li>
+<li style="animation-delay:.06s"><span class="version-badge badge-fix">修复</span> EXE 版发布包补充 <code>qfluentwidgets</code> / <code>qframelesswindow</code> / <code>darkdetect</code> 外置运行时，发布脚本自动注入全量包、manifest 与安装包</li>
+<li style="animation-delay:.12s"><span class="version-badge badge-fix">修复</span> 打开设置窗口失败时异常被静默吞掉，现写入完整 traceback 到日志，便于定位</li>
+</ul>
+</div>
+
+<div class="version-node">
+<div class="version-header"><span class="version-tag">v6.6.0</span></div>
 <ul>
 <li style="animation-delay:0s"><span class="version-badge badge-feat">新增</span> 设置页全面迁移 PyQt-Fluent-Widgets：左侧导航、卡片分组、开关、下拉框、输入框与按钮统一为 Fluent 组件，外观与 Windows 11 一致</li>
 <li style="animation-delay:.06s"><span class="version-badge badge-feat">新增</span> 设置页主题自动跟随项目主题：按背景亮度切换明暗模式、强调色取自当前主题，不再加载设置页专属 QSS</li>
