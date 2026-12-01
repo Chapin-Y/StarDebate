@@ -497,6 +497,12 @@ class AppConfigManager:
                 self._mw._speech_editor_mgr.refresh_hover_card_theme()
             except Exception:
                 pass
+        # 刷新更新日志卡片配色（跟随新主题）
+        if getattr(self._mw, '_welcome_guide_mgr', None) is not None:
+            try:
+                self._mw._welcome_guide_mgr.refresh_theme()
+            except Exception:
+                pass
         self._mw._update_status(f"主题已切换: {theme_name}")
 
     # ========== 版本显示 ==========

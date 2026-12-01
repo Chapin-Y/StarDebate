@@ -469,7 +469,7 @@ def main():
 
     # 确保 config.json 始终包含（如果有变更）
     config_path = "config/config.json"
-    chlog_path = "config/changelog.html"
+    chlog_path = "config/changelog.json"
 
     print(f"\n  修改 ({len(modified)} 项):")
     for p in modified:

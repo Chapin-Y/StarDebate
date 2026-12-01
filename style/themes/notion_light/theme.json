@@ -74,7 +74,14 @@
         "border_dim": "#BEBEBE",
         "surface_dim": "#A0A0A0",
         "bg_question": "#F5E8E8",
-        "bg_answer": "#E8F5E8"
+        "bg_answer": "#E8F5E8",
+        "badge_new_bg": "#DBEBDC",
+        "badge_opt_bg": "#F2EBD6",
+        "badge_fix_bg": "#F5DFDB",
+        "badge_refactor_bg": "#DBE4F2",
+        "badge_latest_bg": "#E3EEE3",
+        "badge_pre_bg": "#F3ECE8",
+        "code_bg": "#E4E4E1"
     },
     "svg_renderer": {
         "mono": {

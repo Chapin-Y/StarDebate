@@ -14,7 +14,8 @@ import json
 from PyQt5.QtCore import QObject, pyqtSignal
 from PyQt5.QtWidgets import QWidget
 
-from components.res_path import get_resource_root, get_resource_path
+from components.res_path import get_resource_root
+from workers.changelog import load_changelog
 
 
 class WelcomeGuideManager(QObject):
@@ -25,7 +26,6 @@ class WelcomeGuideManager(QObject):
     guide_completed = pyqtSignal(str)  # 参数：触发模式 "first_run" / "update" / "manual"
 
     GUIDE_SVG_DIR = os.path.join(get_resource_root(), "icon", "welcome_guide")
-    CHANGELOG_PATH = get_resource_path("config/changelog.html")
 
     def __init__(self, mw, app_cfg):
         super().__init__(mw)
@@ -38,6 +38,9 @@ class WelcomeGuideManager(QObject):
         self._log = getattr(mw, '_log_client', None)
         if self._log:
             self._log.info("[WELCOME] WelcomeGuideManager 初始化")
+
+        # 更新日志数据自检（监视钩子：功能加载）——发布漏打包时能第一时间从日志看到
+        self._check_changelog_data()
 
         # 当前版本
         self._current_version = self._app_cfg.get_app_version()
@@ -98,7 +101,32 @@ class WelcomeGuideManager(QObject):
         self._panel.show_changelog_only()
         self._centre_stack.setCurrentWidget(self._panel)
 
+    def refresh_theme(self):
+        """主题切换后刷新面板配色（由 config_manager.switch_theme 调用）。
+
+        监视钩子：全局变量值改变（主题）→ 跨模块通知。
+        """
+        if self._panel is None:
+            return
+        try:
+            self._panel.refresh_theme()
+        except Exception as e:
+            if self._log:
+                self._log.warn(f"[WELCOME] 主题刷新失败: {type(e).__name__}: {e}")
+
     # ── 内部方法（监视钩子：每 def 函数执行追踪）───────────────
+
+    def _check_changelog_data(self):
+        """启动自检：确认 config/changelog.json 可读（漏打包时日志可见）。"""
+        try:
+            data = load_changelog(self._log)
+        except Exception as e:  # 兜底，自检本身绝不能影响启动
+            if self._log:
+                self._log.warn(f"[WELCOME] 更新日志自检异常: {type(e).__name__}: {e}")
+            return
+        if self._log:
+            self._log.info(f"[WELCOME] 更新日志自检: {len(data)} 个版本, "
+                           f"error={data.error or 'none'}")
 
     def _detect_mode(self):
         """检测引导触发模式。"""

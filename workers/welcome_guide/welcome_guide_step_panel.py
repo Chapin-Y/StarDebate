@@ -1,6 +1,5 @@
 """WelcomeGuideStepPanel — 步骤式引导面板（5 步骤）。"""
 
-import os
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QStackedWidget, QTextBrowser, QCheckBox, QFrame, QScrollArea, QGridLayout,
@@ -9,8 +8,8 @@ from PyQt5.QtCore import Qt, pyqtSignal, QTimer
 from PyQt5.QtGui import QFont
 
 from components.theme_colors import tc
-from components.res_path import get_resource_root, get_resource_path
 from components.star_button import StarButton
+from workers.changelog import ChangelogView
 from .welcome_guide_components import ClickableCard, render_svg_themed
 
 
@@ -94,11 +93,9 @@ class WelcomeGuideStepPanel(QFrame):
         self._current_step = 0
         self._total_steps = 5
         self._update_step()
-        # 手动刷新 HTML 内容（步骤3/4每次显示时重新加载）
+        # 步骤 4 每次进入时重新读盘（保持与 config/changelog.json 同步）
         if mode == "update":
-            html = self._load_changelog()
-            if html and hasattr(self, '_cl_browser'):
-                self._cl_browser.setHtml(html)
+            self._reload_changelog()
 
     def show_changelog_only(self):
         """纯更新日志模式 — 隐藏导航控件，仅显示日志内容+关闭按钮。"""
@@ -108,11 +105,21 @@ class WelcomeGuideStepPanel(QFrame):
         self._btn_next.setVisible(False)
         self._indicator.setVisible(False)
         self._title_lbl.setText("更新日志")
-        # 刷新 changelog HTML
-        html = self._load_changelog()
-        if html and hasattr(self, '_cl_browser'):
-            self._cl_browser.setHtml(html)
+        self._reload_changelog()
         self._stack.setCurrentIndex(3)
+
+    def refresh_theme(self):
+        """主题切换后刷新更新日志配色（由 config_manager.switch_theme 调用）。"""
+        if getattr(self, "_cl_view", None) is not None:
+            self._cl_view.refresh_theme()
+
+    def _reload_changelog(self):
+        """重新读取更新日志数据（监视钩子：功能数据刷新）。"""
+        if getattr(self, "_cl_view", None) is None:
+            return
+        if self._log:
+            self._log.info("[WELCOME] 刷新更新日志数据")
+        self._cl_view.reload()
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
@@ -237,14 +244,8 @@ class WelcomeGuideStepPanel(QFrame):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(0, 0, 0, 0)
-        self._cl_browser = QTextBrowser()
-        self._cl_browser.setStyleSheet(f"QTextBrowser{{background:transparent;border:none;color:{tc('text')};}}")
-        html = self._load_changelog()
-        if html:
-            self._cl_browser.setHtml(html)
-        else:
-            self._cl_browser.setPlainText("暂无更新日志。")
-        lay.addWidget(self._cl_browser)
+        self._cl_view = ChangelogView(log_client=self._log)
+        lay.addWidget(self._cl_view)
         return page
 
     def _build_step_complete(self):
@@ -374,30 +375,3 @@ class WelcomeGuideStepPanel(QFrame):
     def _toggle_left(self, name):
         if name == "project":
             self._mw._toggle_project_tree()
-
-    @staticmethod
-    def _load_changelog():
-        """加载 changelog.html 并注入当前主题色。"""
-        path = get_resource_path("config/changelog.html")
-        if not os.path.isfile(path):
-            return ""
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                html = f.read()
-        except OSError:
-            return ""
-        # 注入主题色
-        color_map = {
-            "TEXT_COLOR":     tc("text"),
-            "SURFACE_COLOR":  tc("surface"),
-            "SUBTEXT_COLOR":  tc("subtext"),
-            "ACCENT_COLOR":   tc("accent_blue"),
-            "ACCENT_GREEN":   tc("accent_green"),
-            "ACCENT_RED":     tc("accent_red"),
-            "ACCENT_YELLOW":  tc("accent_yellow"),
-            "BORDER_COLOR":   tc("border"),
-            "HOVER_COLOR":    tc("hover"),
-        }
-        for placeholder, color in color_map.items():
-            html = html.replace(placeholder, color)
-        return html
