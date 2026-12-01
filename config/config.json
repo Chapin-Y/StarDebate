@@ -1,10 +1,10 @@
 {
-  "version": "6.6.1",
+  "version": "6.7.0-beta.1",
   "last_project": "C:/Users/Oblivion/DeskBox/文件夹/辩论赛/MyProject",
   "theme": "notion_dark",
   "simplify_tree_names": true,
   "auto_check_github_update": false,
-  "last_viewed_intro_version": "6.5.1",
+  "last_viewed_intro_version": "6.6.1",
   "developer_mode": true,
   "disabled_features": [
     "debug_console"

@@ -39,7 +39,19 @@ li:before{content:"\25B8 ";color:ACCENT_COLOR;font-size:12pt}
 <div class="timeline">
 
 <div class="version-node">
-<div class="version-header"><span class="version-tag">v6.6.1</span> <span class="version-badge badge-new">最新</span></div>
+<div class="version-header"><span class="version-tag">v6.7.0-beta.1</span> <span class="version-badge badge-new">最新</span> <span class="version-badge badge-opt">测试版</span></div>
+<ul>
+<li style="animation-delay:0s"><span class="version-badge badge-new">新增</span> 设置新增「存储」页：按辩论文件 / 应用本体 / 缓存与临时 / 配置与数据 / 插件 / 网页 AI 浏览器六类统计占用，环形图展示各成分占比，分类可展开查看具体位置并一键打开所在目录</li>
+<li style="animation-delay:.06s"><span class="version-badge badge-new">新增</span> 缓存清理：「建议清理」默认勾选 <code>__pycache__</code> / <code>.stp_temp</code> / 超过 7 天的旧日志 / 资料池索引缓存，「谨慎清理」可选更新暂存、原生事件库、Chromium 与旧配置备份；清理前逐项确认，完成后提示实际释放量</li>
+<li style="animation-delay:.12s"><span class="version-badge badge-new">新增</span> 程序根目录的历史更新包（<code>update_v*_to_v*.zip</code>）纳入统计，并可作为独立清理项删除</li>
+<li style="animation-delay:.18s"><span class="version-badge badge-opt">优化</span> 外观页主题预览改为单控件自绘，切换主题后不再出现色块或背景残留</li>
+<li style="animation-delay:.24s"><span class="version-badge badge-fix">修复</span> 应用级底色统一由当前主题生成，修复设置页灰色说明文字黑底与部分页面整片底色异常</li>
+<li style="animation-delay:.30s"><span class="version-badge badge-fix">修复</span> 输入框提示文字颜色不随主题切换、需重启才生效的问题</li>
+</ul>
+</div>
+
+<div class="version-node">
+<div class="version-header"><span class="version-tag">v6.6.1</span></div>
 <ul>
 <li style="animation-delay:0s"><span class="version-badge badge-fix">修复</span> 桌面端更新到 v6.6.0 后设置页打不开：boot 打包配置排除了 <code>PyQt5.QtXml</code>，导致 <code>qfluentwidgets</code> 导入失败，现重新编译引导器并加入该模块</li>
 <li style="animation-delay:.06s"><span class="version-badge badge-fix">修复</span> EXE 版发布包补充 <code>qfluentwidgets</code> / <code>qframelesswindow</code> / <code>darkdetect</code> 外置运行时，发布脚本自动注入全量包、manifest 与安装包</li>

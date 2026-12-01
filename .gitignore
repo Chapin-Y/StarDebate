@@ -13,6 +13,7 @@ build/
 .reasonix/
 .idea/
 .vscode/
+.vs/
 *.swp
 *.swo
 
@@ -27,6 +28,7 @@ config/config.json
 config/api_config.json
 config/stardebate_index.json
 config/stardebate_format_config.json
+config/storage_settings.json
 
 # ── Build Artifacts ────────────────────────────────
 Packaged/
