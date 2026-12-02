@@ -278,8 +278,11 @@ class PluginInfo:
                 if _safe_api:
                     _safe_api._plugin_id = prev_id
 
-            # 自动扫描并注册 settings.py 设置页
-            self._auto_register_settings()
+            # 设置页注册惰性化：settings.py 顶层 import qfluentwidgets（~200ms），
+            # 但其 PAGE_INFO 元数据仅在 SettingsDialog 打开时需要，
+            # 而 SettingsDialog._build_pages() 会调用 PageRegistry.scan_plugin_pages()
+            # 重新扫描全部插件设置页。故启动时跳过，避免无谓 import。
+            # 需要元数据时调用 self._auto_register_settings() 即可。
 
             self.enabled = True
             _monitor_log("enabled", self.name)

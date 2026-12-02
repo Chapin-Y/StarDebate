@@ -25,6 +25,29 @@ class AppConfigManager:
 
     DEFAULT_THEME = "notion_dark"
 
+    # 启动优化：以下模板作用于初始隐藏的面板，交由 DeferredStyleApplier
+    # 在对应容器首次 Show 时按子树应用，避免启动时重算全部 1394 个控件样式。
+    # 其余模板（含容器映射不明确的弹窗）仍在启动时应用到主窗口。
+    # 可安全按子树延迟的模板 → 容器 objectName（容器明确且为面板根）
+    DEFERRED_QSS_CONTAINERS = {
+        "ai_analysis.qss": "analysisPage",
+        "ai_expand.qss": "aiExpandPanel",
+        "changelog.qss": "changelogView",
+        "cross_examination.qss": "crossExamPage",
+        "debug_console.qss": "debugConsolePanel",
+        "extension.qss": "extensionManagerPage",
+        "material_pool.qss": "materialPoolPanel",
+        "notes.qss": "notesPanel",
+        "plugins.qss": "pluginPanel",
+        "ref_doc.qss": "refDocPanel",
+        "speech_editor.qss": "speechPage",
+        "speech_writer.qss": "speechWriterPanel",
+        "stardebate_editor.qss": "stardebateEditorPanel",
+        "tournament.qss": "tournamentPanel",
+        "training.qss": "trainingPanel",
+        "welcome_guide.qss": "welcomeGuidePanel",
+    }
+
     def __init__(self, mw, config_file: str, api_config_file: str):
         """
         Args:
@@ -226,13 +249,15 @@ class AppConfigManager:
         from components.res_path import resolve_resource
 
         # 3) 加载 QSS 内容（缓存优先，模板替补，扩展包覆盖最优先）
+        #    拆分：核心模板立即应用；面板模板延迟到容器首次 Show 时按子树应用
         combined_qss = ""
+        deferred_rules = []  # [(object_name, rendered_qss)]
         for fname in template_files:
             # 主题目录下的缓存文件优先
             cached = resolve_resource(f"style/themes/{theme_name}/{fname}")
             if os.path.isfile(cached):
                 with open(cached, "r", encoding="utf-8") as f:
-                    combined_qss += f.read() + "\n"
+                    content = f.read()
             else:
                 # 从模板实时替换 @key@ -> hex
                 template_path = resolve_resource(f"style/qss_templates/{fname}")
@@ -240,11 +265,21 @@ class AppConfigManager:
                     with open(template_path, "r", encoding="utf-8") as f:
                         content = f.read()
                     content = self._replace_qss_colors(content, colors)
-                    combined_qss += content + "\n"
+                else:
+                    continue
 
-        # 4) 应用样式
+            container = self.DEFERRED_QSS_CONTAINERS.get(fname)
+            if container:
+                deferred_rules.append((container, content))
+            else:
+                combined_qss += content + "\n"
+
+        # 4) 应用核心样式（仅首屏，避免启动期重算全部控件）
         if combined_qss:
             self._mw.setStyleSheet(combined_qss)
+
+        # 4b) 注册延迟样式：面板/弹窗首次显示时按子树应用
+        self._setup_deferred_style(deferred_rules)
 
         # 5) 同步 SiGlobal 颜色（PyQt-SiliconUI 主题桥接）
         self._sync_siglobal_colors(colors)
@@ -264,6 +299,26 @@ class AppConfigManager:
             pass
 
         self._mw._title_bar_applied = False
+
+    def _setup_deferred_style(self, deferred_rules: list):
+        """配置延迟样式应用器：面板/弹窗首次 Show 时应用其专属 QSS。
+
+        主题切换时 apply_style 会再次调用本方法，此时用新颜色的 QSS 覆盖注册，
+        并对已显示过的面板立即刷新（DeferredStyleApplier.refresh_applied）。
+        """
+        applier = getattr(self._mw, "_deferred_style_applier", None)
+        if applier is None:
+            from components.deferred_style import DeferredStyleApplier
+            applier = DeferredStyleApplier(self._mw)
+            self._mw._deferred_style_applier = applier
+            applier.install()
+
+        is_refresh = bool(getattr(applier, "_applied_widgets", None))
+        for obj_name, qss in deferred_rules:
+            applier.register(obj_name, qss)
+        if is_refresh:
+            # 主题热切换：已应用过样式的控件立即用新 QSS 刷新
+            applier.refresh_applied()
 
     def _apply_style_legacy(self, theme_name: str):
         """旧模式：直接从主题目录读取 QSS 文件（无模板目录时的回退）"""
