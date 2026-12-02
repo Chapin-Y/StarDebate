@@ -13,7 +13,7 @@ sys.path.insert(0, ROOT)
 
 
 def run():
-    from components.res_path import get_resource_root
+    from components.resources.res_path import get_resource_root
     siui_dir = os.path.join(get_resource_root(), "components")
     if os.path.isdir(siui_dir) and siui_dir not in sys.path:
         sys.path.insert(0, siui_dir)

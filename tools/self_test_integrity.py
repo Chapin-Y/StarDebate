@@ -15,13 +15,13 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from tools.gen_release import RUNTIME_STATE_PATHS, RUNTIME_STATE_PREFIXES
-from workers.integrity import repairer
-from workers.integrity.cache import save_result
-from workers.integrity.scanner import (
+from workers.platform.integrity import repairer
+from workers.platform.integrity.cache import save_result
+from workers.platform.integrity.scanner import (
     IntegrityError, is_safe_app_path, load_local_manifest, scan_files,
     scan_orphans, scan_runtime,
 )
-from workers.updater import update_utils
+from workers.platform.updater import update_utils
 
 
 def entry(root: str, rel: str, data: bytes) -> dict:
@@ -137,7 +137,7 @@ class IntegritySelfTest(unittest.TestCase):
         with open(config_path, "r", encoding="utf-8") as stream:
             before = json.load(stream)
         result = scan_files(self.manifest, self.root)
-        with patch("workers.integrity.cache.get_config_path", return_value=config_path):
+        with patch("workers.platform.integrity.cache.get_config_path", return_value=config_path):
             save_result(result, self.manifest, "installed")
         with open(config_path, "r", encoding="utf-8") as stream:
             after = json.load(stream)
@@ -151,7 +151,7 @@ class IntegritySelfTest(unittest.TestCase):
         import threading
         import zipfile
         from PyQt5.QtCore import Qt
-        from workers.integrity.workers import IntegrityRepairWorker
+        from workers.platform.integrity.workers import IntegrityRepairWorker
 
         with open(os.path.join(self.root, "workers", "bad.py"), "wb") as stream:
             stream.write(b"broken")
@@ -209,7 +209,7 @@ class IntegritySelfTest(unittest.TestCase):
             worker = IntegrityRepairWorker(result)
             worker.finished.connect(outcomes.append, Qt.DirectConnection)
             worker.failed.connect(errors.append, Qt.DirectConnection)
-            with patch("workers.integrity.workers.get_resource_root", return_value=self.root):
+            with patch("workers.platform.integrity.workers.get_resource_root", return_value=self.root):
                 worker.start()
                 self.assertTrue(worker.wait(30000))
             self.assertEqual(errors, [])
@@ -224,9 +224,9 @@ class IntegritySelfTest(unittest.TestCase):
     def test_ui_smoke_offscreen(self):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
         from PyQt5.QtWidgets import QApplication, QWidget
-        from components.svg_renderer import SvgRenderer
-        from workers.crash_monitor.crash_monitor import CrashPopup
-        from workers.integrity.integrity_dialog import (
+        from components.graphics.svg_renderer import SvgRenderer
+        from workers.platform.crash_monitor.crash_monitor import CrashPopup
+        from workers.platform.integrity.integrity_dialog import (
             IntegrityProgressDialog, IntegrityResultDialog,
         )
         app = QApplication.instance() or QApplication([])
@@ -252,7 +252,7 @@ class IntegritySelfTest(unittest.TestCase):
         try:
             import importlib
             build_page = importlib.import_module(
-                "workers.settings.pages.about_page").build_page
+                "workers.shell.settings.pages.about_page").build_page
         except ImportError as exc:
             if "win32api" in str(exc):
                 self.skipTest("关于页 Fluent 冒烟需要 pywin32，当前 venv 未安装")

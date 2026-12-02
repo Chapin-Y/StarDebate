@@ -5,7 +5,7 @@
   2. dist/manifest.json               — 文件清单（sha256/大小/ZIP 偏移），差分下载依据
   3. dist/*.exe                       — Inno Setup 安装包（可选，--iss 启用）
 
-差分更新原理（与 workers/updater/diff_downloader.py 配套）：
+差分更新原理（与 workers/platform/updater/diff_downloader.py 配套）：
   - manifest.files 列出每个文件的 path/sha256/size/zoff/zsize
   - zoff = 该文件在 ZIP 中的 local header 偏移，zsize = 压缩后字节数
   - 客户端比对本地文件 sha256 → 仅对不一致的成员发起 HTTP Range 请求

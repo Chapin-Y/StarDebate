@@ -58,7 +58,7 @@ def _check_theme(theme_id: str, app, stress: bool = False, save_path: str = "") 
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QVBoxLayout, QWidget
 
-    from workers.settings.pages.appearance_page import ThemeCard, ThemePreview
+    from workers.shell.settings.pages.appearance_page import ThemeCard, ThemePreview
 
     data = _load_theme(theme_id)
     colors = data.get("colors", {})

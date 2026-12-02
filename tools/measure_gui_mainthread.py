@@ -48,7 +48,7 @@ def wrap(obj, name, label=None):
 def run():
     rec(">>> script start")
 
-    from components.res_path import get_resource_root
+    from components.resources.res_path import get_resource_root
     siui_dir = os.path.join(get_resource_root(), "components")
     if os.path.isdir(siui_dir) and siui_dir not in sys.path:
         sys.path.insert(0, siui_dir)
@@ -73,28 +73,28 @@ def run():
             wrap(StarDebateApp, m)
 
     try:
-        from workers.plugin_manager import PluginManager
+        from workers.extensibility.plugin_manager import PluginManager
         wrap(PluginManager, "enable_all_default")
     except Exception:
         pass
     try:
-        from workers.extension_manager import ExtensionManager
+        from workers.extensibility.extension_manager import ExtensionManager
         wrap(ExtensionManager, "load_enabled")
     except Exception:
         pass
     try:
-        from workers.app_config import AppConfigManager
+        from workers.platform.app_config import AppConfigManager
         wrap(AppConfigManager, "apply_style")
         wrap(AppConfigManager, "auto_load_last_project")
     except Exception:
         pass
     try:
-        from workers.welcome_guide import WelcomeGuideManager
+        from workers.shell.welcome_guide import WelcomeGuideManager
         wrap(WelcomeGuideManager, "inject_into_centre_stack")
     except Exception:
         pass
     try:
-        from components.svg_renderer import SvgRenderer
+        from components.graphics.svg_renderer import SvgRenderer
         wrap(SvgRenderer, "init")
     except Exception:
         pass

@@ -16,7 +16,7 @@ from tests.harness.speech_record import (
     legacy_load_state,
     round_trip,
 )
-from workers.speech_editor.speech_model import RECORD_KEYS, SpeechEditorModel
+from workers.authoring.speech_editor.speech_model import RECORD_KEYS, SpeechEditorModel
 
 CASES = (
     "speech_pro_tree.json",
@@ -170,12 +170,13 @@ def test_to_dict_from_dict_roundtrip(fixtures_dir):
 
 
 def test_model_has_no_qt_dependency():
-    """模型必须可离线导入：这是它能被单元测试的前提。"""
-    source = open(
-        os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "..", "workers", "speech_editor", "speech_model.py",
-        ),
-        "r", encoding="utf-8",
-    ).read()
+    """模型必须可离线导入：这是它能被单元测试的前提。
+
+    用模块自身的 ``__file__`` 定位源码，不把模块路径写进测试，
+    目录体系再变也不用改这里。
+    """
+    import workers.authoring.speech_editor.speech_model as speech_model
+
+    with open(speech_model.__file__, "r", encoding="utf-8") as fh:
+        source = fh.read()
     assert "PyQt5" not in source, "speech_model 引入了 Qt，破坏离线可测性"

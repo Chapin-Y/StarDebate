@@ -13,7 +13,7 @@ pytestmark = pytest.mark.qt
 
 def test_paragraph_manager_imports_without_qt():
     """paragraph_manager 必须是纯 Python（无 Qt 依赖），否则无法离线单测。"""
-    import workers.speech_editor.paragraph_manager as pm
+    import workers.authoring.speech_editor.paragraph_manager as pm
 
     source = open(pm.__file__, "r", encoding="utf-8").read()
     assert "PyQt5" not in source, "paragraph_manager 引入了 Qt，破坏可离线测试的前提"
@@ -25,7 +25,7 @@ def test_paragraph_manager_imports_without_qt():
 
 
 def test_speech_editor_manager_imports_offscreen(qapp):
-    from workers.speech_editor.speech_editor_manager import SpeechEditorManager
+    from workers.authoring.speech_editor.speech_editor_manager import SpeechEditorManager
 
     assert SpeechEditorManager.CENTRE_STACK_INDEX == 2
 
@@ -35,7 +35,7 @@ def test_manager_constructs_with_fake_mw(qapp):
     from PyQt5.QtWidgets import QStackedWidget
 
     from tests.harness.speech_record import FakeMainWindow
-    from workers.speech_editor.speech_editor_manager import SpeechEditorManager
+    from workers.authoring.speech_editor.speech_editor_manager import SpeechEditorManager
 
     mw = FakeMainWindow(debate_path=None)
     mgr = SpeechEditorManager(mw, QStackedWidget())
@@ -52,7 +52,7 @@ def test_manager_constructs_with_fake_mw(qapp):
 def test_manager_side_label_matches_harness(qapp):
     """harness 的 side_label 复刻必须与真实实现一致（否则基线口径就错了）。"""
     from tests.harness.speech_record import side_label
-    from workers.speech_editor.speech_editor_manager import SpeechEditorManager
+    from workers.authoring.speech_editor.speech_editor_manager import SpeechEditorManager
 
     for side in ("pro", "con"):
         assert SpeechEditorManager._side_label(side) == side_label(side)
@@ -62,7 +62,7 @@ def test_debate_claw_import_path_still_resolves(qapp):
     """plugins/debate_claw 依赖的模块路径必须保持可导入（对外契约）。"""
     import importlib
 
-    mod = importlib.import_module("workers.speech_editor.paragraph_manager")
+    mod = importlib.import_module("workers.authoring.speech_editor.paragraph_manager")
     # debate_claw L1535 用的是整模块引用，L1436 用的是 from-import 单个函数
     assert hasattr(mod, "find_paragraph_by_id")
     assert hasattr(mod, "split_content_to_paragraphs")

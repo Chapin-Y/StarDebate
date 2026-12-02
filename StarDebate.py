@@ -135,7 +135,7 @@ if sys.platform == "win32":
 # ── ★ 阶段一：扩展包覆盖引导（必须早于任何业务模块 import）─────────
 #   只读清单 + 装 import hook，不依赖 Qt / 项目其他模块
 try:
-    from workers.extension_manager.overlay import bootstrap as _bootstrap_ext_overlay
+    from workers.extensibility.extension_manager.overlay import bootstrap as _bootstrap_ext_overlay
     _ext_overlay = _bootstrap_ext_overlay()
     if _ext_overlay.enabled_ids or _ext_overlay.skipped:
         print(f"[Extension] 覆盖生效 {len(_ext_overlay.enabled_ids)} 个扩展包，"
@@ -144,15 +144,15 @@ except Exception as _ext_boot_err:
     print(f"[Extension] ⚠ 覆盖引导异常（已忽略）: {_ext_boot_err}")
 
 # ── PyQt-SiliconUI 组件（迁入 components/siui/）───────────────────
-from components.res_path import get_resource_root
+from components.resources.res_path import get_resource_root
 _SIUI_COMPONENTS_DIR = os.path.join(get_resource_root(), "components")
 if os.path.isdir(_SIUI_COMPONENTS_DIR) and _SIUI_COMPONENTS_DIR not in sys.path:
     sys.path.insert(0, _SIUI_COMPONENTS_DIR)
 
 # ── 日志服务 ─────────────────────────────────────────────────────────
 # ── 配置路径统一解析 ──────────────────────────────────────────────
-from workers.app_config import ensure_config_dir, get_config_path
-from components.res_path import get_resource_root, get_resource_path
+from workers.platform.app_config import ensure_config_dir, get_config_path
+from components.resources.res_path import get_resource_root, get_resource_path
 
 from star_debate_log import LogService
 
@@ -162,8 +162,8 @@ from PyQt5.QtCore import Qt, QCoreApplication
 from PyQt5.QtGui import QKeySequence, QFontDatabase, QIcon
 
 # ── 更新器软重启检测 ────────────────────────────────────────────────
-from workers.updater.update_utils import needs_restart, write_update_state, read_update_state
-from workers.updater.update_utils import _MAX_RESTART_LOOP
+from workers.platform.updater.update_utils import needs_restart, write_update_state, read_update_state
+from workers.platform.updater.update_utils import _MAX_RESTART_LOOP
 
 
 def _load_harmonyos_font():
@@ -189,7 +189,7 @@ def _load_harmonyos_font():
 
 def _apply_global_qss(app: QApplication):
     """应用应用级 QSS（顶层窗口兜底底色 + ToolTip），颜色跟随当前主题。"""
-    from components.app_qss import apply_app_qss
+    from components.theme.app_qss import apply_app_qss
 
     apply_app_qss(app)
 
@@ -252,7 +252,7 @@ def _start_window(app: QApplication, log_queue, log_path: str,
 
     # ── 首次运行时初始化全局资源（字体、QSS、SvgRenderer）───────
     if restart_count == 0:
-        from workers.startup_banner import StartupBanner
+        from workers.platform.startup_banner import StartupBanner
         _banner = StartupBanner(version=_banner_version)
         _banner.show_with_fade()
 
@@ -262,12 +262,12 @@ def _start_window(app: QApplication, log_queue, log_path: str,
         _apply_global_qss(app)
 
         _banner.set_progress(3, 7, "正在初始化渲染器...")
-        from components.svg_renderer import SvgRenderer
+        from components.graphics.svg_renderer import SvgRenderer
         SvgRenderer.init(project_root)
 
         _banner.set_progress(4, 7, "正在启动日志服务...")
     else:
-        from workers.startup_banner import StartupBanner
+        from workers.platform.startup_banner import StartupBanner
         _banner = StartupBanner(version=_banner_version)
         _banner.show_with_fade()
         _banner.set_progress(1, 7, "正在重新加载...")
@@ -403,7 +403,7 @@ def _reset_global_singletons():
     """
     # ── 1. 重置撤销协调器 ────────────────────────────────────────
     try:
-        from components.undo_coordinator import UndoCoordinator
+        from components.undo.undo_coordinator import UndoCoordinator
         if UndoCoordinator._instance is not None:
             old = UndoCoordinator._instance
             old._mw = None
@@ -418,7 +418,7 @@ def _reset_global_singletons():
 
     # ── 2. 重置快捷键管理器 ──────────────────────────────────────
     try:
-        from workers.shortcuts import ShortcutManager
+        from workers.shell.shortcuts import ShortcutManager
         if ShortcutManager._instance is not None:
             # 清除所有旧快捷键绑定
             for sid, shortcut in list(ShortcutManager._instance._active_shortcuts.items()):
@@ -438,7 +438,7 @@ def _reset_global_singletons():
 
     # ── 3. 清理插件系统全局状态 ─────────────────────────────────
     try:
-        from workers.plugin_manager import get_manager, set_api, _safe_api
+        from workers.extensibility.plugin_manager import get_manager, set_api, _safe_api
         mgr = get_manager()
         if mgr is not None:
             # 确保所有插件已禁用（closeEvent 中已处理，此处保险）
@@ -451,7 +451,7 @@ def _reset_global_singletons():
             # 不销毁 PluginManager 本身（它是模块级单例，
             # 新窗口的 __init__ 会重新 enable_all_default）
         # 清除全局 API 引用（新窗口会重新 set_api）
-        import workers.plugin_manager as _pm
+        import workers.extensibility.plugin_manager as _pm
         _pm._safe_api = None
         print("[StarDebate] 已清理插件系统全局状态")
     except Exception as e:
@@ -459,7 +459,7 @@ def _reset_global_singletons():
 
     # ── 4. 清理 SVG 渲染器缓存（图标可能因主题变更而失效）──────
     try:
-        from components.svg_renderer import SvgRenderer
+        from components.graphics.svg_renderer import SvgRenderer
         SvgRenderer.clear_cache()
         print("[StarDebate] 已清理 SVG 渲染器缓存")
     except Exception as e:
@@ -467,7 +467,7 @@ def _reset_global_singletons():
 
     # ── 5. 重置扩展包管理器（overlay/hook 保持，manager 单例重建）──
     try:
-        from workers.extension_manager import reset_manager
+        from workers.extensibility.extension_manager import reset_manager
         reset_manager()
         print("[StarDebate] 已重置 ExtensionManager")
     except Exception as e:
@@ -515,7 +515,7 @@ def main_loop():
     _load_harmonyos_font()
 
     # ── ③ 初始化 SVG 渲染器（仅一次）─────────────────────────────
-    from components.svg_renderer import SvgRenderer
+    from components.graphics.svg_renderer import SvgRenderer
     SvgRenderer.init(project_root)
 
     # ── ④ 启动 LogService 独立进程（仅一次）───────────────────────

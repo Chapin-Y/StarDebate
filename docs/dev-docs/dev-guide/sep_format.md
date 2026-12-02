@@ -199,7 +199,7 @@ demo_ext/
 `src/feature.py`：
 
 ```python
-from workers.extension_manager import get_main_window
+from workers.extensibility.extension_manager import get_main_window
 
 
 def open_demo_panel():

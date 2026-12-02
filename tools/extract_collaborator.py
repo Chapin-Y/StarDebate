@@ -8,8 +8,8 @@
 用法::
 
     python tools/extract_collaborator.py \\
-        --source workers/speech_editor/speech_editor_manager.py \\
-        --target workers/speech_editor/glossary_service.py \\
+        --source workers/authoring/speech_editor/speech_editor_manager.py \\
+        --target workers/authoring/speech_editor/glossary_service.py \\
         --class GlossaryService --attr _glossary \\
         --methods _maybe_migrate_glossary,_bind_source_for_term
 

@@ -16,9 +16,9 @@
     {
       "moves": {
         "workers/ai_analysis": "workers/ai/analysis",
-        "components/star_button/star_button.py": "components/widgets/star_button.py"
+        "components/widgets/star_button.py": "components/widgets/star_button.py"
       },
-      "delete": ["components/star_button"]
+      "delete": ["components/widgets/star_button"]
     }
 
 目录键整体平移，其下每个 ``.py`` 都会展开成独立映射；同时该目录作为包被
@@ -231,7 +231,7 @@ def rewrite_file(file_rel, text, pairs, moves, report):
 STR_MODULE = re.compile(
     r"""(['"])((?:workers|components|plugins|extensions)(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\1"""
 )
-# f"workers.training.{entry}" 形式：前缀段完整匹配，尾部的 .{ 原样保留
+# f"workers.debate.training.{entry}" 形式：前缀段完整匹配，尾部的 .{ 原样保留
 STR_MODULE_F = re.compile(
     r"""(['"])((?:workers|components|plugins|extensions)(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\.(?=\{)"""
 )
@@ -285,6 +285,8 @@ def main():
     ap.add_argument("--map", required=True)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--no-depth-report", action="store_true")
+    ap.add_argument("--rewrite-only", action="store_true",
+                    help="只改写引用，不做任何搬移（用于修补或重跑）")
     args = ap.parse_args()
 
     with open(args.map, encoding="utf-8") as fh:
@@ -302,11 +304,10 @@ def main():
     print(f"\n映射：{len(moves)} 条移动 + {len(aliases)} 条别名 -> {len(pairs)} 个点分路径")
 
     report = {"parse_error": [], "rel_rewritten": [], "string_rewritten": []}
-    skip_prefix = tuple(d.rstrip("/") + "/" for d in deletes)
+    # 注意：不能跳过 delete 列里的目录——那里面往往有本批要拍平搬走的模块文件，
+    # 它们的 import 同样需要改写。真正的空壳 __init__.py 改写后也会被删除，无害。
     changed = 0
     for f in files:
-        if f.startswith(skip_prefix):
-            continue  # 拍平后要被整个删掉的空壳包，不必改写
         path = os.path.join(ROOT, f.replace("/", os.sep))
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
@@ -342,6 +343,9 @@ def main():
         print("\n[dry-run] 未写入、未搬移。加 --apply 生效。")
         return 0
 
+    if args.rewrite_only:
+        print("\n[--rewrite-only] 引用已改写，跳过搬移。")
+        return 0
     # ---- 搬移 ----
     for old, new in moves.items():
         old = old.replace("\\", "/").rstrip("/")
