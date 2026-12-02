@@ -53,6 +53,7 @@ FACTORY_CONFIG = {
     "auto_check_github_update": True,
     "last_viewed_intro_version": "",
     "developer_mode": False,
+    "update_beta_channel": False,
     "disabled_features": [],
     "auto_save_on_switch": True,
     "show_nav_labels": False,

@@ -83,6 +83,17 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+# ── ★ 阶段一：扩展包覆盖引导（必须早于任何业务模块 import）─────────
+#   只读清单 + 装 import hook，不依赖 Qt / 项目其他模块
+try:
+    from workers.extension_manager.overlay import bootstrap as _bootstrap_ext_overlay
+    _ext_overlay = _bootstrap_ext_overlay()
+    if _ext_overlay.enabled_ids or _ext_overlay.skipped:
+        print(f"[Extension] 覆盖生效 {len(_ext_overlay.enabled_ids)} 个扩展包，"
+              f"跳过 {len(_ext_overlay.skipped)} 个")
+except Exception as _ext_boot_err:
+    print(f"[Extension] ⚠ 覆盖引导异常（已忽略）: {_ext_boot_err}")
+
 # ── PyQt-SiliconUI 组件（迁入 components/siui/）───────────────────
 from components.res_path import get_resource_root
 _SIUI_COMPONENTS_DIR = os.path.join(get_resource_root(), "components")
@@ -404,6 +415,14 @@ def _reset_global_singletons():
         print("[StarDebate] 已清理 SVG 渲染器缓存")
     except Exception as e:
         print(f"[StarDebate] ⚠ 清理 SVG 缓存失败: {e}")
+
+    # ── 5. 重置扩展包管理器（overlay/hook 保持，manager 单例重建）──
+    try:
+        from workers.extension_manager import reset_manager
+        reset_manager()
+        print("[StarDebate] 已重置 ExtensionManager")
+    except Exception as e:
+        print(f"[StarDebate] ⚠ 重置 ExtensionManager 失败: {e}")
 
 
 # ════════════════════════════════════════════════════════════════════════

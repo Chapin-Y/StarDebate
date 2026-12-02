@@ -349,7 +349,7 @@ class UpdateManager(QObject):
     def _on_github_up_to_date(self) -> None:
         """GitHub 已是最新版本。
 
-        当前版本为测试版（beta 序号段）时，说明稳定通道没有更高的正式版，
+        当前版本为测试版时，说明稳定通道没有更高的正式版，
         提示用户等待下一个正式版，而非笼统的「已是最新」。
         """
         current_ver = get_config_version()
@@ -358,9 +358,8 @@ class UpdateManager(QObject):
         if self._main_window and hasattr(self._main_window, '_update_status'):
             ver = current_ver
             try:
-                from .update_utils import version_sort_key
-                key = version_sort_key(ver)
-                is_beta = len(key) >= 5 and key[3] == 1  # pre_rank=1：beta 序号式
+                from .update_utils import is_beta_version
+                is_beta = is_beta_version(ver)
             except Exception:
                 is_beta = False
             if is_beta:

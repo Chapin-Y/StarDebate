@@ -210,30 +210,32 @@ class AppConfigManager:
             theme_dir = os.path.join(self.get_themes_dir(), theme_name)
 
         # 1) 读取当前主题的颜色映射
-        colors = self._load_theme_colors(theme_dir)
+        colors = self._load_theme_colors(theme_name)
 
         # 2) 获取模板文件列表（从 qss_templates/ 扫描）
         template_dir = os.path.join(self._project_root, "style", "qss_templates")
         if not os.path.isdir(template_dir):
             # 无模板目录时回退到旧模式（直接读主题目录下的 QSS）
-            self._apply_style_legacy(theme_dir)
+            self._apply_style_legacy(theme_name)
             return
 
         template_files = sorted(
             f for f in os.listdir(template_dir) if f.endswith(".qss")
         )
 
-        # 3) 加载 QSS 内容（缓存优先，模板替补）
+        from components.res_path import resolve_resource
+
+        # 3) 加载 QSS 内容（缓存优先，模板替补，扩展包覆盖最优先）
         combined_qss = ""
         for fname in template_files:
             # 主题目录下的缓存文件优先
-            cached = os.path.join(theme_dir, fname)
+            cached = resolve_resource(f"style/themes/{theme_name}/{fname}")
             if os.path.isfile(cached):
                 with open(cached, "r", encoding="utf-8") as f:
                     combined_qss += f.read() + "\n"
             else:
                 # 从模板实时替换 @key@ -> hex
-                template_path = os.path.join(template_dir, fname)
+                template_path = resolve_resource(f"style/qss_templates/{fname}")
                 if os.path.isfile(template_path):
                     with open(template_path, "r", encoding="utf-8") as f:
                         content = f.read()
@@ -263,9 +265,11 @@ class AppConfigManager:
 
         self._mw._title_bar_applied = False
 
-    def _apply_style_legacy(self, theme_dir: str):
+    def _apply_style_legacy(self, theme_name: str):
         """旧模式：直接从主题目录读取 QSS 文件（无模板目录时的回退）"""
-        theme_config = os.path.join(theme_dir, "theme.json")
+        from components.res_path import resolve_resource
+
+        theme_config = resolve_resource(f"style/themes/{theme_name}/theme.json")
         qss_files = ["main.qss", "structure.qss"]
         if os.path.isfile(theme_config):
             try:
@@ -276,7 +280,7 @@ class AppConfigManager:
                 pass
         combined_qss = ""
         for fname in qss_files:
-            fpath = os.path.join(theme_dir, fname)
+            fpath = resolve_resource(f"style/themes/{theme_name}/{fname}")
             if os.path.isfile(fpath):
                 with open(fpath, "r", encoding="utf-8") as f:
                     combined_qss += f.read() + "\n"
@@ -284,7 +288,6 @@ class AppConfigManager:
             self._mw.setStyleSheet(combined_qss)
 
         # 同步 SiGlobal 颜色（旧模式：从 theme.json 重新加载颜色）
-        theme_config = os.path.join(theme_dir, "theme.json")
         if os.path.isfile(theme_config):
             try:
                 with open(theme_config, "r", encoding="utf-8") as f:
@@ -310,13 +313,14 @@ class AppConfigManager:
             pass
 
     @staticmethod
-    def _load_theme_colors(theme_dir: str) -> dict[str, str]:
+    def _load_theme_colors(theme_name: str) -> dict[str, str]:
         """从 theme.json 加载颜色映射，键名已包含 @ 包裹
 
         Returns:
             {"@text@": "#E0E0E0", "@base@": "#181A1E", ...}
         """
-        path = os.path.join(theme_dir, "theme.json")
+        from components.res_path import resolve_resource
+        path = resolve_resource(f"style/themes/{theme_name}/theme.json")
         if not os.path.isfile(path):
             return {}
         try:
@@ -507,6 +511,12 @@ class AppConfigManager:
         if getattr(self._mw, '_welcome_guide_mgr', None) is not None:
             try:
                 self._mw._welcome_guide_mgr.refresh_theme()
+            except Exception:
+                pass
+        # 刷新扩展包管理页配色（跟随新主题）
+        if getattr(self._mw, '_ext_panel_mgr', None) is not None:
+            try:
+                self._mw._ext_panel_mgr.refresh_theme()
             except Exception:
                 pass
         self._mw._update_status(f"主题已切换: {theme_name}")

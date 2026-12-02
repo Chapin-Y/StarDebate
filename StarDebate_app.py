@@ -53,7 +53,7 @@ from workers.common import FlowLayout
 
 # ── 扩展包管理器 ────────────────────────────────────────────────────
 from workers.extension_manager import get_manager as _get_ext_manager
-from workers.extension_manager.extension_api import ExtensionAPI
+from workers.extension_manager import set_main_window as _set_ext_main_window
 
 # ── 日志客户端（轻量，通过队列发送到独立 LogService 进程）───────────
 from star_debate_log import LogClient
@@ -193,12 +193,9 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         # ── 模拟训练管理器 ───────────────────────────────────────────
         self._train_mgr = self._safe_init("模拟训练", TrainingManager, self, category="non_core")
 
-        # ── 扩展包管理器 ───────────────────────────────────────────────
+        # ── 扩展包管理器（覆盖引导已在启动器阶段完成）────────────────────
         self._ext_mgr = _get_ext_manager()
-        self._ext_api = ExtensionAPI()
-        from workers.extension_manager import set_api as _set_ext_api
-        _set_ext_api(self._ext_api)
-        self._ext_api.set_context(self, "__main__")
+        _set_ext_main_window(self)
         self._ext_panel_mgr = None  # 延迟创建
         self._ext_page_idx = -1
 
@@ -290,10 +287,16 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         # ── ★ 加载已启用的扩展包（阶段 D 后、阶段 E 前）────────────
         #     在所有管理器就绪后、UI 构建前加载，允许扩展现有 UI
         try:
-            self._ext_mgr.enable_all_default()
-            enabled_count = sum(1 for e in self._ext_mgr.get_all() if e.enabled)
+            load_result = self._ext_mgr.load_enabled()
+            enabled_count = len(load_result.get("loaded", []))
             if enabled_count > 0:
                 self._log_client.info(f"[EXT] 已加载 {enabled_count} 个扩展包")
+            report = self._ext_mgr.status_report()
+            for item in report.get("skipped", []):
+                self._log_client.warning(
+                    f"[EXT] '{item.get('name', item.get('id'))}' 启动被跳过: {item.get('reason', '')}")
+            for ext_id, err in load_result.get("failed", []):
+                self._log_client.error(f"[EXT] '{ext_id}' entry 模块加载失败: {err}")
         except Exception as e:
             self._log_client.error(f"[EXT] 扩展包加载失败: {e}")
 

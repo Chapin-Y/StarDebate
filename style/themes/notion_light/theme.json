@@ -38,7 +38,8 @@
         "shadow_container.qss",
         "bind_source_dialog.qss",
         "welcome_guide.qss",
-        "export_preview.qss"
+        "export_preview.qss",
+        "extension.qss"
     ],
     "colors": {
         "base": "#FFFFFF",

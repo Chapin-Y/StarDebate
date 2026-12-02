@@ -16,8 +16,14 @@ from PyQt5.QtGui import QIcon
 from workers.nav_bar.nav_bar_manager import NavBarManager
 from components.res_path import get_resource_root
 
-# ── SVG 图标目录 ──
+# ── SVG 图标目录（扩展包可覆盖，故路径运行时解析）──
 _COMMON_ICON_DIR = os.path.join(get_resource_root(), "icon", "common")
+
+
+def common_icon_path(svg_name: str) -> str:
+    """返回 icon/common/ 下图标实际路径（扩展包覆盖优先）。"""
+    from components.res_path import resolve_resource
+    return resolve_resource(f"icon/common/{svg_name}")
 
 
 def load_common_icon(svg_name: str, size: int = 16) -> QIcon:
@@ -27,7 +33,7 @@ def load_common_icon(svg_name: str, size: int = 16) -> QIcon:
         svg_name: SVG 文件名（相对 icon/common/）。
         size: 渲染尺寸（像素），默认 16。
     """
-    icon_path = os.path.join(_COMMON_ICON_DIR, svg_name)
+    icon_path = common_icon_path(svg_name)
     if not os.path.isfile(icon_path):
         return None
     return NavBarManager._render_svg_themed(icon_path, size=size)
@@ -35,7 +41,7 @@ def load_common_icon(svg_name: str, size: int = 16) -> QIcon:
 
 def load_common_svg_bytes(svg_name: str) -> bytes:
     """加载 icon/common/ 下的 SVG 原始字节数据，供 .setSvgIcon() 使用。"""
-    icon_path = os.path.join(_COMMON_ICON_DIR, svg_name)
+    icon_path = common_icon_path(svg_name)
     if not os.path.isfile(icon_path):
         return None
     with open(icon_path, "rb") as f:
