@@ -30,6 +30,55 @@ import os
 import json
 import multiprocessing
 
+# ── ★ 定向屏蔽 libpng iCCP 控制台噪声 ───────────────────────────────
+# 现象：启动时约 30 行 "libpng warning: iCCP: known incorrect sRGB profile"。
+# 根因（已取证）：全部发生在启动横幅淡入的 processEvents 重绘期，由 Qt/Windows
+#   平台层合成透明分层窗口时反复解码一张带 legacy sRGB 配置文件的内嵌 PNG 触发；
+#   libpng 在 C 层直写 fd 2，绕过 Qt 消息处理器与 Python sys.stderr。
+#   全仓可被应用读取的 PNG（2 张磁盘图 + ICO 6 帧 + qfluentwidgets/qframelesswindow
+#   内嵌资源）经 chunk 级核验均无 iCCP 块 —— 该噪声与 StarDebate 素材/代码无关。
+# 处置：只丢弃精确匹配这一行的输出，其余（含真实崩溃/告警）原样透传到真实 stderr。
+if sys.platform == "win32" and multiprocessing.current_process().name == "MainProcess":
+    try:
+        import threading as _thr
+
+        _LIBPNG_ICCP_NOISE = "libpng warning: iCCP: known incorrect sRGB profile"
+        _noise_r_fd, _noise_w_fd = os.pipe()
+        _noise_real_fd = os.dup(2)
+        os.dup2(_noise_w_fd, 2)
+        os.close(_noise_w_fd)
+
+        def _filter_libpng_iccp():
+            _buf = b""
+            _real = os.fdopen(_noise_real_fd, "wb", 0)
+            while True:
+                try:
+                    _chunk = os.read(_noise_r_fd, 4096)
+                except OSError:
+                    break
+                if not _chunk:
+                    break
+                _buf += _chunk
+                while b"\n" in _buf:
+                    _line, _buf = _buf.split(b"\n", 1)
+                    if _LIBPNG_ICCP_NOISE in _line.decode("utf-8", "replace"):
+                        continue  # 丢弃这一行噪声
+                    try:
+                        _real.write(_line + b"\n")
+                        _real.flush()
+                    except OSError:
+                        return
+            if _buf:
+                try:
+                    _real.write(_buf)
+                    _real.flush()
+                except OSError:
+                    pass
+
+        _thr.Thread(target=_filter_libpng_iccp, daemon=True).start()
+    except Exception:
+        pass
+
 # ── ★ Windows: 防止 multiprocessing 子进程弹出控制台白窗 ─────────
 if sys.platform == "win32":
     _no_console_patched = False
