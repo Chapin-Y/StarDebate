@@ -84,6 +84,9 @@ from components.undo_coordinator import UndoCoordinator
 # ── 更新器管理器 ───────────────────────────────────────────
 from workers.updater import UpdateManager
 
+# ── 文件完整性管理器 ─────────────────────────────────────────
+from workers.integrity.manager import IntegrityManager
+
 # ── 介绍与引导页管理器 ─────────────────────────────────────
 from workers.welcome_guide import WelcomeGuideManager
 
@@ -403,6 +406,12 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         self._updater_mgr = self._safe_init("更新器", UpdateManager, self, category="non_core")
         if self._updater_mgr is not None:
             self._updater_mgr.inject_log_client(self._log_client)
+
+        # ── ★ 文件完整性管理器初始化（非核心功能）─────────────────
+        self._integrity_mgr = self._safe_init(
+            "文件完整性", IntegrityManager, self, category="non_core")
+        if self._integrity_mgr is not None:
+            self._integrity_mgr.inject_log_client(self._log_client)
 
         # ── centre_stack 页面切换 → 激活对应面板的撤销栈 ─────
         self.centre_stack.currentChanged.connect(self._on_center_page_changed)

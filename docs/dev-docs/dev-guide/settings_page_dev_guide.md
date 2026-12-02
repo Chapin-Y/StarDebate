@@ -306,3 +306,17 @@ darkdetect/
 - [ ] 页面构建失败时返回占位页而不是拖垮整个设置窗口
 - [ ] 插件页（`ui_kit=legacy`）仍能正常显示，未被 Fluent 页样式污染
 - [ ] api_config 页脚「测试连接」按钮能触发页内 `_btn_test`
+
+---
+
+## 13. 文件完整性（关于页）
+
+入口位于「设置 → 关于 → 文件完整性」，仅 `sys.frozen` 环境可用。实现拆分为 `workers/integrity/`：`scanner.py` 负责纯本地清单扫描，`cloud.py` 按当前版本 tag 获取 manifest，`repairer.py` 负责留档与逐文件替换，`workers.py` 运行后台线程，`manager.py` 管互斥与生命周期。
+
+- 手动检查先扫本地基准；本地全绿后再复核云端，清单变化时以云端结果重扫。自动检查不联网。
+- 用户态路径由 `update_utils.USER_STATE_PATHS` / `USER_STATE_PREFIXES` 保护，`plugins/` 与 `extensions/` 不参与覆盖或删除；发布排除集合必须与自检脚本保持一致。
+- 管理器由 `StarDebateApp._safe_init()` 按非核心功能初始化，关于页只消费现有实例，不再懒加载。
+- 损坏文件备份到 `backups/integrity/<原相对路径>/`，仅轮转保留最近两次。
+- 修复与更新双向互斥；运行库 `_internal` 只检查存在性，缺失时提示重新安装，不用 full.zip 修复。
+- 存储页「发布附件残留」属于谨慎清理项，不默认勾选；崩溃弹窗只做本地离线检查并导出报告。
+- 回归自检：`python -X utf8 tools/self_test_integrity.py`，所有注入均在临时目录完成。

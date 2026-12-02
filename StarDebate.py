@@ -423,6 +423,11 @@ def main_loop():
       4. 新 StarDebateApp 检测到 "restarting" 状态 → 显示成功通知
     """
     project_root = get_resource_root()
+    # 上次修复若异常终止，活动标记只用于互斥；新进程启动时允许重新检查。
+    try:
+        os.remove(os.path.join(project_root, "_update_staging", "integrity.active"))
+    except OSError:
+        pass
     log_settings = _load_log_settings()
     service_cfg = log_settings.get("log_service", {})
     auto_clean_enabled = service_cfg.get("auto_clean", True)
@@ -474,16 +479,25 @@ def main_loop():
         exit_code = _start_window(app, log_queue, log_path, log_settings,
                                   restart_count=restart_count)
 
-        # 检测是否需要软重启
-        if needs_restart():
+        # 检测是否需要软重启（更新与完整性修复使用独立标记）
+        update_restart = needs_restart()
+        integrity_flag = os.path.join(project_root, "backups", "_integrity_restart.flag")
+        integrity_restart = os.path.isfile(integrity_flag)
+        if update_restart or integrity_restart:
             restart_count += 1
             print(f"[StarDebate] 软重启 #{restart_count}/{_MAX_RESTART_LOOP}")
 
-            # 将状态改为 restarting（供新窗口检测）
-            state = read_update_state()
-            state["status"] = "restarting"
-            state["restart_count"] = restart_count
-            write_update_state(state)
+            if update_restart:
+                # 更新状态仅供更新完成通知使用，完整性修复不写该状态。
+                state = read_update_state()
+                state["status"] = "restarting"
+                state["restart_count"] = restart_count
+                write_update_state(state)
+            if integrity_restart:
+                try:
+                    os.remove(integrity_flag)
+                except OSError:
+                    pass
 
             # ★ 关闭旧窗口（避免双窗口问题）
             # app.quit() 只让 exec_() 返回，不会销毁/隐藏 QWidget

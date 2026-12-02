@@ -153,6 +153,12 @@ class UpdateManager(QObject):
                 pass
         logger.info(f"[monitor] updater.{event} → {detail}")
 
+    def _integrity_busy(self) -> bool:
+        integrity = getattr(self._main_window, "_integrity_mgr", None)
+        if integrity is not None and integrity.busy:
+            return True
+        return os.path.isfile(os.path.join(get_staging_dir(), "integrity.active"))
+
     def _write_check_cache(self, is_latest: bool, latest_version: str) -> None:
         """成功检查后写入结果缓存，并通知订阅方（关于页版本卡片）。"""
         if not write_update_check_cache(is_latest, latest_version):
@@ -205,6 +211,9 @@ class UpdateManager(QObject):
     def check_github(self) -> None:
         """手动触发 GitHub 更新检查（设置页按钮/菜单调用）。"""
         if self._github_updating:
+            return
+        if self._integrity_busy():
+            self._show_github_status("文件完整性检查或修复正在进行，请稍后再检查更新")
             return
         if self._github_checker is None:
             # 预加载失败的兜底：再试一次；仍失败则提示不可用
@@ -409,6 +418,9 @@ class UpdateManager(QObject):
     def _start_manifest_download(self) -> None:
         """开始差分下载（后台线程，三级降级链在 worker 内自动执行）。"""
         if self._github_updating or not self._manifest_scan:
+            return
+        if self._integrity_busy():
+            self._show_github_status("文件完整性修复正在进行，已取消本次更新")
             return
         from .diff_downloader import DiffDownloadWorker
 
@@ -772,6 +784,9 @@ class UpdateManager(QObject):
 
     def show_manual_install(self) -> None:
         """弹出文件选择对话框让用户手动选择补丁。"""
+        if self._integrity_busy():
+            self._show_github_status("文件完整性检查或修复正在进行，请稍后再更新")
+            return
         from PyQt5.QtWidgets import QFileDialog
 
         file_path, _ = QFileDialog.getOpenFileName(

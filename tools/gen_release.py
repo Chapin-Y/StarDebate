@@ -88,8 +88,19 @@ EXCLUDED_FILES = {
 
 # 运行时可变状态文件：不进 manifest（本地内容与构建时必然不同，纳入会导致每次更新都误判变更）
 RUNTIME_STATE_PATHS = {
+    "config/aliases.json",
+    "config/api_config.example.json",
+    "config/api_config.json",
     "config/installed_extensions.json",
+    "config/installed_plugins.json",
+    "config/keyboard_shortcuts.json",
+    "config/log_settings.json",
+    "config/menu_main_window.json",
+    "config/storage_settings.json",
+    "config/stardebate_index.json",
 }
+# config/config.json 保留字段级升级；完整性修复仍跳过它。
+RUNTIME_STATE_PREFIXES = ("config/web_ai_sessions/",)
 
 ISCC_CANDIDATES = [
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
@@ -128,6 +139,8 @@ def is_excluded(rel_path: str) -> bool:
     if parts[-1].endswith((".pyc", ".pyo")):
         return True
     if re.match(r"update_v.+_to_v.+\.zip$", parts[-1]):
+        return True
+    if rel_path.replace("\\", "/").startswith(RUNTIME_STATE_PREFIXES):
         return True
     if rel_path.replace("\\", "/") in RUNTIME_STATE_PATHS:
         return True

@@ -28,6 +28,7 @@ POOL_DATA_REL = "data_pool"
 POOL_CACHE_SUBDIRS = ("cache", "text_cache")
 
 UPDATE_STATE_FILE = "update_state.json"
+INTEGRITY_ACTIVE_REL = os.path.join("_update_staging", "integrity.active")
 UPDATE_BATCH_FILE = "_run_update.bat"
 NATIVE_DB_FILE = "native.db"
 LOG_RETENTION_DAYS = 7
@@ -139,7 +140,8 @@ def update_in_progress() -> bool:
     staging = staging_dir()
     if os.path.isfile(os.path.join(staging, UPDATE_STATE_FILE)):
         return True
-    return os.path.isfile(os.path.join(app_root(), UPDATE_BATCH_FILE))
+    return (os.path.isfile(os.path.join(app_root(), UPDATE_BATCH_FILE))
+            or os.path.isfile(os.path.join(app_root(), INTEGRITY_ACTIVE_REL)))
 
 
 def old_log_files() -> list[str]:
@@ -193,6 +195,14 @@ def patch_packages() -> list[str]:
     except OSError:
         return []
     return sorted(result)
+
+
+def orphan_release_files() -> list[str]:
+    """按当前本地发布清单识别的根目录发布附件残留。"""
+    from workers.integrity.scanner import load_local_manifest, scan_orphans
+    manifest, _ = load_local_manifest(app_root())
+    return [os.path.join(app_root(), item["path"])
+            for item in scan_orphans(manifest, app_root()).get("files", [])]
 
 
 def old_backup_dirs() -> list[str]:

@@ -1,0 +1,31 @@
+/* 文件完整性检查与修复：颜色全部来自主题占位符。 */
+#integrityProgressDialog, #integrityResultDialog {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 10px;
+}
+#integrityTitle {
+    color: @text@;
+    font-size: 15pt;
+    font-weight: 600;
+}
+#integrityStatus {
+    color: @subtext@;
+    font-size: 10pt;
+}
+#integrityBar {
+    background-color: @border@;
+    border: none;
+    border-radius: 4px;
+}
+#integrityBar::chunk {
+    background-color: @accent_blue@;
+    border-radius: 4px;
+}
+#integrityDetails {
+    background-color: @base@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    font-size: 10pt;
+}

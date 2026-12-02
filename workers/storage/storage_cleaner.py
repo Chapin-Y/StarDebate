@@ -21,6 +21,7 @@ from .storage_scanner import (
     CLEAN_OLD_BACKUPS,
     CLEAN_OLD_LOGS,
     CLEAN_OLD_PATCHES,
+    CLEAN_ORPHAN_RELEASE,
     CLEAN_POOL_CACHE,
     CLEAN_PYCACHE,
     CLEAN_STP_TEMP,
@@ -147,6 +148,14 @@ def _clean_old_backups(_root: str, skipped: list[str], _project: str) -> None:
         _remove_tree(path, skipped, "旧配置备份")
 
 
+def _clean_orphan_release(_root: str, skipped: list[str], _project: str) -> None:
+    if paths.update_in_progress():
+        skipped.append("发布附件残留：检测到未完成的更新或修复，已跳过")
+        return
+    for path in paths.orphan_release_files():
+        _remove_file(path, skipped, "发布附件残留")
+
+
 _CLEANERS = {
     CLEAN_PYCACHE: _clean_pycache,
     CLEAN_STP_TEMP: _clean_stp_temp,
@@ -154,6 +163,7 @@ _CLEANERS = {
     CLEAN_POOL_CACHE: _clean_pool_cache,
     CLEAN_UPDATE_STAGING: _clean_update_staging,
     CLEAN_OLD_PATCHES: _clean_old_patches,
+    CLEAN_ORPHAN_RELEASE: _clean_orphan_release,
     CLEAN_NATIVE_DB: _clean_native_db,
     CLEAN_CHROMIUM: _clean_chromium,
     CLEAN_OLD_BACKUPS: _clean_old_backups,
@@ -166,6 +176,7 @@ _TITLES = {
     CLEAN_POOL_CACHE: "资料池缓存",
     CLEAN_UPDATE_STAGING: "更新暂存",
     CLEAN_OLD_PATCHES: "历史更新包",
+    CLEAN_ORPHAN_RELEASE: "发布附件残留",
     CLEAN_NATIVE_DB: "native.db",
     CLEAN_CHROMIUM: "网页 AI 浏览器",
     CLEAN_OLD_BACKUPS: "旧配置备份",
@@ -181,6 +192,8 @@ def _targets_size(key: str, project: str) -> int:
         return sum(paths.path_size(path) for path in paths.old_log_files())
     if key == CLEAN_OLD_PATCHES:
         return sum(paths.path_size(path) for path in paths.patch_packages())
+    if key == CLEAN_ORPHAN_RELEASE:
+        return sum(paths.path_size(path) for path in paths.orphan_release_files())
     if key == CLEAN_OLD_BACKUPS:
         return sum(paths.path_size(path) for path in paths.old_backup_dirs())
     if key == CLEAN_POOL_CACHE:

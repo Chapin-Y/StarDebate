@@ -27,6 +27,7 @@ CLEAN_OLD_PATCHES = "old_patches"
 CLEAN_NATIVE_DB = "native_db"
 CLEAN_CHROMIUM = "chromium"
 CLEAN_OLD_BACKUPS = "old_backups"
+CLEAN_ORPHAN_RELEASE = "orphan_release"
 
 SAFE_KEYS = (CLEAN_PYCACHE, CLEAN_STP_TEMP, CLEAN_OLD_LOGS, CLEAN_POOL_CACHE)
 CAUTIOUS_KEYS = (
@@ -35,6 +36,7 @@ CAUTIOUS_KEYS = (
     CLEAN_NATIVE_DB,
     CLEAN_CHROMIUM,
     CLEAN_OLD_BACKUPS,
+    CLEAN_ORPHAN_RELEASE,
 )
 
 TIER_SAFE = "safe"
@@ -435,7 +437,7 @@ def _measure_clean_items(root: str, project: str, pycache_size: int, pycache_cou
     update_busy = paths.update_in_progress()
     staging_detail = "更新暂存目录"
     if update_busy:
-        staging_detail = "检测到未完成的更新，暂不可清理"
+        staging_detail = "检测到未完成的更新或修复，暂不可清理"
     elif not staging_size:
         staging_detail = "当前没有暂存文件"
 
@@ -487,4 +489,21 @@ def _measure_clean_items(root: str, project: str, pycache_size: int, pycache_cou
             f"保留最新 1 份，共 {len(old_backups)} 份可删除（关于页可恢复备份）",
             TIER_CAUTIOUS, old_backup_size, len(old_backups),
         ),
+        CleanItem(
+            CLEAN_ORPHAN_RELEASE, "发布附件残留",
+            _orphan_release_detail(),
+            TIER_CAUTIOUS,
+            sum(paths.path_size(path) for path in paths.orphan_release_files()),
+            len(paths.orphan_release_files()),
+            enabled=not update_busy,
+        ),
     ]
+
+
+def _orphan_release_detail() -> str:
+    from workers.integrity.scanner import load_local_manifest
+    manifest, _ = load_local_manifest(paths.app_root())
+    if manifest is None:
+        return "缺少发布清单，暂不可判定"
+    count = len(paths.orphan_release_files())
+    return f"发布清单未登记的 {count} 个全量包或安装包，需手动勾选后删除"
