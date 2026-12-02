@@ -37,6 +37,7 @@ _PATCH_PATTERN = r"update_v(.+?)_to_v(.+?)\.zip$"
 _EXCLUDED_DIRS = {
     "plugins",
     "extensions",
+    "tests",
     "__pycache__",
     ".git",
     "_update_staging",

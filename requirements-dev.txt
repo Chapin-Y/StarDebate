@@ -1,0 +1,7 @@
+# StarDebate ★ 辩之星 — 开发期依赖（不随 EXE 打包，不进运行时依赖）
+# 安装：.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# 运行测试：.\.venv\Scripts\python.exe -m pytest
+
+# ===== 测试框架 =====
+pytest>=8.0.0
+pytest-qt>=4.4.0

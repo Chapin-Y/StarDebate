@@ -1,0 +1,25 @@
+{
+  "content": "谢谢主席。\n\n我方主张：算法推荐加剧了信息茧房。算法以点击率为优化目标，会不断推送与既有偏好一致的内容，用户接触异质信息的机会因此被系统性地压缩。",
+  "paragraphs": {
+    "id": "不该是字典",
+    "texts": [
+      "这是一条把 paragraphs 错写成对象而非数组的历史数据。"
+    ]
+  },
+  "custom_glossary": [
+    "信息茧房",
+    "算法推荐"
+  ],
+  "structure_tree": [
+    {
+      "name": "立论",
+      "slug": "claim",
+      "keywords": [],
+      "children": []
+    }
+  ],
+  "keywords": {
+    "word": "信息茧房",
+    "note": "错写成对象"
+  }
+}

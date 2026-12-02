@@ -1,0 +1,98 @@
+{
+  "_comment": "StarDebate 目录体系重排映射表。workers/ 36 个平铺功能包按职责收拢为 8 个域；components/ 根 12 个平铺模块与 6 个「单模块空壳包」按主题归位。siui/ 冻结不动。",
+
+  "moves": {
+    "workers/ai_analysis": "workers/ai/analysis",
+    "workers/ai_control": "workers/ai/control",
+    "workers/ai_expand": "workers/ai/expand",
+    "workers/framework": "workers/ai/framework",
+    "workers/structure": "workers/ai/structure",
+    "workers/web_ai": "workers/ai/web",
+
+    "workers/speech_editor": "workers/authoring/speech_editor",
+    "workers/speech_writer": "workers/authoring/speech_writer",
+    "workers/stardebate_format": "workers/authoring/stardebate_format",
+
+    "workers/material_pool": "workers/materials/material_pool",
+    "workers/ref_doc": "workers/materials/ref_doc",
+    "workers/notes": "workers/materials/notes",
+
+    "workers/new_debate": "workers/debate/new_debate",
+    "workers/tournament": "workers/debate/tournament",
+    "workers/cross_examination": "workers/debate/cross_examination",
+    "workers/training": "workers/debate/training",
+
+    "workers/star_debate": "workers/shell/star_debate",
+    "workers/nav_bar": "workers/shell/nav_bar",
+    "workers/top_nav": "workers/shell/top_nav",
+    "workers/project_explorer": "workers/shell/project_explorer",
+    "workers/welcome_guide": "workers/shell/welcome_guide",
+    "workers/shortcuts": "workers/shell/shortcuts",
+    "workers/settings": "workers/shell/settings",
+
+    "workers/plugin_manager": "workers/extensibility/plugin_manager",
+    "workers/extension_manager": "workers/extensibility/extension_manager",
+    "workers/stp_installer": "workers/extensibility/stp_installer",
+    "workers/plugin_panel": "workers/extensibility/plugin_panel",
+
+    "workers/app_config": "workers/platform/app_config",
+    "workers/api_config_encrypt": "workers/platform/api_config_encrypt",
+    "workers/storage": "workers/platform/storage",
+    "workers/common": "workers/platform/common",
+    "workers/integrity": "workers/platform/integrity",
+    "workers/crash_monitor": "workers/platform/crash_monitor",
+    "workers/startup_banner": "workers/platform/startup_banner",
+    "workers/changelog": "workers/platform/changelog",
+    "workers/updater": "workers/platform/updater",
+
+    "workers/debug_console": "workers/diagnostics/debug_console",
+
+    "components/res_path.py": "components/resources/res_path.py",
+    "components/icon_loader.py": "components/resources/icon_loader.py",
+
+    "components/theme_colors.py": "components/theme/theme_colors.py",
+    "components/app_qss.py": "components/theme/app_qss.py",
+    "components/deferred_style.py": "components/theme/deferred_style.py",
+    "components/placeholder_color.py": "components/theme/placeholder_color.py",
+
+    "components/loading_button.py": "components/widgets/loading_button.py",
+    "components/button_auto_size.py": "components/widgets/button_auto_size.py",
+    "components/timeout_progress_loader.py": "components/widgets/timeout_progress_loader.py",
+    "components/error_card.py": "components/widgets/error_card.py",
+    "components/star_button/star_button.py": "components/widgets/star_button.py",
+    "components/star_checkbox/star_checkbox.py": "components/widgets/star_checkbox.py",
+    "components/star_spinbox/star_spinbox.py": "components/widgets/star_spinbox.py",
+    "components/shadow_container/shadow_container.py": "components/widgets/shadow_container.py",
+    "components/title_bar/title_bar.py": "components/widgets/title_bar.py",
+    "components/popup_dialog/popup_dialog.py": "components/dialogs/popup_dialog.py",
+
+    "components/svg_renderer": "components/graphics/svg_renderer",
+
+    "components/undo_commands.py": "components/undo/undo_commands.py",
+    "components/undo_coordinator.py": "components/undo/undo_coordinator.py"
+  },
+
+  "alias": {
+    "components.star_button": "components.widgets.star_button",
+    "components.star_button.star_button": "components.widgets.star_button",
+    "components.star_checkbox": "components.widgets.star_checkbox",
+    "components.star_checkbox.star_checkbox": "components.widgets.star_checkbox",
+    "components.star_spinbox": "components.widgets.star_spinbox",
+    "components.star_spinbox.star_spinbox": "components.widgets.star_spinbox",
+    "components.shadow_container": "components.widgets.shadow_container",
+    "components.shadow_container.shadow_container": "components.widgets.shadow_container",
+    "components.title_bar": "components.widgets.title_bar",
+    "components.title_bar.title_bar": "components.widgets.title_bar",
+    "components.popup_dialog": "components.dialogs.popup_dialog",
+    "components.popup_dialog.popup_dialog": "components.dialogs.popup_dialog"
+  },
+
+  "delete": [
+    "components/star_button",
+    "components/star_checkbox",
+    "components/star_spinbox",
+    "components/shadow_container",
+    "components/title_bar",
+    "components/popup_dialog"
+  ]
+}

@@ -38,6 +38,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # ── 排除的目录/文件（与 update_utils.py _EXCLUDED_DIRS/_EXCLUDED_FILES 保持一致） ──
 EXCLUDED_DIRS = {
     "plugins",
+    "tests",
     "__pycache__",
     ".git",
     "_update_staging",
@@ -62,6 +63,8 @@ EXCLUDED_FILES = {
     ".gitignore",
     ".gitattributes",
     "requirements.txt",
+    "requirements-dev.txt",
+    "pytest.ini",
     "README.md",
     "README.zh.md",
     "LICENSE",
