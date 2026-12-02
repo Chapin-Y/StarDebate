@@ -40,7 +40,7 @@ from PyQt5.QtWidgets import (
 )
 
 from tools.test_status_progress import build_host, detect_theme, load_theme_qss
-from workers.updater.diff_downloader import ManifestScanWorker
+from workers.platform.updater.diff_downloader import ManifestScanWorker
 
 # 仿真参数：扫描 600 个文件、每 8ms 一个；下载总量对齐真实场景 79.3 MB
 SCAN_TOTAL = 600

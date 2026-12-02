@@ -13,8 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from workers.extension_manager.overlay import ExtensionOverlay
-from workers.extension_manager.dependency import (
+from workers.extensibility.extension_manager.overlay import ExtensionOverlay
+from workers.extensibility.extension_manager.dependency import (
     topo_order, find_cycles, compute_dependents, build_tree_layout, find_conflicts,
 )
 
@@ -61,17 +61,17 @@ def test_validate_and_conflict():
     root = tempfile.mkdtemp(prefix="ext_overlay_")
     try:
         # 本体文件
-        write(os.path.join(root, "workers", "notes", "notes_manager.py"), "VALUE='ORIGINAL'\n")
+        write(os.path.join(root, "workers", "materials", "notes", "notes_manager.py"), "VALUE='ORIGINAL'\n")
         write(os.path.join(root, "config", "menu_main_window.json"), "{}")
 
         make_ext(root, "A", overrides=[{
-            "target": "workers/notes/notes_manager.py",
+            "target": "workers/materials/notes/notes_manager.py",
             "source": "patch/notes_manager.py"}])
         make_ext(root, "B", deps=["A"], overrides=[{
             "target": "config/menu_main_window.json",
             "source": "patch/menu.json"}])
         make_ext(root, "C", overrides=[{
-            "target": "workers/notes/notes_manager.py",
+            "target": "workers/materials/notes/notes_manager.py",
             "source": "patch/notes_manager.py"}])
         make_ext(root, "D", deps=["MISSING"])
         make_ext(root, "E", deps=["F"])
@@ -95,7 +95,7 @@ def test_validate_and_conflict():
 
         ov.build_maps()
         check("module map has notes_manager",
-              "workers.notes.notes_manager" in ov.module_map)
+              "workers.materials.notes.notes_manager" in ov.module_map)
         check("resource map has menu json",
               "config/menu_main_window.json" in ov.resource_map)
         check("resolve_resource prefers override",
@@ -183,7 +183,7 @@ class _StubManifest:
 
 def _build_manager(manifests, flags, order):
     """构造不读真实 extensions/ 的 ExtensionManager 实例。"""
-    import workers.extension_manager.manager as mgr_mod
+    import workers.extensibility.extension_manager.manager as mgr_mod
 
     class _Overlay:
         pass

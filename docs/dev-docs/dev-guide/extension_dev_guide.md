@@ -136,7 +136,7 @@ with zipfile.ZipFile("my_menu_ext.sep", "w", zipfile.ZIP_DEFLATED) as zf:
 
 ```json
 "overrides": [
-  { "target": "workers/notes/notes_manager.py", "source": "patch/notes_manager.py" },
+  { "target": "workers/materials/notes/notes_manager.py", "source": "patch/notes_manager.py" },
   { "target": "style/qss_templates/notes.qss", "source": "patch/notes.qss" },
   { "target": "icon/common/note.svg", "source": "patch/note.svg" }
 ]
@@ -152,7 +152,7 @@ with zipfile.ZipFile("my_menu_ext.sep", "w", zipfile.ZIP_DEFLATED) as zf:
 - 因此 hook 必须在任何业务模块 import 之前安装——应用启动器已保证这一点。
 - 覆盖 `__init__.py` 时，包内其他子模块仍从本体加载（只替换该文件）。
 - 模块内 `__file__` 指向扩展包路径；若代码用 `os.path.dirname(__file__)` 定位资源，
-  请改用 `components.res_path.resolve_resource()`。
+  请改用 `components.resources.res_path.resolve_resource()`。
 - 已被 import 的模块无法在本进程内被替换，改动后必须重启。
 
 ### 6.2 资源文件覆盖
@@ -163,7 +163,7 @@ with zipfile.ZipFile("my_menu_ext.sep", "w", zipfile.ZIP_DEFLATED) as zf:
 |---|---|---|
 | 配置 JSON | `config/menu_main_window.json`、`config/nav_registry.json` | 各 Registry 的 `load()` |
 | QSS | `style/qss_templates/*.qss`、`style/themes/<theme>/*.qss` | `AppConfigManager.apply_style()` |
-| 图标 | `icon/common/*.svg`、`icon/**/*.svg` | `components.icon_loader` |
+| 图标 | `icon/common/*.svg`、`icon/**/*.svg` | `components.resources.icon_loader` |
 
 - 资源覆盖是**只读视图**：应用写回配置时仍写本体文件，不会修改扩展包。
 - 未走 `resolve_resource()` 的读取点不受覆盖影响，需要时请改造该读取点。
@@ -194,7 +194,7 @@ with zipfile.ZipFile("my_menu_ext.sep", "w", zipfile.ZIP_DEFLATED) as zf:
 - 如需访问主窗口：
 
 ```python
-from workers.extension_manager import get_main_window
+from workers.extensibility.extension_manager import get_main_window
 
 def open_my_panel():
     mw = get_main_window()
@@ -285,7 +285,7 @@ def delete_extension(ext_id: str, cascade: bool = False,
 | `main.py` 里注册菜单 | 覆盖 `config/menu_main_window.json`，callback 指向 entry 模块函数 |
 | `on_enable` 里改主题色 | 覆盖 `style/themes/<theme>/theme.json` |
 | `on_enable` 里创建面板 | entry 模块中创建，并在覆盖后的配置中注册入口 |
-| `ExtensionAPI.get_core_object()` | `from workers.extension_manager import get_main_window` |
+| `ExtensionAPI.get_core_object()` | `from workers.extensibility.extension_manager import get_main_window` |
 | `on_disable` 清理逻辑 | 无对应物；扩展只在进程重启时卸载 |
 
 ---

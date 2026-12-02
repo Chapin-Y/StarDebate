@@ -39,8 +39,8 @@ v2.1.0 新增功能（崩溃定位优化）:
     log_service.join(timeout=5)
 
 依赖:
-  - workers/debug_console/log_manager.py → LogManager
-  - workers/debug_console/chronicle → ActivityChronicle (起居注)
+  - workers/diagnostics/debug_console/log_manager.py → LogManager
+  - workers/diagnostics/debug_console/chronicle → ActivityChronicle (起居注)
   - 所有日志写入由 LogService 进程独占，避免文件竞争
 ============================================================================
 """
@@ -59,10 +59,10 @@ from typing import Optional
 
 
 # ── 日志管理器（由 LogService 进程独占）─────────────────────────────
-from workers.debug_console.log_manager import LogManager
+from workers.diagnostics.debug_console.log_manager import LogManager
 
 # ── 起居注（LogClient 内嵌组件）───────────────────────────────────
-from workers.debug_console.chronicle import ActivityChronicle, ChronicleContext
+from workers.diagnostics.debug_console.chronicle import ActivityChronicle, ChronicleContext
 
 
 # ============================================================================

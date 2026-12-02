@@ -633,7 +633,7 @@ python tools/qss_color_reference.py --json
 
 ## 8. SVG 渲染器主题适配（v2.0 新增）
 
-StarDebate 内置 SVG 渲染器（`components/svg_renderer/`），支持将项目内 SVG 图标按当前主题色自动着色。每个主题通过 `theme.json` 的 `svg_renderer` 字段配置着色方案。
+StarDebate 内置 SVG 渲染器（`components/graphics/svg_renderer/`），支持将项目内 SVG 图标按当前主题色自动着色。每个主题通过 `theme.json` 的 `svg_renderer` 字段配置着色方案。
 
 ### 渲染模式
 
@@ -700,7 +700,7 @@ python tools/check_theme_cards.py            # 常规：断言各区域颜色 ==
 python tools/check_theme_cards.py --stress   # 对抗：给祖先套无选择器背景色，验证自绘免疫
 ```
 
-**应用级 QSS 的硬约束（`components/app_qss.py`）：**
+**应用级 QSS 的硬约束（`components/theme/app_qss.py`）：**
 应用级样式表作用于**所有子孙控件**，因此只允许给顶层窗口设底色：
 
 ```css
@@ -710,7 +710,7 @@ QWidget { background-color: {base}; }                /* 禁止 */
 
 历史上 `StarDebate.py::_apply_global_qss()` 写过裸 `QMainWindow, QWidget { background-color: #1e1e2e }`
 （Catppuccin base 硬编码），它被 `settings.qss` 里的裸 `QWidget` 规则遮蔽多年；一旦清理后者，
-设置页内容区立刻整片变成 `#1e1e2e`（偏紫）。现该逻辑收敛到 `components/app_qss.py`，
+设置页内容区立刻整片变成 `#1e1e2e`（偏紫）。现该逻辑收敛到 `components/theme/app_qss.py`，
 颜色取 `tc()`，并由 `AppConfigManager.apply_style()` 在切换主题后重新应用。
 
 **布局模式：**
@@ -743,7 +743,7 @@ QSS **无法**控制 placeholder 颜色：`QLineEdit::placeholder { color: … }
 `QPalette::PlaceholderText`，该 role 不会随 QSS 的 `color` 派生，也不随祖先样式表重建而重算，
 所以切主题后会停在旧颜色，重启才恢复。
 
-统一解在 `components/placeholder_color.py`：
+统一解在 `components/theme/placeholder_color.py`：
 
 ```python
 apply_placeholder_color(widget)        # 单个控件（新建输入框时调用）

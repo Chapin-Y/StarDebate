@@ -26,7 +26,7 @@ _app = QApplication.instance() or QApplication([])
 
 class TestLoadingButtonWidth(unittest.TestCase):
     def test_spinner_keeps_text_visible(self):
-        from components.loading_button import (
+        from components.widgets.loading_button import (
             SPINNER_DIAMETER, SPINNER_GAP, TEXT_PADDING, LoadingPrimaryPushButton)
         btn = LoadingPrimaryPushButton("检查更新")
         btn.setStyleSheet("* { font-size: 11pt; }")
@@ -40,7 +40,7 @@ class TestLoadingButtonWidth(unittest.TestCase):
         self.assertTrue(btn.is_loading())
 
     def test_width_only_grows(self):
-        from components.loading_button import LoadingPushButton
+        from components.widgets.loading_button import LoadingPushButton
         btn = LoadingPushButton("开始检查")
         btn.set_loading(True)
         w_loading = btn.minimumWidth()
@@ -53,7 +53,7 @@ class TestLoadingButtonWidth(unittest.TestCase):
 
     def test_spinner_does_not_overlap_text(self):
         """回归：圈与自绘文字必须作为一组居中，圈在文字左侧不重叠。"""
-        from components.loading_button import LoadingPrimaryPushButton
+        from components.widgets.loading_button import LoadingPrimaryPushButton
         btn = LoadingPrimaryPushButton("检查更新")
         btn.setStyleSheet("* { font-size: 11pt; }")
         btn.ensurePolished()
@@ -74,7 +74,7 @@ class TestLoadingButtonWidth(unittest.TestCase):
 
 class TestPaintNoThrow(unittest.TestCase):
     def test_paint_all_states(self):
-        from components.loading_button import LoadingPushButton
+        from components.widgets.loading_button import LoadingPushButton
         btn = LoadingPushButton("检查")
         btn.resize(160, 40)
         for loading in (False, True):
@@ -91,7 +91,7 @@ class TestUpdateCheckStops(unittest.TestCase):
     """每个 GitHub 终态都必须让 is_checking 落回 False（否则按钮永久转圈）。"""
 
     def _make_manager(self):
-        from workers.updater.update_manager import UpdateManager
+        from workers.platform.updater.update_manager import UpdateManager
         mgr = UpdateManager(None)
         mgr._integrity_busy = lambda: False
         mgr._show_github_status = lambda *_a, **_k: None
@@ -116,7 +116,7 @@ class TestUpdateCheckStops(unittest.TestCase):
     def test_init_wires_all_terminals(self):
         """生产侧 _init_github_checker 必须把四个终态都接到 _settle_github_check。"""
         import inspect
-        from workers.updater import update_manager as um
+        from workers.platform.updater import update_manager as um
         src = inspect.getsource(um.UpdateManager._init_github_checker)
         for sig in ("update_chain_available", "manifest_update_available",
                     "up_to_date", "check_failed"):
@@ -158,7 +158,7 @@ class TestUpdateCheckStops(unittest.TestCase):
 class TestIntegritySignals(unittest.TestCase):
     def test_task_finished_on_all_exits(self):
         from unittest.mock import MagicMock
-        from workers.integrity import manager as mgr_mod
+        from workers.platform.integrity import manager as mgr_mod
         mgr = mgr_mod.IntegrityManager(None)
         hits = []
         mgr.task_finished.connect(lambda: hits.append(1))
@@ -169,7 +169,7 @@ class TestIntegritySignals(unittest.TestCase):
                 patch.object(mgr_mod, "save_result", lambda *_a, **_k: None), \
                 patch.object(mgr_mod, "export_report", lambda *_a, **_k: ""), \
                 patch.object(mgr, "_close_progress", lambda: None), \
-                patch("workers.integrity.integrity_dialog.IntegrityResultDialog", fake_result_cls):
+                patch("workers.platform.integrity.integrity_dialog.IntegrityResultDialog", fake_result_cls):
             result = {"issues": [], "manifest": {}, "source": "local",
                       "applied": [], "replaced": False, "runtime_ok": True}
             mgr._on_check_finished(result)
@@ -179,7 +179,7 @@ class TestIntegritySignals(unittest.TestCase):
         self.assertEqual(len(hits), 4, f"应有 4 处 task_finished，实得 {len(hits)}")
 
     def test_updater_checking_counts_as_busy(self):
-        from workers.integrity.manager import IntegrityManager
+        from workers.platform.integrity.manager import IntegrityManager
 
         class _U:
             is_checking = True
@@ -189,7 +189,7 @@ class TestIntegritySignals(unittest.TestCase):
         class _MW:
             _updater_mgr = _U()
         mgr.main_window = _MW()
-        with patch("workers.integrity.manager.update_in_progress", lambda: False):
+        with patch("workers.platform.integrity.manager.update_in_progress", lambda: False):
             self.assertTrue(mgr._updater_busy(), "更新检查阶段应计入完整性互斥")
 
 

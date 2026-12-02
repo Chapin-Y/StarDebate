@@ -3,8 +3,8 @@
 
 风险来源（实测）：
 - ``plugins/debate_claw/main.py`` L294/L296 **写入** ``speech_mgr.paragraphs_pro/con``
-- ``workers/star_debate/ui_assembly.py`` L584-587 **捕获**容器对象引用
-- ``workers/stardebate_format/stardebate_editor_manager.py`` L365-385 读取并拷贝
+- ``workers/shell/star_debate/ui_assembly.py`` L584-587 **捕获**容器对象引用
+- ``workers/authoring/stardebate_format/stardebate_editor_manager.py`` L365-385 读取并拷贝
 
 任何一条被破坏都会表现为插件报错或 UI 读到过期数据，故单独成测试。
 """
@@ -12,7 +12,7 @@
 import pytest
 
 from tests.harness.speech_record import FakeMainWindow
-from workers.speech_editor.speech_editor_manager import SpeechEditorManager
+from workers.authoring.speech_editor.speech_editor_manager import SpeechEditorManager
 
 pytestmark = pytest.mark.qt
 

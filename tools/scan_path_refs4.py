@@ -2,7 +2,7 @@
 """第四轮扫描：os.path.join 里分段书写的 workers/<子目录> 与 components/<子目录> 路径。
 
 这类写法不会被 import 改写工具命中，移目录后会让资源定位静默失效
-（实测已有 workers/settings/settings_page_base.py 的 BUILTIN_PAGES_DIR）。
+（实测已有 workers/shell/settings/settings_page_base.py 的 BUILTIN_PAGES_DIR）。
 """
 import os
 import re

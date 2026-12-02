@@ -476,6 +476,6 @@ MVP 阶段不支持：
 
 | 文件 | 说明 |
 |------|------|
-| `workers/stp_installer/` | StarDebate 内置安装器 |
+| `workers/extensibility/stp_installer/` | StarDebate 内置安装器 |
 | `plugin_manager/` | 独立插件开发/打包/管理器 |
 | `docs/plugin_dev_guide.md` | 插件开发 API 文档 |

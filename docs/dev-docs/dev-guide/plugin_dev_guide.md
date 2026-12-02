@@ -96,7 +96,7 @@
 
 ```python
 # my_plugin/main.py
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def on_enable():
     """插件启用时 StarDebate 会自动调用此函数"""
@@ -374,7 +374,7 @@ def collect_config(page_widget):
 **示例**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 _timer = None  # 全局状态
 
@@ -397,7 +397,7 @@ def on_disable():
 
 ## 4. API 参考
 
-> **v4.8.0 新增**：启动安全加载机制 — 核心功能失败自动崩溃退出并弹窗，非核心功能失败自动跳过并在欢迎页显示错误卡片（含进度条、重试、查看日志、超时保护30s）。新增 `components/timeout_progress_loader.py`（通用超时进度条）、`components/error_card.py`（错误卡片组件）。详见 [§4.24 启动安全加载](#424-启动安全加载v480-新增)
+> **v4.8.0 新增**：启动安全加载机制 — 核心功能失败自动崩溃退出并弹窗，非核心功能失败自动跳过并在欢迎页显示错误卡片（含进度条、重试、查看日志、超时保护30s）。新增 `components/widgets/timeout_progress_loader.py`（通用超时进度条）、`components/widgets/error_card.py`（错误卡片组件）。详见 [§4.24 启动安全加载](#424-启动安全加载v480-新增)
 > **v4.7.0 新增**：一辩稿词汇索引升级为结构化数据，支持手动解释 + 来源绑定（资料池/便签）。自定义悬浮卡片（300ms 延迟、400px 宽、主题色高亮 + 加粗、SVG 图标）。详见 [§4.23 一辩稿词汇索引与来源绑定](#423-一辩稿词汇索引与来源绑定v470-新增)
 > **v2.6.0 更新**：起居注 (ActivityChronicle) — 自动活动日志系统。插件加载/卸载、API/AI 调用自动记录成功/失败，标签 `[CRON]`。无需修改插件代码，启动时自动注入。详见 [§4.18 起居注](#418-起居注-activitychroniclev260-新增) | 完整文档见 `docs/log/起居注说明.md`
 > **v1.0.0 新增**：`api.create_button()` — 插件可创建 StarButton 自定义按钮控件，替代 Qt 原生 QPushButton，支持 6 种排布、5 种占比、自动尺寸、主题自适应（见 [4.17d](#417d-自定义按钮-v100-新增)）
@@ -413,7 +413,7 @@ def on_disable():
 所有 API 通过 `get_api()` 函数获取：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 api = get_api()
 ```
 
@@ -951,7 +951,7 @@ config = api.get_api_config()
 > 五个服务商分桶存储。`load_api_config()` / `get_api_config()` 始终返回**活动服务商**
 > 的扁平视图（`api_url` / `api_key` / `model` 为当前选中服务商的值），
 > 插件与 Worker 消费端无需任何改动。服务商预设注册表位于
-> `workers/settings/api_providers.py`，新增服务商只需在该表登记。
+> `workers/shell/settings/api_providers.py`，新增服务商只需在该表登记。
 
 
 ---
@@ -1058,7 +1058,7 @@ if success:
 **示例 1：基础调用**
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 api = get_api()
 
 result = api.call_ai(
@@ -1182,7 +1182,7 @@ NavBarManager                      ← 管理器：构建/刷新/禁用导航栏
 **示例（使用 SVG 图标）**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def open_timer():
     from plugins.debate_timer.main import show_timer
@@ -1287,7 +1287,7 @@ TitleBar (标题栏+菜单栏融合, 42px)   ← ★ v2.0 融合后
 
 > **v6.1.9 更新**：TitleBar 新增 `icon_path` 参数，支持加载 PNG 图片作为标题栏图标（缩放 22×22）。`__init__` 签名：`TitleBar(parent, title, icon: str = "★", icon_path: str = "")`。`icon_path` 非空且文件存在时优先显示图片，回退到文字。
 >
-> 当前使用时已传入 `icon_path="icon/common/main.png"`（`workers/star_debate/ui_assembly.py:50`）。
+> 当前使用时已传入 `icon_path="icon/common/main.png"`（`workers/shell/star_debate/ui_assembly.py:50`）。
 
 **注册表项类型**：
 
@@ -1318,7 +1318,7 @@ TitleBar (标题栏+菜单栏融合, 42px)   ← ★ v2.0 融合后
 **示例**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def open_statistics():
     from my_plugin.stats import show_stats
@@ -1438,7 +1438,7 @@ def on_enable():
 **示例 1：右侧面板（计时器，自定义宽度）**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 from PyQt5.QtWidgets import QFrame, QVBoxLayout, QLabel, QPushButton
 
 def create_timer_panel():
@@ -1492,7 +1492,7 @@ def on_enable():
 **示例 2：中心面板（数据分析）**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel
 
 def create_analysis_panel():
@@ -1673,7 +1673,7 @@ def on_enable():
 #### 基本用法
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 class MyTrainingManager:
     """自定义训练管理器"""
@@ -1992,7 +1992,7 @@ def on_my_panel_shown():
 通过 `get_manager()` 获取 `PluginManager`，再用 `get_plugin(id).call()` 安全调用：
 
 ```python
-from workers.plugin_manager import get_manager
+from workers.extensibility.plugin_manager import get_manager
 
 mgr = get_manager()
 info = mgr.get_plugin("debate_claw")
@@ -2518,7 +2518,7 @@ SvgRenderer 是 StarDebate 内置的 SVG 图标渲染引擎，支持单色/双�
 #### 直接导入（无需 API 封装）
 
 ```python
-from components.svg_renderer import SvgRenderer
+from components.graphics.svg_renderer import SvgRenderer
 ```
 
 > SvgRenderer 是全局单例，应用启动时自动初始化，插件无需调用 `init()`。
@@ -2609,8 +2609,8 @@ api.on("theme_changed", lambda name: SvgRenderer.set_theme(name) or SvgRenderer.
 import os
 from PyQt5.QtWidgets import QPushButton
 from PyQt5.QtGui import QIcon
-from components.svg_renderer import SvgRenderer
-from workers.plugin_manager import get_api
+from components.graphics.svg_renderer import SvgRenderer
+from workers.extensibility.plugin_manager import get_api
 
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -2940,7 +2940,7 @@ def process_batch(items: list):
 **插入位置**：
 ```python
 # ✅ 推荐：使用项目内置的 monitored_api_post()
-from workers.common import monitored_api_post
+from workers.platform.common import monitored_api_post
 
 # 自动记录：端点、方法、状态码、耗时、请求/响应摘要
 response = monitored_api_post(
@@ -3290,7 +3290,7 @@ btn.setEnabled(False)  # 自动显示半透明置灰状态
 import os
 from PyQt5.QtWidgets import QPushButton, QVBoxLayout, QWidget
 from PyQt5.QtGui import QIcon
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def on_enable():
     api = get_api()
@@ -3352,7 +3352,7 @@ def build_tool_panel():
 
 def refresh_toolbar():
     """主题切换后重绘按钮图标"""
-    from components.svg_renderer import SvgRenderer
+    from components.graphics.svg_renderer import SvgRenderer
     SvgRenderer.clear_cache()
 
     api = get_api()
@@ -3622,7 +3622,7 @@ for name, info in defs.items():
 ### 完整使用示例
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 api = get_api()
 
 def on_search_trigger():
@@ -3683,7 +3683,7 @@ size_info = api.get_panel_size(panel_title: str = None, panel_index: int = 0) ->
 **使用示例**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def on_enable():
     api = get_api()
@@ -3745,14 +3745,14 @@ def on_some_action():
 
 #### 4.23.2 绑定弹窗
 
-`workers/speech_editor/bind_source_dialog.py` — `BindSourceDialog`：
+`workers/authoring/speech_editor/bind_source_dialog.py` — `BindSourceDialog`：
 - 用户在一辩稿右击选中文字 → 选择「🔗 绑定资料/便签作为来源」
 - 弹窗内可搜索并勾选多个资料/便签，支持手动补充解释
 - 支持多来源绑定（复选框）
 
 #### 4.23.3 悬浮卡片
 
-`workers/speech_editor/hover_card.py` — `HoverCard`：
+`workers/authoring/speech_editor/hover_card.py` — `HoverCard`：
 - 鼠标悬停在已绑定索引词上 300ms 后弹出自定义卡片
 - 固定宽度 400px，最大高度 900px
 - 分区显示：手动解释 / 资料来源 / 便签来源
@@ -3769,10 +3769,10 @@ def on_some_action():
 
 | 文件 | 说明 |
 |------|------|
-| `workers/speech_editor/hover_card.py` | 悬浮卡片组件 |
-| `workers/speech_editor/bind_source_dialog.py` | 绑定弹窗组件 |
-| `workers/speech_editor/speech_editor_widget.py` | SpeechEditor（paintEvent + 自定义 hover） |
-| `workers/speech_editor/speech_editor_manager.py` | 管理器（Source binding, data migration） |
+| `workers/authoring/speech_editor/hover_card.py` | 悬浮卡片组件 |
+| `workers/authoring/speech_editor/bind_source_dialog.py` | 绑定弹窗组件 |
+| `workers/authoring/speech_editor/speech_editor_widget.py` | SpeechEditor（paintEvent + 自定义 hover） |
+| `workers/authoring/speech_editor/speech_editor_manager.py` | 管理器（Source binding, data migration） |
 | `icon/index/has_material.svg` | 有来源绑定的词前小图标 |
 
 ### 4.24 启动安全加载 (v4.8.0 新增)
@@ -3790,10 +3790,10 @@ def on_some_action():
 
 | 文件 | 说明 |
 |------|------|
-| `components/timeout_progress_loader.py` | 通用超时进度条组件(TimeoutProgressLoader + MultiProgressLoader, 默认30s超时) |
-| `components/error_card.py` | 错误卡片组件(ErrorCardWidget, 内嵌欢迎页欢迎语下方) |
+| `components/widgets/timeout_progress_loader.py` | 通用超时进度条组件(TimeoutProgressLoader + MultiProgressLoader, 默认30s超时) |
+| `components/widgets/error_card.py` | 错误卡片组件(ErrorCardWidget, 内嵌欢迎页欢迎语下方) |
 | `style/themes/notion_dark/error_card.qss` | 错误卡片 QSS 样式 |
-| `workers/crash_monitor/crash_monitor.py` | CrashPopup 支持 `startup_failures` 参数；新增 `show_startup_failure_dialog()` |
+| `workers/platform/crash_monitor/crash_monitor.py` | CrashPopup 支持 `startup_failures` 参数；新增 `show_startup_failure_dialog()` |
 
 #### 4.24.3 错误卡片功能
 
@@ -3949,7 +3949,7 @@ context = _build_project_context(api)
 
 ```python
 # 通过 SpeechEditorManager 打开
-from workers.speech_editor.export_preview_dialog import ExportPreviewDialog
+from workers.authoring.speech_editor.export_preview_dialog import ExportPreviewDialog
 
 mgr = api.get_speech_editor_manager()  # 假设 API 提供
 mgr._on_open_export_preview()          # 打开弹窗
@@ -3958,7 +3958,7 @@ mgr._on_open_export_preview()          # 打开弹窗
 或在插件中直接使用：
 
 ```python
-from workers.speech_editor.export_preview_dialog import ExportPreviewDialog
+from workers.authoring.speech_editor.export_preview_dialog import ExportPreviewDialog
 
 content = api.get_speech_content("pro")  # 获取一辩稿内容
 dlg = ExportPreviewDialog(content, parent_widget)
@@ -3968,7 +3968,7 @@ dlg.exec_()
 #### 4.25.2 编程式导出
 
 ```python
-from workers.speech_editor.export_worker import (
+from workers.authoring.speech_editor.export_worker import (
     export_to_docx,
     export_to_pdf,
     generate_preview_html,
@@ -4010,8 +4010,8 @@ html = generate_preview_html(content, font_name="宋体", font_size=12, ...)
 
 | 文件 | 说明 |
 |------|------|
-| `workers/speech_editor/export_worker.py` | 导出工作器（docx/pdf 生成 + HTML 预览渲染） |
-| `workers/speech_editor/export_preview_dialog.py` | 导出预览弹窗（TitleBar + Ribbon + QWebEngineView） |
+| `workers/authoring/speech_editor/export_worker.py` | 导出工作器（docx/pdf 生成 + HTML 预览渲染） |
+| `workers/authoring/speech_editor/export_preview_dialog.py` | 导出预览弹窗（TitleBar + Ribbon + QWebEngineView） |
 | `style/qss_templates/export_preview.qss` | 弹窗 QSS 模板 |
 | `icon/common/export.svg` | 导出功能 SVG 图标 |
 
@@ -4032,7 +4032,7 @@ html = generate_preview_html(content, font_name="宋体", font_size=12, ...)
 ### 5.1 注册与取消
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def on_debate_opened(data):
     api = get_api()
@@ -4569,9 +4569,9 @@ card = DiffCard(
 | `plugins/debate_claw/workers/diff_widget.py` | DiffCard 组件实现 + 解析函数（支持 `段落` 字段） |
 | `plugins/debate_claw/theme/debate_claw.qss` | 深色主题 DiffCard QSS |
 | `plugins/debate_claw/theme/debate_claw_light.qss` | 浅色主题 DiffCard QSS |
-| `workers/speech_editor/paragraph_manager.py` | 段落切分/重建算法（v5.1 新增） |
-| `workers/speech_editor/speech_editor_manager.py` | 一辩稿编辑器（集成 paragraphs 保存/加载） |
-| `workers/structure/structure_manager.py` | 结构树管理器（节点新增 `slug` 字段 + 右键编辑） |
+| `workers/authoring/speech_editor/paragraph_manager.py` | 段落切分/重建算法（v5.1 新增） |
+| `workers/authoring/speech_editor/speech_editor_manager.py` | 一辩稿编辑器（集成 paragraphs 保存/加载） |
+| `workers/ai/structure/structure_manager.py` | 结构树管理器（节点新增 `slug` 字段 + 右键编辑） |
 
 #### AI System Prompt 指导
 
@@ -4994,7 +4994,7 @@ def build_page(parent_dialog, current_config):
     c1_layout.setSpacing(12)
 
     # 使用 StarCheckBox 替代 QCheckBox
-    from workers.plugin_manager import get_api
+    from workers.extensibility.plugin_manager import get_api
     api = get_api()
     cb1 = api.create_checkbox("启用功能", checked=current_config.get("option1", True))
     c1_layout.addWidget(cb1)
@@ -5207,7 +5207,7 @@ api = get_api()
 spin = api.create_spinbox(value=42, max_value=100, suffix=" 人")
 
 # ✅ 正确 — 直接导入（核心开发用）
-from components.star_spinbox import StarSpinBox
+from components.widgets.star_spinbox import StarSpinBox
 spin = StarSpinBox(value=42, max_value=100, suffix=" 人")
 spin.valueChanged.connect(lambda v: print(f"新值: {v}"))
 layout.addWidget(spin)
@@ -5352,7 +5352,7 @@ from PyQt5.QtWidgets import (
     QScrollArea, QWidget, QHBoxLayout,
 )
 from PyQt5.QtCore import Qt
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 
 def build_example_panel():
@@ -5479,13 +5479,13 @@ def build_example_panel():
 
 ```
 StarDebateApp (QMainWindow, FramelessWindowHint + WA_TranslucentBackground)
-  └── ShadowContainer (components/shadow_container/)   ← 阴影容器
+  └── ShadowContainer (components/widgets/)   ← 阴影容器
       └── QVBoxLayout (margin=15px 为阴影留空间)
           └── shadowContainerContent (solid bg + border-radius:12px)
               └── [title_bar + content_wrapper + status_bar]
 ```
 
-- 主窗口使用 `ShadowContainer` 组件（位于 `components/shadow_container/`）包裹实际内容
+- 主窗口使用 `ShadowContainer` 组件（位于 `components/widgets/`）包裹实际内容
 - 阴影效果通过 `QGraphicsDropShadowEffect` 实现（blurRadius=30, offset(0,6), rgba(0,0,0,100)）
 - 窗口实际尺寸包含 15px 阴影边距，内容区域 = 窗口尺寸 - 30px
 - 最大化时自动禁用阴影并清除圆角
@@ -5502,7 +5502,7 @@ StarDebate 内置本地增量补丁更新系统。插件开发者可通过 `Upda
 
 ```
 StarDebate/
-├── workers/updater/                    # 更新器核心模块
+├── workers/platform/updater/                    # 更新器核心模块
 │   ├── __init__.py                     # 模块导出
 │   ├── update_utils.py                 # 工具函数（版本比较、SHA256、备份管理、EXE 路径路由）
 │   ├── update_checker.py               # 启动时自动检测补丁
@@ -5516,7 +5516,7 @@ StarDebate/
 #### 4.24.2 基本使用
 
 ```python
-from workers.updater import UpdateManager, UpdateChecker
+from workers.platform.updater import UpdateManager, UpdateChecker
 
 # 获取主窗口的更新器实例（已由 StarDebateApp 初始化）
 mgr = main_window._updater_mgr
@@ -5535,7 +5535,7 @@ mgr.show_manual_install()
 update_v5.0.0_to_v5.1.0.zip
 ├── manifest.json          # 必需：版本信息 + 变更清单 + SHA256
 └── files/                 # 所有新增/修改的文件
-    ├── workers/app_config/config_manager.py
+    ├── workers/platform/app_config/config_manager.py
     └── style/themes/notion_dark/main.qss
 ```
 
@@ -5547,8 +5547,8 @@ update_v5.0.0_to_v5.1.0.zip
   "created_at": "2026-06-22",
   "min_app_version": "5.0.0",
   "changes": [
-    {"action": "modify", "path": "workers/app_config/config_manager.py", "sha256": "abc..."},
-    {"action": "add", "path": "workers/updater/updater.py", "sha256": "def..."},
+    {"action": "modify", "path": "workers/platform/app_config/config_manager.py", "sha256": "abc..."},
+    {"action": "add", "path": "workers/platform/updater/updater.py", "sha256": "def..."},
     {"action": "delete", "path": "workers/legacy/old_handler.py"}
   ],
   "release_notes": "## v5.1.0\n- 新增功能\n- 修复问题"
@@ -5562,7 +5562,7 @@ update_v5.0.0_to_v5.1.0.zip
 | `modify` | 修改文件 | 是 |
 | `delete` | 删除文件 | 否 |
 
-> **v6.0.0+ EXE 版注意**：在 EXE 打包环境下（`sys.frozen=True`），所有 `.py` 源文件存放于 `src/` 子目录。更新器会自动检测 EXE 环境，在 `apply_new_files()` 和 `execute_deletes()` 中为 `.py` 文件路​​径自动添加 `src/` 前缀。补丁包的 `path` 字段无需特殊处理，仍按**相对于项目根目录**填写（如 `workers/updater/update_utils.py`），更新器会自动路由到正确位置。非 `.py` 文件（config/icon/style 等）不受影响。
+> **v6.0.0+ EXE 版注意**：在 EXE 打包环境下（`sys.frozen=True`），所有 `.py` 源文件存放于 `src/` 子目录。更新器会自动检测 EXE 环境，在 `apply_new_files()` 和 `execute_deletes()` 中为 `.py` 文件路​​径自动添加 `src/` 前缀。补丁包的 `path` 字段无需特殊处理，仍按**相对于项目根目录**填写（如 `workers/platform/updater/update_utils.py`），更新器会自动路由到正确位置。非 `.py` 文件（config/icon/style 等）不受影响。
 
 #### 4.24.4 UpdateManager 公共方法
 
@@ -5580,12 +5580,12 @@ update_v5.0.0_to_v5.1.0.zip
 | `update_cancelled` | 用户取消或更新失败 |
 | `check_cache_updated` | GitHub 检查成功并写入 `config.json` 的 `update_check_cache` 后触发；关于页版本卡片据此就地刷新文案 |
 
-> **检查结果缓存（v6.7+）**：`workers.updater.update_utils` 提供 `get_update_check_cache()` / `write_update_check_cache(is_latest, latest_version)` / `is_update_check_cache_valid()`。缓存字段为 `latest_version`、`is_latest`、`channel`、`checked_version`、`checked_at`；通道（`update_beta_channel`）或当前版本（`version`）变化后旧缓存自动失效，读取函数返回 `None`。
+> **检查结果缓存（v6.7+）**：`workers.platform.updater.update_utils` 提供 `get_update_check_cache()` / `write_update_check_cache(is_latest, latest_version)` / `is_update_check_cache_valid()`。缓存字段为 `latest_version`、`is_latest`、`channel`、`checked_version`、`checked_at`；通道（`update_beta_channel`）或当前版本（`version`）变化后旧缓存自动失效，读取函数返回 `None`。
 
 #### 4.24.5 UpdateChecker（独立使用）
 
 ```python
-from workers.updater import UpdateChecker
+from workers.platform.updater import UpdateChecker
 
 checker = UpdateChecker()
 result = checker.scan()  # 扫描根目录
@@ -5616,7 +5616,7 @@ if result:
 #### 4.24.6 update_utils 公共工具函数
 
 ```python
-from workers.updater import (
+from workers.platform.updater import (
     get_project_root,              # 项目根目录路径
     get_config_version,            # 读取当前版本号
     compare_versions(v1, v2),      # 比较版本号 (1/0/-1)
@@ -5645,7 +5645,7 @@ from workers.updater import (
 #### 4.24.7 UI 对话框组件
 
 ```python
-from workers.updater import (
+from workers.platform.updater import (
     UpdateFoundDialog,       # 发现更新的确认弹窗
     UpdateProgressDialog,    # 更新进度面板
     UpdateSuccessToast,      # 更新成功通知 toast
@@ -5860,7 +5860,7 @@ word_counter/
 **main.py**：
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 def on_speech_saved(side):
     api = get_api()
@@ -5919,7 +5919,7 @@ report_exporter/
 import json
 import os
 from datetime import datetime
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 
 PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -5995,7 +5995,7 @@ def on_enable():
 # keyword_analyzer.py
 """分析双方一辩稿中的关键词使用频率"""
 
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 from collections import Counter
 
 def analyze_keywords():
@@ -6152,7 +6152,7 @@ class MyDialog(QDialog):
         )
 
 def show_my_dialog():
-    from workers.plugin_manager import get_api
+    from workers.extensibility.plugin_manager import get_api
     api = get_api()
     dialog = MyDialog(api.mw)  # api.mw 是主窗口引用
     dialog.exec_()
@@ -6281,7 +6281,7 @@ result = api.call_ai(
 ## 附录：API 速查表
 
 ```python
-from workers.plugin_manager import get_api
+from workers.extensibility.plugin_manager import get_api
 api = get_api()
 
 # ── 基本信息 ──
@@ -6412,7 +6412,7 @@ def on_disable(): ...          # 禁用时调用（可选）
 ### 架构概览
 
 ```
-workers/training/
+workers/debate/training/
 ├── __init__.py              # 注册表 + discover_sub_features() 自动扫描
 ├── training_manager.py      # 面板框架 + 入口页自动排版 + 子功能委托
 ├── quick_quiz/              # 子功能 1：快速刷题
@@ -6428,7 +6428,7 @@ workers/training/
 每个子功能文件夹的 `__init__.py` 必须定义以下内容：
 
 ```python
-# workers/training/<your_feature>/__init__.py
+# workers/debate/training/<your_feature>/__init__.py
 
 SUB_FEATURE_INFO = {
     "id": "my_feature",                    # 唯一标识
@@ -6475,9 +6475,9 @@ class MyFeatureManager:
 ### 自动发现 API
 
 ```python
-from workers.training import discover_sub_features
-from workers.training import get_sub_features
-from workers.training import get_sub_feature
+from workers.debate.training import discover_sub_features
+from workers.debate.training import get_sub_features
+from workers.debate.training import get_sub_feature
 
 # 扫描所有子功能目录
 features = discover_sub_features()  # -> {id: {info, get_manager, module_path}}
@@ -6490,7 +6490,7 @@ for info in get_sub_features():
 f = get_sub_feature("quick_quiz")
 ```
 
-系统启动时，`TrainingManager.build_panel()` 自动调用 `discover_sub_features()`，扫描 `workers/training/` 下所有子目录，发现 `SUB_FEATURE_INFO` 后：
+系统启动时，`TrainingManager.build_panel()` 自动调用 `discover_sub_features()`，扫描 `workers/debate/training/` 下所有子目录，发现 `SUB_FEATURE_INFO` 后：
 1. 动态生成入口页面卡片
 2. 动态生成标题栏历史按钮
 3. 实例化对应的管理器并构建子页面
@@ -6499,7 +6499,7 @@ f = get_sub_feature("quick_quiz")
 
 只需两步，无需修改 TrainingManager：
 
-1. 创建 `workers/training/<新功能>/` 文件夹
+1. 创建 `workers/debate/training/<新功能>/` 文件夹
 2. 编写 `__init__.py`（定义 `SUB_FEATURE_INFO` + `get_manager_class()`）
 3. 编写管理器类（实现 `build_pages(stack)`）
 
@@ -6574,7 +6574,7 @@ primary_ciphertext 解密后:
 
 ```python
 # 导入编译器
-from workers.stardebate_format import StardebateCompiler
+from workers.authoring.stardebate_format import StardebateCompiler
 
 # 检测文件是否是 .stardebate 格式
 compiler = StardebateCompiler()

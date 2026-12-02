@@ -2,8 +2,8 @@
 ============================================================================
 StarDebateApp 通过多重继承组合三个职责：
   1. 管理器实例化与生命周期管理（本文件 __init__）
-  2. UI 面板组装（UIAssemblyMixin → workers/star_debate/ui_assembly.py）
-  3. 跨模块胶水代码（GlueCodeMixin → workers/star_debate/glue.py）
+  2. UI 面板组装（UIAssemblyMixin → workers/shell/star_debate/ui_assembly.py）
+  3. 跨模块胶水代码（GlueCodeMixin → workers/shell/star_debate/glue.py）
 
 所有功能逻辑和 UI 构建已模块化至 workers/ 目录。
 
@@ -24,71 +24,71 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QIcon
 
 # ── 配置路径统一解析（持久化配置 vs 打包资源）───────────────────
-from workers.app_config import get_config_path, get_packaged_path
+from workers.platform.app_config import get_config_path, get_packaged_path
 
 # ── 主窗口拆分的两个 Mixin ────────────────────────────────────────────
-from workers.star_debate.ui_assembly import UIAssemblyMixin
-from workers.star_debate.glue import GlueCodeMixin
+from workers.shell.star_debate.ui_assembly import UIAssemblyMixin
+from workers.shell.star_debate.glue import GlueCodeMixin
 
 # ── 插件系统 ──────────────────────────────────────────────────────────
-from workers.plugin_manager import get_manager as _get_plugin_manager
-from workers.plugin_manager.plugin_api import PluginSafeAPI
+from workers.extensibility.plugin_manager import get_manager as _get_plugin_manager
+from workers.extensibility.plugin_manager.plugin_api import PluginSafeAPI
 
 # ── 功能模块管理器（在 _setup_ui 之前创建）──────────────────────────
-from workers.app_config import AppConfigManager
-from workers.ai_analysis import AIAnalysisManager
-from workers.cross_examination import CrossExaminationManager, AcceptExaminationManager
-from workers.speech_writer import SpeechWriterManager
-from workers.ai_expand import AIExpandManager
-from workers.framework import FrameworkManager
-from workers.notes import NotesManager
-from workers.training import TrainingManager
-from workers.tournament import TournamentManager
-from workers.material_pool import MaterialPoolManager
-from workers.nav_bar import NavBarManager, NavRegistry
-from workers.top_nav import TopNavManager, TopNavRegistry
-from workers.project_explorer import ProjectExplorerManager
-from workers.plugin_panel import PluginPanelManager
-from workers.common import FlowLayout
+from workers.platform.app_config import AppConfigManager
+from workers.ai.analysis import AIAnalysisManager
+from workers.debate.cross_examination import CrossExaminationManager, AcceptExaminationManager
+from workers.authoring.speech_writer import SpeechWriterManager
+from workers.ai.expand import AIExpandManager
+from workers.ai.framework import FrameworkManager
+from workers.materials.notes import NotesManager
+from workers.debate.training import TrainingManager
+from workers.debate.tournament import TournamentManager
+from workers.materials.material_pool import MaterialPoolManager
+from workers.shell.nav_bar import NavBarManager, NavRegistry
+from workers.shell.top_nav import TopNavManager, TopNavRegistry
+from workers.shell.project_explorer import ProjectExplorerManager
+from workers.extensibility.plugin_panel import PluginPanelManager
+from workers.platform.common import FlowLayout
 
 # ── 扩展包管理器 ────────────────────────────────────────────────────
-from workers.extension_manager import get_manager as _get_ext_manager
-from workers.extension_manager import set_main_window as _set_ext_main_window
+from workers.extensibility.extension_manager import get_manager as _get_ext_manager
+from workers.extensibility.extension_manager import set_main_window as _set_ext_main_window
 
 # ── 日志客户端（轻量，通过队列发送到独立 LogService 进程）───────────
 from star_debate_log import LogClient
 
 # ── 崩溃监控 + stderr 重定向（stderr 直写文件，崩溃安全）──────────
-from workers.crash_monitor import start_crash_monitor, StderrToLogRedirector
-from workers.crash_monitor import show_startup_failure_dialog as _show_startup_failure_dialog
+from workers.platform.crash_monitor import start_crash_monitor, StderrToLogRedirector
+from workers.platform.crash_monitor import show_startup_failure_dialog as _show_startup_failure_dialog
 
 # ── 错误卡片组件 ────────────────────────────────────────────────────
-from components.error_card import ErrorCardWidget
+from components.widgets.error_card import ErrorCardWidget
 import traceback as _tb_module
 
 # ── 调试监视管理器（钩子投递到日志队列）───────────────────────────
 try:
-    from workers.debug_console.debug_monitor_manager import DebugMonitorManager
+    from workers.diagnostics.debug_console.debug_monitor_manager import DebugMonitorManager
 except ImportError:
     DebugMonitorManager = None  # debug_console 未打包时跳过
 
 # ── .stardebate 编辑器管理器 ────────────────────────────────────────
-from workers.stardebate_format import StardebateEditorManager, StardebateModulePanel
+from workers.authoring.stardebate_format import StardebateEditorManager, StardebateModulePanel
 
 # ── 快捷键管理器（v3.0.0 新增）─────────────────────────────────
-from workers.shortcuts import ShortcutManager
+from workers.shell.shortcuts import ShortcutManager
 
 # ── 撤销/重做协调器 ────────────────────────────────────────
-from components.undo_coordinator import UndoCoordinator
+from components.undo.undo_coordinator import UndoCoordinator
 
 # ── 更新器管理器 ───────────────────────────────────────────
-from workers.updater import UpdateManager
+from workers.platform.updater import UpdateManager
 
 # ── 文件完整性管理器 ─────────────────────────────────────────
-from workers.integrity.manager import IntegrityManager
+from workers.platform.integrity.manager import IntegrityManager
 
 # ── 介绍与引导页管理器 ─────────────────────────────────────
-from workers.welcome_guide import WelcomeGuideManager
+from workers.shell.welcome_guide import WelcomeGuideManager
 
 
 # ============================================================================
@@ -236,7 +236,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         self._plugins_visible: bool = False
         self._plugin_manager = _get_plugin_manager()
         self._plugin_api = PluginSafeAPI()
-        from workers.plugin_manager import set_api as _set_plugin_api
+        from workers.extensibility.plugin_manager import set_api as _set_plugin_api
         _set_plugin_api(self._plugin_api)
         self._plugin_api.set_context(self, "__main__")
         try:
@@ -316,7 +316,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
             failures = [(n, d) for n, d, _ in self._failed_core]
             _show_startup_failure_dialog(
                 self._log_path or "",
-                __import__("components.res_path", fromlist=["get_resource_root"]).get_resource_root(),
+                __import__("components.resources.res_path", fromlist=["get_resource_root"]).get_resource_root(),
                 failures,
             )
             # 退出进程
@@ -478,7 +478,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
             cfg = self._load_api_config()
             ptype = cfg.get("provider_type", "auto")
             if ptype in ("auto", "web"):
-                from workers.web_ai.web_ai_manager import get_web_ai_manager
+                from workers.ai.web.web_ai_manager import get_web_ai_manager
                 wm = get_web_ai_manager()
                 is_auth = wm.is_authenticated("deepseek")
                 btn.setVisible(True)
@@ -501,12 +501,12 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         if btn is None:
             return
 
-        from workers.web_ai.web_ai_manager import get_web_ai_manager
+        from workers.ai.web.web_ai_manager import get_web_ai_manager
         wm = get_web_ai_manager()
 
         # 如果已登录 → 登出
         if wm.is_authenticated("deepseek"):
-            from components.popup_dialog import CustomDialog
+            from components.dialogs.popup_dialog import CustomDialog
             result = CustomDialog.question(
                 self, "确认登出",
                 "确定要清除 DeepSeek 登录状态吗？\n下次使用将需要重新登录。"
@@ -547,14 +547,14 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         else:
             self._update_status("登录失败")
             if error and "未完成" not in error and "取消" not in error:
-                from components.popup_dialog import CustomDialog
+                from components.dialogs.popup_dialog import CustomDialog
                 CustomDialog.warning(self, "登录失败", error)
 
         self._refresh_web_login_btn()
         # 如果设置页打开了，同样刷新
         if hasattr(self, "_web_card_container"):
             try:
-                from workers.settings.pages.api_config import _refresh_web_status
+                from workers.shell.settings.pages.api_config import _refresh_web_status
                 _refresh_web_status(self)
             except Exception:
                 pass
@@ -568,7 +568,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         if not hasattr(self, '_nav_mgr') or self._nav_mgr is None:
             return
         try:
-            from workers.app_config.config_paths import get_config_path
+            from workers.platform.app_config.config_paths import get_config_path
             cfg_path = get_config_path("config/config.json")
             if not os.path.isfile(cfg_path):
                 return
@@ -584,7 +584,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         """从 config.json 读取开发者模式配置，存入 self._disabled_features。"""
         try:
             import json
-            from workers.app_config.config_paths import get_config_path
+            from workers.platform.app_config.config_paths import get_config_path
             cfg_path = get_config_path("config/config.json")
             if os.path.isfile(cfg_path):
                 with open(cfg_path, "r", encoding="utf-8") as f:
@@ -642,7 +642,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
 
     def _show_non_fatal_warning_dialog(self):
         """显示非致命错误警告对话框（可恢复）。"""
-        from components.popup_dialog import CustomDialog
+        from components.dialogs.popup_dialog import CustomDialog
 
         count = len(self._failed_non_core)
         msg = (
@@ -775,7 +775,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
 
     def _reinit_framework(self):
         try:
-            from workers.framework import FrameworkManager
+            from workers.ai.framework import FrameworkManager
             self._framework_mgr = FrameworkManager(self)
             self._framework_mgr.build_ui()
             self._log_client.info("[RETRY] 辩论框架 重试成功")
@@ -830,24 +830,24 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         """放下文件：安装 .stp"""
         if not event.mimeData().hasUrls():
             return
-        from workers.stp_installer.stp_installer import STPInstaller
+        from workers.extensibility.stp_installer.stp_installer import STPInstaller
         installer = STPInstaller(self)
         for url in event.mimeData().urls():
             filepath = url.toLocalFile()
             if not filepath.lower().endswith(".stp"):
                 continue
             if not installer.is_stp_file(filepath):
-                from components.popup_dialog import CustomDialog
+                from components.dialogs.popup_dialog import CustomDialog
                 CustomDialog.warning(self, "拖拽安装失败", "不是有效的 .stp 文件")
                 continue
             # 读取 manifest
             manifest = installer.get_manifest_from_stp(filepath)
             if not manifest:
-                from components.popup_dialog import CustomDialog
+                from components.dialogs.popup_dialog import CustomDialog
                 CustomDialog.warning(self, "拖拽安装失败", "无法读取插件包信息")
                 continue
             # 显示预览对话框
-            from workers.stp_installer.install_preview import STPInstallPreview
+            from workers.extensibility.stp_installer.install_preview import STPInstallPreview
             missing_deps = installer.check_dependencies(manifest)
             conflict = installer.check_conflict(manifest)
             compat_ok, compat_msg = installer.check_version_compatibility(manifest)
@@ -872,7 +872,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
                     if hasattr(self, '_train_mgr'):
                         self._train_mgr.refresh_sub_features_ui()
             else:
-                from components.popup_dialog import CustomDialog
+                from components.dialogs.popup_dialog import CustomDialog
                 CustomDialog.warning(self, "拖拽安装失败",
                                     result.get("error", "未知错误"))
 
@@ -961,7 +961,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
     def _open_settings_dialog(self):
         """打开设置对话框"""
         try:
-            from workers.settings import SettingsDialog
+            from workers.shell.settings import SettingsDialog
             ver = self._app_cfg.get_app_version()
             dlg = SettingsDialog(self, app_version=ver, theme_change_callback=self._app_cfg.switch_theme)
             # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
@@ -1047,7 +1047,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
 
     def _init_logging_startup(self):
         """记录启动信息到日志服务。"""
-        from components.res_path import get_resource_root
+        from components.resources.res_path import get_resource_root
         project_root = get_resource_root()
 
         self._log_client.info("═══ StarDebate 启动 ═══")
@@ -1088,7 +1088,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         标签: [CRON]
         """
         try:
-            from workers.debug_console.chronicle import install_chronicle
+            from workers.diagnostics.debug_console.chronicle import install_chronicle
             self._chronicle_refs = install_chronicle(self._log_client)
         except ImportError:
             self._chronicle_refs = {}
@@ -1118,7 +1118,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         [桥接] M3: NativeChronicleBridge (重大事件 → CRON context)
         """
         try:
-            from workers.debug_console.native import (
+            from workers.diagnostics.debug_console.native import (
                 NativeEventManager, install_native_hooks,
                 NativeThreadMonitor, NativeResourceMonitor,
                 NativeChronicleBridge,
@@ -1133,7 +1133,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
             return
 
         try:
-            from components.res_path import get_resource_root
+            from components.resources.res_path import get_resource_root
             project_root = get_resource_root()
             self._native_event_mgr = NativeEventManager(
                 project_root,
@@ -1210,7 +1210,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         监视钩子通过队列投递到 LogService，队列满/断时自动降级
         为文件直写（由 LogClient 内部的 _emergency_write 处理）。
         """
-        from components.res_path import get_resource_root
+        from components.resources.res_path import get_resource_root
         project_root = get_resource_root()
         if DebugMonitorManager is not None:
             self._monitor_mgr = DebugMonitorManager.instance(project_root)
@@ -1306,7 +1306,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         try:
             current_pid = os.getpid()
             log_path = self._log_path or ""
-            from components.res_path import get_resource_root
+            from components.resources.res_path import get_resource_root
             project_root = get_resource_root()
             self._crash_monitor_event, self._crash_monitor_process = start_crash_monitor(
                 current_pid, log_path, project_root
@@ -1389,7 +1389,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         # ── 5. 卸载起居注钩子 ────────────────────────────────
         try:
             if hasattr(self, '_chronicle_refs') and self._chronicle_refs:
-                from workers.debug_console.chronicle import uninstall_chronicle
+                from workers.diagnostics.debug_console.chronicle import uninstall_chronicle
                 uninstall_chronicle(self._chronicle_refs)
         except Exception:
             pass
@@ -1432,7 +1432,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         # ── 11. 卸载底层事件钩子 ──────────────────────────────
         try:
             if hasattr(self, '_native_hook_refs') and self._native_hook_refs:
-                from workers.debug_console.native import uninstall_native_hooks
+                from workers.diagnostics.debug_console.native import uninstall_native_hooks
                 uninstall_native_hooks(self._native_hook_refs)
         except Exception:
             pass

@@ -126,7 +126,7 @@ def main():
 
     app = QApplication(sys.argv)
 
-    from workers.updater.github_update_dialog import GitHubUpdateDialog
+    from workers.platform.updater.github_update_dialog import GitHubUpdateDialog
     dlg = GitHubUpdateDialog(None, make_chain(scenario))
 
     if smoke:

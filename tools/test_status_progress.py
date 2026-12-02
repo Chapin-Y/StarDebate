@@ -1,6 +1,6 @@
 """状态栏下载进度显示 — 回归测试 / 预览工具。
 
-验证两处修复（均在 workers/star_debate/ui_assembly.py）：
+验证两处修复（均在 workers/shell/star_debate/ui_assembly.py）：
   1. 下载进度条宽度为 320px（原 160px，扩展为两倍）
   2. 字节数标签宽度按运行时真实字体测量，不再被全局 QSS 的 11pt 字体截断
      （原实现 setFixedWidth(120) 是按 9pt 估算的，实际渲染成 "18.9 KB/79." ）
@@ -36,7 +36,7 @@ from PyQt5.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
 
-from workers.star_debate.ui_assembly import UIAssemblyMixin
+from workers.shell.star_debate.ui_assembly import UIAssemblyMixin
 
 PROGRESS_BAR_WIDTH = 320  # 规格值：160px 的两倍
 
@@ -70,7 +70,7 @@ def load_theme_qss(theme_name: str) -> str:
 
     复用 AppConfigManager 的两个 staticmethod，避免复制替换逻辑。
     """
-    from workers.app_config.config_manager import AppConfigManager
+    from workers.platform.app_config.config_manager import AppConfigManager
 
     theme_dir = os.path.join(PROJECT_ROOT, "style", "themes", theme_name)
     template_dir = os.path.join(PROJECT_ROOT, "style", "qss_templates")

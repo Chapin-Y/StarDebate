@@ -8,7 +8,7 @@
 
 | 项目 | 说明 |
 |------|------|
-| **位置** | `components/star_spinbox/`（通用组件，与 StarCheckBox 同级） |
+| **位置** | `components/widgets/`（通用组件，与 StarCheckBox 同级） |
 | **替代** | Qt 原生 `QSpinBox` / `QDoubleSpinBox` |
 | **变体** | `StarSpinBox` (int) + `StarDoubleSpinBox` (double) |
 | **图标** | `icon/spinbox/` 下的上/下三角 SVG |
@@ -269,7 +269,7 @@ pressDown ──400ms──▶ 首次触发 ──80ms──▶ 连续触发 ─
 ## 十、文件结构
 
 ```
-components/star_spinbox/             # ★ 通用组件目录
+components/widgets/             # ★ 通用组件目录
 ├── __init__.py                      # 导出 StarSpinBox, StarDoubleSpinBox
 └── star_spinbox.py                  # 主体代码 (~450行)
 
@@ -294,7 +294,7 @@ icon/spinbox/                        # ★ 已有图标
 ## 十一、使用示例
 
 ```python
-from components.star_spinbox import StarSpinBox, StarDoubleSpinBox
+from components.widgets.star_spinbox import StarSpinBox, StarDoubleSpinBox
 
 # 模式 A (默认): 右侧竖直按钮
 spin1 = StarSpinBox(value=42, min_value=0, max_value=100,

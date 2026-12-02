@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """paragraph_manager 纯函数的 golden 回归
 
-`workers/speech_editor/paragraph_manager.py` 是对外契约（被 plugins/debate_claw
+`workers/authoring/speech_editor/paragraph_manager.py` 是对外契约（被 plugins/debate_claw
 直接 import），路径与 6 个公开函数签名冻结不动。本测试锁定其输出，防止阶段 1
 在 manager 侧改动调用方式时把语义带偏。
 """
@@ -12,7 +12,7 @@ import os
 import pytest
 
 from tests.harness.speech_record import leaf_slugs_from_tree
-from workers.speech_editor.paragraph_manager import (
+from workers.authoring.speech_editor.paragraph_manager import (
     find_paragraph_by_id,
     get_paragraph_context,
     rebuild_content_from_paragraphs,

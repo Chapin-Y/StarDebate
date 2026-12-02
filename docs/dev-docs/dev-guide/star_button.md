@@ -1,6 +1,6 @@
 # StarButton 自定义按钮组件
 
-**版本**：v1.0.0 | **文件位置**：`components/star_button/`
+**版本**：v1.0.0 | **文件位置**：`components/widgets/`
 
 替代 Qt 原生 QPushButton，提供 6 种排布模式、5 种占比模式、自动尺寸、竖排文字、可勾选、主题自适应绘制。
 
@@ -118,7 +118,7 @@ StarButton(
 
 ### 基础按钮
 ```python
-from components.star_button import StarButton
+from components.widgets.star_button import StarButton
 
 btn = StarButton("搜索", parent=self)
 btn.clicked.connect(self.on_search)
@@ -131,7 +131,7 @@ btn = StarButton("保存", icon="icon/save.svg", layout_mode="h_left")
 
 ### Accent 主题色按钮
 ```python
-from components.theme_colors import tc
+from components.theme.theme_colors import tc
 
 btn = StarButton("保存", accent=tc("accent_blue"))
 ```

@@ -31,7 +31,7 @@
 - **外壳保留**：`SettingsDialog` 仍是 `QDialog` + 自定义 `TitleBar` + footer（测试连接 / 取消 / 保存），页面发现、延迟构建、`SizeAwareStackedWidget`、`ContentSizedScrollArea`、窗口/最大化双套高度钳制、`nativeEvent` 边框缩放全部沿用原实现。
 - **左侧导航**：Fluent `NavigationInterface`，脱离 `FluentWindow` 独立挂在原 `_nav_container` 内，固定宽度 200px。
 - **页面内容**：7 个内置页全部使用 `SettingCardGroup` / `SettingCard` 行式布局。
-- **公共基建**：`workers/settings/fluent/` 统一提供主题桥接、图标、控件工厂与导航封装。
+- **公共基建**：`workers/shell/settings/fluent/` 统一提供主题桥接、图标、控件工厂与导航封装。
 
 ```
 SettingsDialog
@@ -49,7 +49,7 @@ SettingsDialog
 ## 2. 目录与文件
 
 ```
-workers/settings/
+workers/shell/settings/
 ├── settings_dialog.py          # 外壳：导航、页面切换、保存、高度钳制
 ├── settings_page_base.py       # 页面注册表 + SettingsPageInfo（含 ui_kit）
 ├── fluent/
@@ -111,7 +111,7 @@ def collect_config(page_widget: QWidget) -> dict: ...
 ### 4.1 SettingsPageBase
 
 ```python
-from workers.settings.fluent import SettingsPageBase, switch_row
+from workers.shell.settings.fluent import SettingsPageBase, switch_row
 
 class MyPage(SettingsPageBase):
     def __init__(self, parent_dialog, current_config):
@@ -160,7 +160,7 @@ button_row(icon, title, description, text, primary)        # 读 .button / 连 .
 ### 4.4 只读信息行
 
 ```python
-from workers.settings.fluent import info_row
+from workers.shell.settings.fluent import info_row
 group.addSettingCard(info_row("about.svg", "应用版本", "6.6.0"))
 ```
 
@@ -311,7 +311,7 @@ darkdetect/
 
 ## 13. 文件完整性（关于页）
 
-入口位于「设置 → 关于 → 文件完整性」，仅 `sys.frozen` 环境可用。实现拆分为 `workers/integrity/`：`scanner.py` 负责纯本地清单扫描，`cloud.py` 按当前版本 tag 获取 manifest，`repairer.py` 负责留档与逐文件替换，`workers.py` 运行后台线程，`manager.py` 管互斥与生命周期。
+入口位于「设置 → 关于 → 文件完整性」，仅 `sys.frozen` 环境可用。实现拆分为 `workers/platform/integrity/`：`scanner.py` 负责纯本地清单扫描，`cloud.py` 按当前版本 tag 获取 manifest，`repairer.py` 负责留档与逐文件替换，`workers.py` 运行后台线程，`manager.py` 管互斥与生命周期。
 
 - 手动检查先扫本地基准；本地全绿后再复核云端，清单变化时以云端结果重扫。自动检查不联网。
 - 用户态路径由 `update_utils.USER_STATE_PATHS` / `USER_STATE_PREFIXES` 保护，`plugins/` 与 `extensions/` 不参与覆盖或删除；发布排除集合必须与自检脚本保持一致。

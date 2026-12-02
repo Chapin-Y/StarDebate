@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """重构安全网 harness：锁定 speech_editor 现有的落盘/读取语义
 
-段落切分与重建一律调用**真实代码** `workers/speech_editor/paragraph_manager.py`，
+段落切分与重建一律调用**真实代码** `workers/authoring/speech_editor/paragraph_manager.py`，
 本模块只复刻 manager 里那几行字段装配逻辑，行号锚点如下（基线来自重构前）：
 
 - SpeechEditorManager._load_speech_data   L905-975   字段提取 + 段落兜底 + 异常落空
@@ -18,7 +18,7 @@
 import json
 import os
 
-from workers.speech_editor.paragraph_manager import (
+from workers.authoring.speech_editor.paragraph_manager import (
     split_content_to_paragraphs,
     rebuild_content_from_paragraphs,
 )

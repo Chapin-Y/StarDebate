@@ -281,7 +281,7 @@ Python 标准库依赖:
 
 ```python
 import json
-from workers.stardebate_format import StardebateCompiler
+from workers.authoring.stardebate_format import StardebateCompiler
 
 compiler = StardebateCompiler()
 
@@ -311,7 +311,7 @@ if result["success"]:
 ## 附录 B: 导出示例
 
 ```python
-from workers.stardebate_format import StardebateCompiler
+from workers.authoring.stardebate_format import StardebateCompiler
 
 compiler = StardebateCompiler()
 
