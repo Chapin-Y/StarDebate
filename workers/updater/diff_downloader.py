@@ -106,17 +106,29 @@ class ManifestScanWorker(QThread):
 
     # 扫描完成: {"manifest":..., "release":..., "needed":[...], "needed_bytes":int,
     #            "deleted":[...], "total_files":int, "zip_size":int, "unchanged":int}
+    scan_progress = pyqtSignal(int, int)   # (已哈希条目数, 待哈希条目总数)
     scan_finished = pyqtSignal(object)
     scan_failed = pyqtSignal(str)
+
+    _PROGRESS_INTERVAL = 0.1   # 进度节流：100ms 内最多 emit 一次
 
     def __init__(self, release_info: dict, manifest_url: str, parent=None):
         super().__init__(parent)
         self._release_info = release_info
         self._manifest_url = manifest_url
         self._cancelled = False
+        self._last_progress_at = 0.0
 
     def stop(self):
         self._cancelled = True
+
+    def _emit_progress(self, done: int, total: int, force: bool = False) -> None:
+        """时间节流发送扫描进度；force=True 无条件发送（首帧/末帧不丢）。"""
+        now = time.monotonic()
+        if not force and now - self._last_progress_at < self._PROGRESS_INTERVAL:
+            return
+        self._last_progress_at = now
+        self.scan_progress.emit(done, total)
 
     def run(self):
         try:
@@ -133,8 +145,13 @@ class ManifestScanWorker(QThread):
             self.scan_failed.emit(f"manifest 校验失败: {err}")
             return
 
+        def on_hash_progress(done: int, total: int) -> None:
+            # 首帧（done==0，先告知总数）与末帧（done==total）必须送达
+            self._emit_progress(done, total, force=done in (0, total))
+
         try:
-            diff = compute_needed_files(manifest, get_project_root())
+            diff = compute_needed_files(manifest, get_project_root(),
+                                        on_hash_progress)
             deleted = compute_deleted_files(manifest, get_project_root())
         except Exception as e:
             logger.error("本地差异扫描失败", exc_info=True)

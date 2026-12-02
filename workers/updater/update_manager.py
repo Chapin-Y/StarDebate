@@ -131,6 +131,10 @@ class UpdateManager(QObject):
         self._manifest_scan: dict | None = None      # 差异扫描结果
         self._manifest_scan_worker = None            # ManifestScanWorker
         self._manifest_dl_worker = None              # DiffDownloadWorker
+        # manifest 差异扫描（全量哈希本地文件）进行中。
+        # 不能用 _github_updating：它在检查终态就已为 False，而扫描还在跑；
+        # 也不能复用 _github_updating，因为 _start_manifest_download 拿它做入口守卫。
+        self._manifest_scanning = False
         # 启动早期预加载 GitHubUpdateChecker（含 PyQt5.QtNetwork 的 C 扩展加载），
         # 避免用户首次点「检查更新」/「更新尝鲜」时才在按钮回调里加载模块。
         # 失败仅降级 GitHub 在线更新，本地补丁更新不受影响。
@@ -152,6 +156,15 @@ class UpdateManager(QObject):
         """是否有 GitHub 更新检查在飞（含启动 3 秒后的自动检查）。"""
         return bool(self._github_checking)
 
+    @property
+    def is_manifest_scanning(self) -> bool:
+        """是否在比对本地文件（manifest 全量哈希扫描）。
+
+        供完整性检查等模块做并发互斥：扫描阶段两个旧标志都是 False，
+        不单独暴露就会让两条哈希线程同时跑。
+        """
+        return bool(self._manifest_scanning)
+
     # ── 监视钩子快捷方法 ────────────────────────────────────────────
     def _monitor(self, event: str, detail: str = ""):
         """发送监视钩子到日志系统（不阻塞）。"""
@@ -163,6 +176,9 @@ class UpdateManager(QObject):
         logger.info(f"[monitor] updater.{event} → {detail}")
 
     def _integrity_busy(self) -> bool:
+        # 差异扫描也是全量哈希，必须与完整性检查/修复互斥
+        if self._manifest_scanning:
+            return True
         integrity = getattr(self._main_window, "_integrity_mgr", None)
         if integrity is not None and integrity.busy:
             return True
@@ -377,23 +393,37 @@ class UpdateManager(QObject):
         if latest_ver:
             self._write_check_cache(False, latest_ver)
 
-        self._show_github_status("正在检查更新（比对本地文件）...", is_progress=True)
+        self._show_github_busy("正在检查更新（比对本地文件）...")
         self._monitor("manifest.check", f"发现 v{latest_ver}，开始差异扫描")
 
         from .diff_downloader import ManifestScanWorker
         self._manifest_rel = rel
+        self._manifest_scanning = True
         self._manifest_scan_worker = ManifestScanWorker(rel, rel["manifest_url"], self)
+        self._manifest_scan_worker.scan_progress.connect(self._on_manifest_scan_progress)
         self._manifest_scan_worker.scan_finished.connect(self._on_manifest_scan_finished)
         self._manifest_scan_worker.scan_failed.connect(self._on_manifest_scan_failed)
         self._manifest_scan_worker.start()
 
+    def _on_manifest_scan_progress(self, done: int, total: int) -> None:
+        """差异扫描进度：按实际待哈希条目数推进，不带字节信息。"""
+        if total <= 0:
+            # 无需哈希任何条目（极端情形）→ 直接视为完成，等 scan_finished 接管
+            self._show_github_steps("正在检查更新（比对本地文件）...", 1, 1)
+            return
+        self._show_github_steps(
+            f"正在检查更新（比对本地文件）... {done}/{total}", done, total,
+        )
+
     def _on_manifest_scan_failed(self, error_msg: str) -> None:
         """manifest 差异扫描失败。"""
+        self._manifest_scanning = False
         self._show_github_status("检查更新失败")
         self._on_github_check_failed(error_msg)
 
     def _on_manifest_scan_finished(self, result: dict) -> None:
         """差异扫描完成 → 弹出更新对话框（含差分体积信息行）。"""
+        self._manifest_scanning = False
         self._restore_github_status()
         self._manifest_scan = result
         manifest = result["manifest"]
@@ -464,7 +494,12 @@ class UpdateManager(QObject):
         self._github_updating = True
         self._monitor("manifest.download",
                       f"差分下载 {len(result['needed'])} 个成员")
-        self._show_github_status("正在下载更新...", is_progress=True)
+        # 总量已知（压缩字节数）→ 用字节模式，0 B/0 B 里 0 B 是真值，不是编造
+        needed_bytes = int(result.get("needed_bytes") or 0)
+        if needed_bytes > 0:
+            self._show_github_progress(0, 0, needed_bytes)
+        else:
+            self._show_github_steps("正在下载更新...", 0, len(result["needed"]))
 
         self._manifest_dl_worker = DiffDownloadWorker(
             manifest, rel["zip_url"], result["needed"], staging_dir, self,
@@ -483,7 +518,8 @@ class UpdateManager(QObject):
     def _on_manifest_fallback(self, reason: str) -> None:
         """第 2 级降级：切换整包下载。"""
         self._monitor("manifest.fallback", reason)
-        self._show_github_status("差分下载失败，正在使用完整包更新...", is_progress=True)
+        # 整包下载在首字节回调前没有任何可测量的进度 → 不确定态滚动，不伪造百分比
+        self._show_github_busy("差分下载失败，正在使用完整包更新...")
 
     def _on_manifest_download_finished(self, staged_paths: list) -> None:
         """差分下载完成 → 确认 → 进入应用流程。"""
@@ -674,8 +710,8 @@ class UpdateManager(QObject):
         if self._log_client is not None:
             self._log_client.info(f"[UPDATER] 开始串联下载 {len(chain)} 个补丁")
 
-        self._show_github_status(
-            f"正在下载第 1/{len(chain)} 个补丁...", is_progress=True
+        self._show_github_steps(
+            f"正在下载第 1/{len(chain)} 个补丁...", 0, len(chain)
         )
         self._github_checker.download_chain(chain, staging_dir)
 
@@ -685,9 +721,10 @@ class UpdateManager(QObject):
         self._show_github_progress(pct, received, total)
 
     def _on_github_chain_download_progress(self, current_idx: int, total_count: int) -> None:
-        """链式整体进度更新。"""
-        self._show_github_status(
-            f"正在下载第 {current_idx}/{total_count} 个补丁...", is_progress=True
+        """链式整体进度更新（按已完成的补丁数计）。"""
+        self._show_github_steps(
+            f"正在下载第 {current_idx}/{total_count} 个补丁...",
+            current_idx - 1, total_count,
         )
 
     def _on_github_download_finished(self, file_path: str) -> None:
@@ -779,13 +816,29 @@ class UpdateManager(QObject):
 
     # ── 状态栏辅助 ──────────────────────────────────────────────────────
 
-    def _show_github_status(self, text: str, is_progress: bool = False):
-        """在状态栏显示 GitHub 更新相关状态。"""
+    def _show_github_status(self, text: str):
+        """在状态栏显示更新状态文字（不动进度条）。"""
+        mw = self._main_window
+        if mw is not None and hasattr(mw, '_update_status'):
+            mw._update_status(text)
+
+    def _show_github_steps(self, text: str, done: int, total: int):
+        """显示「有步骤但无字节」的进度（扫描文件数、链式第 N 个补丁）。"""
         mw = self._main_window
         if mw is None:
             return
-        if is_progress and hasattr(mw, '_show_status_progress'):
-            mw._show_status_progress(text, 0, 100)
+        if hasattr(mw, '_show_status_steps'):
+            mw._show_status_steps(text, done, total)
+        elif hasattr(mw, '_update_status'):
+            mw._update_status(text)
+
+    def _show_github_busy(self, text: str):
+        """显示不确定进度（滚动条）：只有在确实无法给出总量时使用。"""
+        mw = self._main_window
+        if mw is None:
+            return
+        if hasattr(mw, '_show_status_busy'):
+            mw._show_status_busy(text)
         elif hasattr(mw, '_update_status'):
             mw._update_status(text)
 

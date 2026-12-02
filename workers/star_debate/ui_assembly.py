@@ -716,28 +716,61 @@ class UIAssemblyMixin:
         return fm.horizontalAdvance("1023.9 KB/1023.9 MB") + 16
 
     def _show_status_progress(self, text: str, received: int, total: int):
-        """在状态栏显示下载进度条。"""
-        if not hasattr(self, '_dl_progress_bar') or self._dl_progress_bar is None:
-            return
+        """状态栏下载进度（字节模式：进度条 + 字节数标签）。"""
+        from workers.updater.update_manager import _fmt_size
         pct = int(received / max(total, 1) * 100)
-        self._dl_progress_bar.setValue(pct)
-        self._dl_progress_bar.setVisible(True)
-        if hasattr(self, '_dl_size_label'):
-            from workers.updater.update_manager import _fmt_size
-            size_text = f"{_fmt_size(received)}/{_fmt_size(total)}"
-            self._dl_size_label.setText(size_text)
-            # 常规按最宽形态取固定宽度（避免抖动），超长文本再单独放宽兜底
-            need = self._dl_size_label.fontMetrics().horizontalAdvance(size_text) + 16
-            self._dl_size_label.setFixedWidth(
-                max(self._dl_size_label_width(), need)
-            )
-            self._dl_size_label.setVisible(True)
-        if hasattr(self, 'status_label') and self.status_label:
+        self._apply_status_progress(
+            text, pct, size_text=f"{_fmt_size(received)}/{_fmt_size(total)}",
+        )
+
+    def _show_status_steps(self, text: str, done: int, total: int):
+        """有步骤但无字节的进度（比对文件数、 N 个补丁）：只画条，不显示字节标签。"""
+        pct = int(done / max(total, 1) * 100)
+        self._apply_status_progress(text, pct)
+
+    def _show_status_busy(self, text: str):
+        """不确定进度：进度条切忙碌滚动，隐藏字节标签。"""
+        self._apply_status_progress(text, busy=True)
+
+    def _apply_status_progress(self, text: str, pct: int = 0,
+                               size_text: str | None = None,
+                               busy: bool = False):
+        """统一刷新状态栏进度。
+
+        Args:
+            pct: 0-100，busy=True 时忽略。
+            size_text: 字节信息文本；None 表示本阶段没有字节概念 → 隐藏标签
+                （绝不显示伪造的 0 B/100 B）。
+            busy: 不确定进度，进度条用 setRange(0, 0) 滚动。
+        """
+        bar = getattr(self, '_dl_progress_bar', None)
+        if bar is not None:
+            if busy:
+                bar.setRange(0, 0)
+            else:
+                bar.setRange(0, 100)
+                bar.setValue(max(0, min(100, int(pct))))
+            bar.setVisible(True)
+
+        label = getattr(self, '_dl_size_label', None)
+        if label is not None:
+            if size_text:
+                label.setText(size_text)
+                # 常规按最宽形态取固定宽度（避免抖动），超长文本再单独放宽兜底
+                need = label.fontMetrics().horizontalAdvance(size_text) + 16
+                label.setFixedWidth(max(self._dl_size_label_width(), need))
+                label.setVisible(True)
+            else:
+                label.setText("")
+                label.setVisible(False)
+
+        if getattr(self, 'status_label', None):
             self.status_label.setText(text)
 
     def _hide_status_progress(self):
         """隐藏状态栏下载进度条。"""
         if hasattr(self, '_dl_progress_bar') and self._dl_progress_bar:
+            self._dl_progress_bar.setRange(0, 100)   # 复位忙碌态，避免下次残留
             self._dl_progress_bar.setValue(0)
             self._dl_progress_bar.setVisible(False)
         if hasattr(self, '_dl_size_label') and self._dl_size_label:

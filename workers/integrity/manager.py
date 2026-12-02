@@ -65,8 +65,11 @@ class IntegrityManager(QObject):
         updater = getattr(self.main_window, "_updater_mgr", None)
         # 纯检查阶段也要互斥：两个按钮并发请求 GitHub 会触发
         # QNetworkAccessManager 信号串扰（响应体为空）。
+        # 差异扫描（全量哈希）不在 is_checking 覆盖范围内，必须单独计入，
+        # 否则扫描期间可再开一条哈希线程与进度条抢 CPU。
         return bool((updater and (getattr(updater, "_github_updating", False)
-                                 or getattr(updater, "is_checking", False)))
+                                 or getattr(updater, "is_checking", False)
+                                 or getattr(updater, "is_manifest_scanning", False)))
                     or update_in_progress())
 
     def start_check(self, parent=None, manual: bool = True) -> bool:

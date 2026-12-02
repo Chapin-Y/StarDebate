@@ -942,7 +942,13 @@ def validate_full_manifest(manifest: dict) -> tuple[bool, str]:
     return True, ""
 
 
-def compute_needed_files(manifest: dict, project_root: str) -> dict:
+def _skip_in_diff_scan(rel: str) -> bool:
+    """比对阶段跳过的条目：不参与哈希，也不计入进度分母。"""
+    return is_user_state_path(rel) and rel != "config/config.json"
+
+
+def compute_needed_files(manifest: dict, project_root: str,
+                         progress_cb=None) -> dict:
     """比对本地文件与 manifest，计算差分下载所需成员。
 
     对 manifest.files 中每个条目计算本地文件 sha256：
@@ -951,6 +957,11 @@ def compute_needed_files(manifest: dict, project_root: str) -> dict:
 
     注意：此函数为 CPU 密集型（全量哈希），应在工作线程中调用。
 
+    Args:
+        progress_cb: 可选回调 progress_cb(done, total)，在本线程内逐条目同步
+            调用；total 只统计实际需要哈希的条目（跳过项不进分母），故进度
+            与实际耗时线性对应。回调方负责节流，本函数不做去重。
+
     Returns:
         {
             "needed": [manifest.files 中的原始条目 dict, ...],
@@ -958,21 +969,29 @@ def compute_needed_files(manifest: dict, project_root: str) -> dict:
             "unchanged_count": int,
         }
     """
+    candidates = [
+        item for item in manifest.get("files", [])
+        if not _skip_in_diff_scan(item["path"])
+    ]
+    total = len(candidates)
+    if progress_cb is not None:
+        progress_cb(0, total)
+
     needed: list[dict] = []
     unchanged = 0
-    for item in manifest.get("files", []):
+    for done, item in enumerate(candidates, 1):
         rel = item["path"]
-        if is_user_state_path(rel) and rel != "config/config.json":
-            continue
         local_path = os.path.join(project_root, rel.replace("/", os.sep))
         if not os.path.isfile(local_path):
             needed.append(item)
-            continue
-        local_sha = compute_sha256(local_path)
-        if not local_sha or local_sha.lower() != item["sha256"].lower():
-            needed.append(item)
         else:
-            unchanged += 1
+            local_sha = compute_sha256(local_path)
+            if not local_sha or local_sha.lower() != item["sha256"].lower():
+                needed.append(item)
+            else:
+                unchanged += 1
+        if progress_cb is not None:
+            progress_cb(done, total)
     return {
         "needed": needed,
         "needed_bytes": sum(int(e.get("zsize", 0)) for e in needed),
