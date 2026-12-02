@@ -36,6 +36,7 @@ _PATCH_PATTERN = r"update_v(.+?)_to_v(.+?)\.zip$"
 # ── 排除目录（不参与更新） ────────────────────────────────────────────
 _EXCLUDED_DIRS = {
     "plugins",
+    "extensions",
     "__pycache__",
     ".git",
     "_update_staging",
@@ -629,10 +630,16 @@ def clean_pycache(root_dir: str | None = None, dry_run: bool = False) -> int:
 #  排除检查
 # ════════════════════════════════════════════════════════════════════════
 
+def is_user_state_path(relative_path: str) -> bool:
+    """用户可写状态（含会话目录）不参与差分覆盖与删除。"""
+    rel = relative_path.replace("\\", "/")
+    return rel in USER_STATE_PATHS or rel.startswith(USER_STATE_PREFIXES)
+
+
 def is_excluded_path(relative_path: str) -> bool:
     """检查路径是否在排除范围内（不参与更新）。"""
     parts = relative_path.replace("\\", "/").split("/")
-    if parts and parts[0] in _EXCLUDED_DIRS:
+    if any(part in _EXCLUDED_DIRS for part in parts):
         return True
     basename = os.path.basename(relative_path)
     if basename in _EXCLUDED_FILES or basename.startswith("."):
@@ -852,8 +859,28 @@ def execute_deletes(delete_paths: list[str], root_dir: str) -> tuple[int, int]:
 # manifest 模式下跳过比对的路径：
 # - runtime 状态文件本地必然与构建时不同，纳入会导致每次更新都误判变更
 # - manifest.json 自身不是应用文件
-_SKIP_DIFF_PATHS = {
+# 用户可写状态：发布清单不收录，更新与完整性修复均不得覆盖或删除。
+# tools/gen_release.py 的 RUNTIME_STATE_PATHS = USER_STATE_PATHS - {"config/config.json"}。
+# config.json 保留在发布清单中以支持字段级升级，但完整性修复始终跳过它。
+USER_STATE_PATHS = {
+    "config/aliases.json",
+    "config/api_config.example.json",
+    "config/api_config.json",
     "config/installed_extensions.json",
+    "config/installed_plugins.json",
+    "config/keyboard_shortcuts.json",
+    "config/log_settings.json",
+    "config/menu_main_window.json",
+    "config/storage_settings.json",
+    "config/stardebate_index.json",
+    "config/config.json",
+}
+
+USER_STATE_PREFIXES = (
+    "config/web_ai_sessions/",
+)
+
+_SKIP_DIFF_PATHS = (USER_STATE_PATHS - {"config/config.json"}) | {
     "manifest.json",
 }
 
@@ -935,7 +962,7 @@ def compute_needed_files(manifest: dict, project_root: str) -> dict:
     unchanged = 0
     for item in manifest.get("files", []):
         rel = item["path"]
-        if rel in _SKIP_DIFF_PATHS:
+        if is_user_state_path(rel) and rel != "config/config.json":
             continue
         local_path = os.path.join(project_root, rel.replace("/", os.sep))
         if not os.path.isfile(local_path):
@@ -966,7 +993,7 @@ def compute_deleted_files(new_manifest: dict, project_root: str) -> list[str]:
     deleted = []
     for item in old.get("files", []):
         rel = item.get("path", "")
-        if rel in _SKIP_DIFF_PATHS:
+        if is_user_state_path(rel) and rel != "config/config.json":
             continue
         if rel not in new_paths and not is_excluded_path(rel):
             deleted.append(rel)

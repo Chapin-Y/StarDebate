@@ -10,6 +10,7 @@ build/
 # ── IDE / Editors ──────────────────────────────────
 .codebuddy/
 .codegraph/
+.qoder/
 .reasonix/
 .idea/
 .vscode/

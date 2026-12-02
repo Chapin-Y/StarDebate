@@ -59,6 +59,7 @@ _MODULE_SVG_MAP: dict[str, str] = {
     "structure":        "structure.svg",
     "training":         "train.svg",
     "export":           "export.svg",
+    "integrity":        "integrity.svg",
 }
 
 

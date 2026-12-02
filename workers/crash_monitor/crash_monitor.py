@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import (
     QApplication, QDialog, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFrame,
 )
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QFont, QFontDatabase
 from PyQt5.QtSvg import QSvgRenderer
 
@@ -296,6 +296,30 @@ def _load_crash_monitor_qss(project_root: str) -> str:
     return ""
 
 
+class _IntegrityOfflineWorker(QThread):
+    """崩溃弹窗独立进程内的纯本地检查，不联网、不修复。"""
+    finished = pyqtSignal(object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, root: str, parent=None):
+        super().__init__(parent)
+        self.root = root
+
+    def run(self):
+        try:
+            from workers.integrity.cache import export_report
+            from workers.integrity.scanner import load_local_manifest, scan_files
+            manifest, source = load_local_manifest(self.root)
+            if manifest is None:
+                raise RuntimeError("没有本地校验清单，无法离线检查")
+            result = scan_files(manifest, self.root)
+            result["source"] = source
+            result["report_path"] = export_report(result, self.root)
+            self.finished.emit(result)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class CrashPopup(QDialog):
     """程序崩溃弹窗。
 
@@ -317,12 +341,13 @@ class CrashPopup(QDialog):
         self._log_path = log_path
         self._project_root = project_root
         self._startup_failures = startup_failures or []
+        self._integrity_worker = None
 
         is_startup_fail = bool(self._startup_failures)
         title = "StarDebate - 启动失败" if is_startup_fail else "StarDebate - 程序崩溃检测"
 
         self.setWindowTitle(title)
-        self.setFixedSize(530, 440 if is_startup_fail else 380)
+        self.setFixedSize(530, 460 if is_startup_fail else 420)
         self.setWindowFlags(
             Qt.WindowStaysOnTopHint |
             Qt.FramelessWindowHint |
@@ -367,7 +392,7 @@ class CrashPopup(QDialog):
             #crashPopup QLabel {
                 color: #cdd6f4;
             }
-            #crashOpenFolderBtn, #crashCopyBtn {
+            #crashOpenFolderBtn, #crashCopyBtn, #crashIntegrityBtn {
                 background-color: #313244;
                 border: 1px solid #45475a;
                 border-radius: 6px;
@@ -375,7 +400,7 @@ class CrashPopup(QDialog):
                 font-size: 12px;
                 padding: 6px 14px;
             }
-            #crashOpenFolderBtn:hover, #crashCopyBtn:hover {
+            #crashOpenFolderBtn:hover, #crashCopyBtn:hover, #crashIntegrityBtn:hover {
                 background-color: #45475a;
             }
         """)
@@ -593,11 +618,81 @@ class CrashPopup(QDialog):
 
         content_layout.addLayout(btn_row)
 
+        integrity_row = QHBoxLayout()
+        integrity_row.setSpacing(12)
+        integrity_btn = QPushButton("离线检查文件完整性")
+        integrity_btn.setObjectName("crashIntegrityBtn")
+        integrity_btn.setCursor(Qt.PointingHandCursor)
+        integrity_pix = self._load_svg_pixmap("integrity.svg", 16, color="#cdd6f4")
+        if not integrity_pix.isNull():
+            integrity_btn.setIcon(QIcon(integrity_pix))
+            integrity_btn.setIconSize(integrity_pix.size())
+        integrity_btn.clicked.connect(self._on_offline_integrity)
+        integrity_btn.setMinimumHeight(36)
+        integrity_row.addWidget(integrity_btn)
+        integrity_row.addStretch()
+        content_layout.addLayout(integrity_row)
+
         content_layout.addStretch()
 
         main_layout.addWidget(content, 1)
 
     # ── 操作回调 ──────────────────────────────────────────
+
+    def _on_offline_integrity(self):
+        """仅检查本地清单覆盖的应用文件，结果写入日志目录。"""
+        if self._integrity_worker is not None:
+            return
+        self._integrity_worker = _IntegrityOfflineWorker(self._project_root, self)
+        self._integrity_worker.finished.connect(self._on_integrity_result)
+        self._integrity_worker.failed.connect(self._on_integrity_failed)
+        self._integrity_worker.start()
+
+    def _on_integrity_result(self, result):
+        self._integrity_worker = None
+        issues = result.get("issues", [])
+        missing_runtime = [item for item in result.get("runtime", []) if not item.get("exists")]
+        lines = [
+            f"检查 {result.get('checked', 0)} 个应用文件，发现 {len(issues)} 个异常。",
+            "此检查仅使用本地清单，未联网、未修复任何文件。",
+            "",
+        ]
+        lines.extend(item.get("path", "") for item in issues[:30])
+        if len(issues) > 30:
+            lines.append(f"另有 {len(issues) - 30} 个异常，详见报告。")
+        lines.extend(f"运行库缺失：{item['path']}" for item in missing_runtime)
+        if not issues and not missing_runtime:
+            lines.append("所有受支持的应用文件均与本地清单一致。")
+        lines.extend(["", f"报告：{result.get('report_path', '')}", "可重新打开程序后在 设置→关于→文件完整性 中修复。"])
+        dialog = QDialog(self)
+        dialog.setObjectName("crashIntegrityResult")
+        dialog.setWindowTitle("文件完整性离线检查")
+        dialog.resize(580, 380)
+        dialog.setStyleSheet("#crashIntegrityResult { background: #1e1e2e; } QLabel { color: #cdd6f4; }")
+        layout = QVBoxLayout(dialog)
+        text = QLabel("\n".join(lines))
+        text.setWordWrap(True)
+        text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        layout.addWidget(text)
+        close = QPushButton("关闭")
+        close.setObjectName("crashIntegrityBtn")
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec_()
+
+    def _on_integrity_failed(self, message):
+        self._integrity_worker = None
+        dialog = QDialog(self)
+        dialog.setObjectName("crashIntegrityResult")
+        dialog.setWindowTitle("文件完整性离线检查")
+        dialog.setStyleSheet("#crashIntegrityResult { background: #1e1e2e; } QLabel { color: #cdd6f4; }")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"检查失败：{message}"))
+        close = QPushButton("关闭")
+        close.setObjectName("crashIntegrityBtn")
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec_()
 
     def _on_open_log_folder(self):
         """打开日志文件夹。"""

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import traceback
 
 from PyQt5.QtCore import QRectF, QTimer, Qt
@@ -249,9 +250,65 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         oss_group.addSettingCard(info_row("about.svg", title, content))
 
     _build_update_group(page, parent_dialog, current_config)
+    _build_integrity_group(page, parent_dialog)
     _build_backup_group(page, parent_dialog)
     _build_developer_group(page, parent_dialog, current_config)
     return page
+
+
+def _get_integrity_manager(parent_dialog):
+    mw = None
+    if hasattr(parent_dialog, "parent") and parent_dialog.parent():
+        mw = parent_dialog.parent()
+    elif hasattr(parent_dialog, "_mw"):
+        mw = getattr(parent_dialog, "_mw", None)
+    if mw is not None:
+        if hasattr(mw, "_integrity_mgr"):
+            return mw._integrity_mgr
+        try:
+            from workers.integrity.manager import IntegrityManager
+            mw._integrity_mgr = IntegrityManager(mw)
+            updater = getattr(mw, "_updater_mgr", None)
+            if updater is not None:
+                mw._integrity_mgr.inject_log_client(getattr(updater, "_log_client", None))
+            return mw._integrity_mgr
+        except Exception:
+            _logger.debug("创建 IntegrityManager 失败", exc_info=True)
+    return None
+
+
+def _build_integrity_group(page: SettingsPageBase, parent_dialog) -> None:
+    group = page.add_group("文件完整性")
+    manager = _get_integrity_manager(parent_dialog)
+    available = bool(getattr(sys, "frozen", False)) and manager is not None
+    page._integrity_summary = info_row(
+        "integrity.svg", "检查状态",
+        manager.summary_text() if manager else "完整性服务不可用",
+    )
+    group.addSettingCard(page._integrity_summary)
+    check_row = ButtonRow(
+        "integrity.svg", "检查并修复应用文件",
+        "仅 EXE 版可用；先检查本地清单，再复核云端。不会修改个人配置。",
+        "开始检查", True,
+    )
+    check_row.button.setEnabled(available)
+    check_row.clicked.connect(lambda: manager and manager.start_check(parent_dialog))
+    group.addSettingCard(check_row)
+
+    def refresh():
+        if manager:
+            page._integrity_summary.contentLabel.setText(manager.summary_text())
+
+    if manager:
+        manager.check_finished.connect(refresh)
+        manager.repair_finished.connect(refresh)
+    original_activate = page.on_page_activated
+
+    def on_activate():
+        original_activate()
+        refresh()
+
+    page.on_page_activated = on_activate
 
 
 def _build_update_group(page: SettingsPageBase, parent_dialog, current_config: dict) -> None:

@@ -25,6 +25,7 @@
         "debug_console.qss",
         "suggest_popup.qss",
         "crash_monitor.qss",
+        "integrity.qss",
         "popup_dialog.qss",
         "stardebate_format.qss",
         "stardebate_editor.qss",
