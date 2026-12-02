@@ -43,6 +43,7 @@ Source: "workers\*"; DestDir: "{app}\workers"; Flags: ignoreversion recursesubdi
 Source: "components\*"; DestDir: "{app}\components"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "custom_formats\*"; DestDir: "{app}\custom_formats"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "plugin_manager\*"; DestDir: "{app}\plugin_manager"; Flags: ignoreversion recursesubdirs createallsubdirs
+; config.json 由 gen_release 的 staging 写入出厂值（开发者模式/更新尝鲜关闭）
 Source: "config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "icon\*"; DestDir: "{app}\icon"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "style\*"; DestDir: "{app}\style"; Flags: ignoreversion recursesubdirs createallsubdirs

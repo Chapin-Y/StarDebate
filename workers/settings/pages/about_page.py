@@ -24,6 +24,7 @@ from workers.updater.update_utils import (
     delete_backup,
     get_update_beta_channel,
     get_update_check_cache,
+    is_beta_version,
     list_backups,
     restore_config_from_backup,
 )
@@ -132,7 +133,11 @@ class VersionCard(QWidget):
             return QPixmap()
 
     def _compose_status_text(self) -> str:
-        """按更新通道与最近一次成功的检查结果生成状态文案。"""
+        """按当前版本形态与更新通道生成状态文案。
+
+        先看当前安装的是测试版还是正式版，再叠加「更新尝鲜」通道：
+        版本形态决定主文案（测试版 / 正式版），通道决定可获取的另一类版本。
+        """
         try:
             cache = get_update_check_cache()
         except Exception:
@@ -142,12 +147,18 @@ class VersionCard(QWidget):
             if latest and compare_versions(latest, self._version) > 0:
                 return f"发现新版本 v{latest}，<br>点击检查更新查看。"
         try:
-            beta = get_update_beta_channel()
+            beta_channel = get_update_beta_channel()
         except Exception:
-            beta = False
-        if beta:
+            beta_channel = False
+        try:
+            beta_installed = is_beta_version(self._version)
+        except Exception:
+            beta_installed = False
+        if beta_installed:
             return "已是最新测试版本。如需获取正式版<br>可随时检查更新。"
-        return "已是最新版本，<br>可随时检查更新。"
+        if beta_channel:
+            return "已是最新正式版。如需获取测试版<br>可随时检查更新。"
+        return "已是最新正式版，<br>可随时检查更新。"
 
     # ── 刷新 ────────────────────────────────────────────────────────
 
@@ -389,7 +400,8 @@ def _build_update_group(page: SettingsPageBase, parent_dialog, current_config: d
         "update.svg", "更新尝鲜（接收测试版更新）",
         "开启后除正式版外同时接收测试版更新；测试版可能存在 Bug，可随时关闭",
         bool(current_config.get("update_beta_channel", False)),
-        lambda checked: _on_beta_channel_toggled(checked, page._beta_switch, parent_dialog),
+        lambda checked: _on_beta_channel_toggled(
+            checked, page._beta_switch, parent_dialog, page),
     )
     group.addSettingCard(page._beta_switch)
 
@@ -506,17 +518,18 @@ def _on_auto_check_toggled(checked: bool) -> None:
     _write_config_flag("auto_check_github_update", checked)
 
 
-def _on_beta_channel_toggled(checked: bool, checkbox, parent_dialog) -> None:
+def _on_beta_channel_toggled(checked: bool, checkbox, parent_dialog, page=None) -> None:
     if checked:
-        QTimer.singleShot(0, lambda: _confirm_and_enable_beta(checkbox, parent_dialog))
+        QTimer.singleShot(0, lambda: _confirm_and_enable_beta(checkbox, parent_dialog, page))
         return
     _write_config_flag("update_beta_channel", False)
+    _refresh_version_card(page)
     manager = _get_updater_manager(parent_dialog)
     if manager:
         manager.check_github()
 
 
-def _confirm_and_enable_beta(checkbox, parent_dialog) -> None:
+def _confirm_and_enable_beta(checkbox, parent_dialog, page=None) -> None:
     if not checkbox.isChecked():
         return
     ok = CustomDialog.confirm(
@@ -529,9 +542,17 @@ def _confirm_and_enable_beta(checkbox, parent_dialog) -> None:
         checkbox.blockSignals(False)
         return
     _write_config_flag("update_beta_channel", True)
+    _refresh_version_card(page)
     manager = _get_updater_manager(parent_dialog)
     if manager:
         manager.check_github()
+
+
+def _refresh_version_card(page) -> None:
+    """通道切换后立即刷新卡片文案（不等网络检查结果）。"""
+    card = getattr(page, "_version_card", None)
+    if card is not None:
+        card.refresh_status()
 
 
 def _write_config_flag(key: str, value) -> None:

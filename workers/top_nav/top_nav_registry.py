@@ -70,10 +70,16 @@ class TopNavRegistry:
         1. 新格式（v2.0）：含 menu_area + right_area 分区键
         2. 旧格式：含 items 扁平列表，所有条目 section 默认 "menu_area"
         """
-        if not os.path.exists(self._path):
+        load_path = self._path
+        try:
+            from components.res_path import resolve_resource
+            load_path = resolve_resource(self._path)
+        except Exception:
+            pass
+        if not os.path.exists(load_path):
             return False
         try:
-            with open(self._path, "r", encoding="utf-8") as f:
+            with open(load_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
         except (json.JSONDecodeError, OSError):
             return False

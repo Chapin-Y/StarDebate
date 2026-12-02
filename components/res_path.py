@@ -36,3 +36,24 @@ def get_resource_path(relative: str) -> str:
         relative: 相对于资源根目录的路径，例如 "style/themes/notion_dark/theme.json"
     """
     return os.path.join(get_resource_root(), relative)
+
+
+def resolve_resource(relative: str) -> str:
+    """获取资源实际路径：扩展包覆盖优先，否则回退本体路径。
+
+    与 get_resource_path 的区别：本函数会查询扩展包覆盖表，
+    用于 QSS / 图标 / 菜单注册表等允许被扩展包替换的资源。
+
+    扩展包只提供只读视图，应用自身写回配置仍应使用
+    get_config_path()（写本体文件）。
+    """
+    if os.path.isabs(relative):
+        return relative
+    try:
+        from workers.extension_manager.overlay import get_overlay
+        overlay = get_overlay()
+        if getattr(overlay, "booted", False):
+            return overlay.resolve_resource(relative)
+    except Exception:
+        pass
+    return os.path.join(get_resource_root(), relative)

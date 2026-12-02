@@ -1,0 +1,46 @@
+/* 扩展包管理页 —— 页面级结构样式
+ * 动态状态色（启用/禁用/跳过）由 Python 侧 tc() 决定，这里只放
+ * 不随状态变化的容器与滚动条样式。颜色全部走 @key@ 模板占位符。
+ */
+
+#extensionManagerPage {
+    background-color: transparent;
+}
+
+#extensionScroll {
+    background-color: transparent;
+    border: none;
+}
+
+#extensionScrollContent {
+    background-color: transparent;
+}
+
+#extensionScroll QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 0;
+}
+
+#extensionScroll QScrollBar::handle:vertical {
+    background-color: @overlay@;
+    border-radius: 4px;
+    min-height: 30px;
+}
+
+#extensionScroll QScrollBar::handle:vertical:hover {
+    background-color: @border@;
+}
+
+#extensionScroll QScrollBar::add-line:vertical,
+#extensionScroll QScrollBar::sub-line:vertical,
+#extensionScroll QScrollBar::add-page:vertical,
+#extensionScroll QScrollBar::sub-page:vertical {
+    background: none;
+    border: none;
+    height: 0;
+}
+
+#extStatsLabel {
+    color: @muted@;
+}

@@ -78,9 +78,8 @@ def _load() -> None:
                 cfg = json.load(f)
             theme_name = cfg.get("theme", "notion_dark")
 
-        theme_path = os.path.join(
-            get_resource_root(), "style", "themes", theme_name, "theme.json"
-        )
+        from components.res_path import resolve_resource
+        theme_path = resolve_resource(f"style/themes/{theme_name}/theme.json")
         if os.path.isfile(theme_path):
             with open(theme_path, "r", encoding="utf-8") as f:
                 theme = json.load(f)

@@ -173,6 +173,15 @@ def compare_versions(v1: str, v2: str) -> int:
     return (k1 > k2) - (k1 < k2)
 
 
+def is_beta_version(v: str) -> bool:
+    """判断版本号是否为预发布（测试版）。
+
+    pre_rank 语义见 version_sort_key：1（beta 序号式 4xx 段）与 -1（后缀式
+    X.Y.Z-beta.N）都是测试版；0 是正式版，-2 无法解析按正式版处理。
+    """
+    return version_sort_key(v)[3] in (1, -1)
+
+
 def get_update_beta_channel() -> bool:
     """读取「更新尝鲜」开关（config.json 的 update_beta_channel，缺省关闭）。"""
     config_path = get_config_path("config/config.json")

@@ -111,6 +111,17 @@ ISCC_CANDIDATES = [
 # EXE 版 boot 只把 exe 同级目录加入 sys.path，pip 包必须随发行物外置
 VENDORED_PACKAGES = ["qfluentwidgets", "qframelesswindow", "darkdetect"]
 
+# 出厂配置：git 里的 config.json 是开发者本机状态，发行物必须抹掉用户级开关与机器相关路径。
+# 只改 staging 副本，不动工作区的 config.json（开发机继续保留自己的设置）。
+FACTORY_CONFIG_OVERRIDES = {
+    "developer_mode": False,          # 开发者模式默认关闭
+    "update_beta_channel": False,     # 更新尝鲜（接收测试版）默认关闭
+    "auto_check_github_update": True,
+    "last_project": "",               # 开发机的最近项目路径不可外发
+}
+# 机器相关的检查结果缓存不能进发行物，否则新装用户首屏就显示「发现新版本」。
+FACTORY_CONFIG_DROP_KEYS = ("update_check_cache",)
+
 
 # ════════════════════════════════════════════════════════════════════════
 #  基础工具
@@ -145,6 +156,14 @@ def is_excluded(rel_path: str) -> bool:
     if rel_path.replace("\\", "/") in RUNTIME_STATE_PATHS:
         return True
     return False
+
+
+def apply_factory_defaults(cfg: dict) -> dict:
+    """把用户级开关与机器相关状态重置为出厂值（就地修改传入的 dict）。"""
+    cfg.update(FACTORY_CONFIG_OVERRIDES)
+    for key in FACTORY_CONFIG_DROP_KEYS:
+        cfg.pop(key, None)
+    return cfg
 
 
 def read_config_version() -> str:
@@ -307,9 +326,13 @@ def build_staging(target_version: str) -> str:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         cfg["version"] = target_version
+        apply_factory_defaults(cfg)
         # last_viewed_intro_version 保持上一版本，升级后才会自动展示更新日志
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
+        print("  [config] 出厂值：开发者模式 / 更新尝鲜 已置为关闭")
+    else:
+        print("  [config] 警告：staging 缺少 config/config.json，跳过出厂值重置")
 
     # git archive 不含未跟踪的 pip 包，需手动注入供 EXE 版直接 import
     for package in VENDORED_PACKAGES:
