@@ -318,5 +318,8 @@ darkdetect/
 - 管理器由 `StarDebateApp._safe_init()` 按非核心功能初始化，关于页只消费现有实例，不再懒加载。
 - 损坏文件备份到 `backups/integrity/<原相对路径>/`，仅轮转保留最近两次。
 - 修复与更新双向互斥；运行库 `_internal` 只检查存在性，缺失时提示重新安装，不用 full.zip 修复。
+- 「更新进行中」一律按 `_update_staging/update_state.json` 的 `status` 判定（`files_replaced` / `restarting` 才算进行中），
+  不得按文件存在性判定：更新完成时 `clear_restart_flag()` 只把内容重置为 `{}`、文件仍留在暂存目录，
+  按存在性判定会让完整性检查与存储页清理项在更新后永久报“更新正在进行”。判定函数：`storage/paths.update_in_progress()`。
 - 存储页「发布附件残留」属于谨慎清理项，不默认勾选；崩溃弹窗只做本地离线检查并导出报告。
 - 回归自检：`python -X utf8 tools/self_test_integrity.py`，所有注入均在临时目录完成。
