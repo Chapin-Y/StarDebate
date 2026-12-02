@@ -11,8 +11,9 @@ import traceback
 from PyQt5.QtCore import QRectF, QTimer, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CardWidget, PrimaryPushButton, PushButton
+from qfluentwidgets import BodyLabel, CardWidget, PushButton
 
+from components.loading_button import LoadingPrimaryPushButton, LoadingPushButton
 from components.popup_dialog import CustomDialog
 from components.res_path import get_resource_root
 from components.svg_renderer import SvgRenderer
@@ -91,9 +92,11 @@ class VersionCard(QWidget):
         # 只设最小高度：窄窗口下允许折成更多行，避免文案被裁切。
         self._status_label.setMinimumHeight(40)
 
-        self._check_button = PrimaryPushButton("检查更新", self)
+        # 宽度不写死：loading 按钮按实际生效字体实测最小宽度（只增不减）。
+        self._check_button = LoadingPrimaryPushButton("检查更新", self)
         self._check_button.setObjectName("versionCheckButton")
-        self._check_button.setFixedSize(112, 36)
+        self._check_button.setFixedHeight(36)
+        self._check_button.setMinimumWidth(112)
         if on_check is not None:
             self._check_button.clicked.connect(on_check)
 
@@ -192,6 +195,10 @@ class VersionCard(QWidget):
             """
         )
 
+    def set_check_enabled(self, enabled: bool) -> None:
+        """邻居任务（文件完整性）占用时置灰检查更新按钮。"""
+        self._check_button.setEnabled(bool(enabled))
+
     # ── 绘制 ────────────────────────────────────────────────────────
 
     def paintEvent(self, event):
@@ -256,12 +263,14 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     return page
 
 
-def _get_integrity_manager(parent_dialog):
-    mw = None
+def _get_main_window(parent_dialog):
     if hasattr(parent_dialog, "parent") and parent_dialog.parent():
-        mw = parent_dialog.parent()
-    elif hasattr(parent_dialog, "_mw"):
-        mw = getattr(parent_dialog, "_mw", None)
+        return parent_dialog.parent()
+    return getattr(parent_dialog, "_mw", None)
+
+
+def _get_integrity_manager(parent_dialog):
+    mw = _get_main_window(parent_dialog)
     if mw is not None:
         if hasattr(mw, "_integrity_mgr"):
             return mw._integrity_mgr
@@ -277,9 +286,18 @@ def _get_integrity_manager(parent_dialog):
     return None
 
 
+def _is_update_busy(updater) -> bool:
+    """更新检查或下载在飞（均需屏蔽完整性检查）。"""
+    return bool(updater
+                and (getattr(updater, "is_checking", False)
+                     or getattr(updater, "_github_updating", False)
+                     or getattr(updater, "_updating", False)))
+
+
 def _build_integrity_group(page: SettingsPageBase, parent_dialog) -> None:
     group = page.add_group("文件完整性")
     manager = _get_integrity_manager(parent_dialog)
+    updater = _get_updater_manager(parent_dialog)
     available = bool(getattr(sys, "frozen", False)) and manager is not None
     page._integrity_summary = info_row(
         "integrity.svg", "检查状态",
@@ -289,19 +307,62 @@ def _build_integrity_group(page: SettingsPageBase, parent_dialog) -> None:
     check_row = ButtonRow(
         "integrity.svg", "检查并修复应用文件",
         "仅 EXE 版可用；先检查本地清单，再复核云端。不会修改个人配置。",
-        "开始检查", True,
+        "开始检查", True, button_type=LoadingPushButton,
     )
     check_row.button.setEnabled(available)
     check_row.clicked.connect(lambda: manager and manager.start_check(parent_dialog))
     group.addSettingCard(check_row)
+    page._integrity_row = check_row
+    card = getattr(page, "_version_card", None)
+
+    def sync_state():
+        """两个按钮的双向互斥：自己转圈，邻居置灰 + tooltip。"""
+        busy_update = _is_update_busy(updater)
+        busy_integrity = bool(manager and manager.busy)
+        if check_row.is_loading():
+            busy_integrity = True
+        if card is not None:
+            if busy_update:
+                card._check_button.set_loading(True)
+            else:
+                card._check_button.set_loading(False)
+                card.set_check_enabled(not busy_integrity)
+                card._check_button.setToolTip(
+                    "文件完整性检查或修复正在进行" if busy_integrity else "")
+        if available and manager is not None:
+            if busy_integrity and not check_row.is_loading():
+                check_row.set_loading(True)
+            elif not busy_integrity:
+                check_row.set_loading(False)
+            check_row.button.setEnabled(not busy_update)
+            check_row.button.setToolTip(
+                "检查更新正在进行" if busy_update else "")
 
     def refresh():
         if manager:
             page._integrity_summary.contentLabel.setText(manager.summary_text())
+        sync_state()
+
+    def start_loading():
+        check_row.set_loading(True)
+        sync_state()
+
+    def start_update_loading():
+        if card is not None:
+            card._check_button.set_loading(True)
+        sync_state()
 
     if manager:
         manager.check_finished.connect(refresh)
         manager.repair_finished.connect(refresh)
+        manager.check_started.connect(start_loading)
+        manager.task_finished.connect(refresh)
+    if updater is not None:
+        try:
+            updater.github_check_started.connect(start_update_loading)
+            updater.github_check_finished.connect(refresh)
+        except Exception:
+            _logger.debug("订阅更新检查生命周期信号失败", exc_info=True)
     original_activate = page.on_page_activated
 
     def on_activate():

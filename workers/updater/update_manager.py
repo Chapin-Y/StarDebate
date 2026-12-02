@@ -107,6 +107,9 @@ class UpdateManager(QObject):
     update_cancelled = pyqtSignal()
     # 检查结果缓存已更新（关于页据此就地刷新版本卡片文案）
     check_cache_updated = pyqtSignal()
+    # GitHub 在线检查开始 / 结束（任一终态都算结束），供按钮转圈态订阅
+    github_check_started = pyqtSignal()
+    github_check_finished = pyqtSignal(bool, str)  # (settled_ok, reason)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -117,6 +120,7 @@ class UpdateManager(QObject):
         self._current_patch: dict | None = None
         self._updating = False
         self._github_updating = False  # GitHub 下载进行中
+        self._github_checking = False  # GitHub 检查请求已发出、尚未收到终态
         # 日志客户端引用（由 StarDebateApp 注入）
         self._log_client = None
         # GitHub 更新检查器
@@ -142,6 +146,11 @@ class UpdateManager(QObject):
     def inject_log_client(self, log_client):
         """注入 LogClient 实例用于监视钩子。"""
         self._log_client = log_client
+
+    @property
+    def is_checking(self) -> bool:
+        """是否有 GitHub 更新检查在飞（含启动 3 秒后的自动检查）。"""
+        return bool(self._github_checking)
 
     # ── 监视钩子快捷方法 ────────────────────────────────────────────
     def _monitor(self, event: str, detail: str = ""):
@@ -208,13 +217,15 @@ class UpdateManager(QObject):
     #  GitHub 更新检查
     # ═══════════════════════════════════════════════════════════════════
 
-    def check_github(self) -> None:
-        """手动触发 GitHub 更新检查（设置页按钮/菜单调用）。"""
-        if self._github_updating:
-            return
+    def check_github(self) -> bool:
+        """手动触发 GitHub 更新检查（设置页按钮/菜单调用）。
+
+        返回是否真正发起了请求；调用方（按钮）据此决定是否停圈。"""
+        if self._github_updating or self._github_checking:
+            return False
         if self._integrity_busy():
             self._show_github_status("文件完整性检查或修复正在进行，请稍后再检查更新")
-            return
+            return False
         if self._github_checker is None:
             # 预加载失败的兜底：再试一次；仍失败则提示不可用
             try:
@@ -224,11 +235,22 @@ class UpdateManager(QObject):
             if self._github_checker is None:
                 logger.error("GitHubUpdateChecker 不可用（预加载失败），无法检查在线更新")
                 self._show_github_status("GitHub 在线更新不可用（组件加载失败）")
-                return
+                return False
+        self._github_checking = True
+        self.github_check_started.emit()
+        self._monitor("github.check_start", "手动触发")
         self._github_checker.check_for_updates()
-        self._monitor("github.check", "手动触发")
         if self._log_client is not None:
             self._log_client.info("[UPDATER] GitHub 更新检查已触发（手动）")
+        return True
+
+    def _settle_github_check(self, ok: bool, reason: str) -> None:
+        """检查终态统一复位：只在真正从 checking 退出时发信号。"""
+        if not self._github_checking:
+            return
+        self._github_checking = False
+        self._monitor("github.check_end", f"{reason}, ok={ok}")
+        self.github_check_finished.emit(bool(ok), reason)
 
     def _init_github_checker(self) -> None:
         """创建 GitHubUpdateChecker 并连接信号（UpdateManager.__init__ 预加载）。"""
@@ -246,6 +268,15 @@ class UpdateManager(QObject):
         self._github_checker.download_finished.connect(self._on_github_download_finished)
         self._github_checker.chain_download_finished.connect(self._on_github_chain_download_finished)
         self._github_checker.download_failed.connect(self._on_github_download_failed)
+        # 检查终态 → 复位 is_checking（四个信号互斥，任一到达即结束）
+        self._github_checker.update_chain_available.connect(
+            lambda _chain: self._settle_github_check(True, "chain"))
+        self._github_checker.manifest_update_available.connect(
+            lambda *_a: self._settle_github_check(True, "manifest"))
+        self._github_checker.up_to_date.connect(
+            lambda *_a: self._settle_github_check(True, "up_to_date"))
+        self._github_checker.check_failed.connect(
+            lambda *_a: self._settle_github_check(False, "failed"))
         logger.info("GitHubUpdateChecker 已初始化")
 
     def _on_github_chain_available(self, chain: list[dict]) -> None:

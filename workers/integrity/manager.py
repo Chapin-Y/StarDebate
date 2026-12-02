@@ -23,6 +23,9 @@ logger = logging.getLogger("StarDebate.integrity.manager")
 class IntegrityManager(QObject):
     check_finished = pyqtSignal(object)
     repair_finished = pyqtSignal(object)
+    # 统一的任务生命周期信号，供按钮转圈态订阅（避免 UI 侧 scattered 判断）
+    check_started = pyqtSignal()
+    task_finished = pyqtSignal()
 
     def __init__(self, main_window=None):
         super().__init__(main_window)
@@ -37,6 +40,11 @@ class IntegrityManager(QObject):
     @property
     def busy(self) -> bool:
         return self._check_worker is not None or self._repair_worker is not None
+
+    @property
+    def is_checking(self) -> bool:
+        """检查或修复是否在飞（与 busy 同义，供 UI 侧语义化调用）。"""
+        return self.busy
 
     @property
     def available(self) -> bool:
@@ -55,7 +63,10 @@ class IntegrityManager(QObject):
 
     def _updater_busy(self) -> bool:
         updater = getattr(self.main_window, "_updater_mgr", None)
-        return bool((updater and getattr(updater, "_github_updating", False))
+        # 纯检查阶段也要互斥：两个按钮并发请求 GitHub 会触发
+        # QNetworkAccessManager 信号串扰（响应体为空）。
+        return bool((updater and (getattr(updater, "_github_updating", False)
+                                 or getattr(updater, "is_checking", False)))
                     or update_in_progress())
 
     def start_check(self, parent=None, manual: bool = True) -> bool:
@@ -78,6 +89,7 @@ class IntegrityManager(QObject):
         self._check_worker.failed.connect(self._on_check_failed)
         self._monitor("check_started", "手动检查" if manual else "自动检查")
         self._check_worker.start()
+        self.check_started.emit()
         return True
 
     def start_repair(self, result: dict, parent=None) -> bool:
@@ -108,6 +120,7 @@ class IntegrityManager(QObject):
         self._repair_worker.failed.connect(self._on_repair_failed)
         self._monitor("repair_started", f"{count} 个文件")
         self._repair_worker.start()
+        self.check_started.emit()
         return True
 
     def _on_progress(self, message: str) -> None:
@@ -135,6 +148,7 @@ class IntegrityManager(QObject):
             logger.warning("完整性结果保存失败: %s", exc)
         self._monitor("check_finished", f"异常 {len(result['issues'])} 个")
         self.check_finished.emit(result)
+        self.task_finished.emit()
         from .integrity_dialog import IntegrityResultDialog
         self._result_dialog = IntegrityResultDialog(result, self, self._progress_parent())
         self._result_dialog.show()
@@ -143,6 +157,7 @@ class IntegrityManager(QObject):
         self._check_worker = None
         self._close_progress()
         self._monitor("check_failed", message)
+        self.task_finished.emit()
         CustomDialog.error(self._progress_parent(), "检查失败", message)
 
     def _on_repair_finished(self, result: dict) -> None:
@@ -152,6 +167,7 @@ class IntegrityManager(QObject):
         failed = sum(item["status"] == "failed" for item in result["applied"])
         self._monitor("repair_finished", f"成功 {repaired}，失败 {failed}")
         self.repair_finished.emit(result)
+        self.task_finished.emit()
         if result.get("replaced"):
             restart = CustomDialog.question(
                 self._progress_parent(), "修复完成",
@@ -171,9 +187,12 @@ class IntegrityManager(QObject):
         self._repair_worker = None
         self._close_progress()
         self._monitor("repair_failed", message)
+        self.task_finished.emit()
         CustomDialog.error(self._progress_parent(), "修复失败", f"{message}\n\n已下载或已修复的文件不会回滚。")
 
     def cancel(self) -> None:
+        # 不在此处发 task_finished：工作线程还没真正退出，提前停圈会允许
+        # 用户再次触发；终态由 finished/failed 回调统一发出。
         if self._check_worker:
             self._check_worker.stop()
         if self._repair_worker:
