@@ -83,3 +83,7 @@ custom_formats/
 tools/proto_panels_*.txt
 tools/proto_wf_*.txt
 tools/verify_theme*.txt
+
+# ── 重构 golden 回归的本机数据（含真实项目路径，不入库）──
+tests/fixtures/local_project.json
+tests/golden/local/

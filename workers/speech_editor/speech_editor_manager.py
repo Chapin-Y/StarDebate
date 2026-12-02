@@ -34,6 +34,7 @@ from components.undo_commands import TextEditCommandMerger
 from components.icon_loader import get_module_svg_icon
 
 from .speech_editor_widget import SpeechEditor, KeywordCard, AddKeywordButton
+from .speech_model import SpeechEditorModel
 from .hover_card import HoverCard
 from .bind_source_dialog import BindSourceDialog
 from .paragraph_manager import (
@@ -68,9 +69,12 @@ class SpeechEditorManager:
         self._mw = mw
         self._centre_stack = centre_stack
 
-        # ---- 当前编辑状态 ----
-        self._current_side: str = "pro"  # "pro" 或 "con"
-        self._has_content: bool = False  # 是否有任何一辩稿数据
+        # ---- 数据层（正/反方持久状态的唯一归属）----
+        # 下面的 paragraphs_* / keywords_* / custom_glossary_* / _current_side
+        # 均以 property 代理到本模型，因此既有的读写代码与外部调用方
+        # （plugins/debate_claw 写入 paragraphs_pro、ui_assembly 捕获容器引用）
+        # 语义完全不变。
+        self.model = SpeechEditorModel()
 
         # ---- 编辑器控件（延迟构建）----
         self._editor: SpeechEditor | None = None  # 单编辑器
@@ -99,18 +103,6 @@ class SpeechEditorManager:
         self.btn_create_speech: StarButton | None = None
         self.btn_back_to_detail: StarButton | None = None
 
-        # ---- 关键词卡片数据（按 side 分开）----
-        self.keywords_pro: list[dict] = []
-        self.keywords_con: list[dict] = []
-
-        # ---- 自定义词汇索引（按 side 分开）----
-        self.custom_glossary_pro: dict[str, str] = {}
-        self.custom_glossary_con: dict[str, str] = {}
-
-        # ---- 段落数据（按 side 分开）----
-        self.paragraphs_pro: list[dict] = []
-        self.paragraphs_con: list[dict] = []
-
         # ---- 词汇索引开关 ----
         self._glossary_enabled: bool = True
         self._glossary_scan_timer: QTimer | None = None
@@ -123,6 +115,73 @@ class SpeechEditorManager:
         self._undo_stack = QUndoStack()
         from components.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().register_stack("speech_editor", self._undo_stack)
+
+    # ========== 数据层代理（保持既有属性名与读写语义）==========
+    # getter 返回模型内的活对象，setter 为 rebind —— 与重构前的实例属性行为一致。
+
+    @property
+    def _current_side(self) -> str:
+        return self.model.current_side
+
+    @_current_side.setter
+    def _current_side(self, side: str):
+        self.model.current_side = side
+
+    @property
+    def _has_content(self) -> bool:
+        return self.model.has_content
+
+    @_has_content.setter
+    def _has_content(self, value: bool):
+        self.model.has_content = value
+
+    @property
+    def paragraphs_pro(self) -> list:
+        return self.model.paragraphs("pro")
+
+    @paragraphs_pro.setter
+    def paragraphs_pro(self, value: list):
+        self.model.set_paragraphs("pro", value)
+
+    @property
+    def paragraphs_con(self) -> list:
+        return self.model.paragraphs("con")
+
+    @paragraphs_con.setter
+    def paragraphs_con(self, value: list):
+        self.model.set_paragraphs("con", value)
+
+    @property
+    def keywords_pro(self) -> list:
+        return self.model.keywords("pro")
+
+    @keywords_pro.setter
+    def keywords_pro(self, value: list):
+        self.model.set_keywords("pro", value)
+
+    @property
+    def keywords_con(self) -> list:
+        return self.model.keywords("con")
+
+    @keywords_con.setter
+    def keywords_con(self, value: list):
+        self.model.set_keywords("con", value)
+
+    @property
+    def custom_glossary_pro(self) -> dict:
+        return self.model.glossary("pro")
+
+    @custom_glossary_pro.setter
+    def custom_glossary_pro(self, value: dict):
+        self.model.set_glossary("pro", value)
+
+    @property
+    def custom_glossary_con(self) -> dict:
+        return self.model.glossary("con")
+
+    @custom_glossary_con.setter
+    def custom_glossary_con(self, value: dict):
+        self.model.set_glossary("con", value)
 
     # ========== 辅助方法 ==========
 
@@ -143,7 +202,7 @@ class SpeechEditorManager:
     @property
     def current_side(self) -> str:
         """获取当前编辑的 side"""
-        return self._current_side
+        return self.model.current_side
 
     @staticmethod
     def _wrap_tooltip_text(text: str, chars_per_line: int = 20) -> str:
