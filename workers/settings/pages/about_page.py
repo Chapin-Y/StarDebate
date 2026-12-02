@@ -9,7 +9,7 @@ import sys
 import traceback
 
 from PyQt5.QtCore import QRectF, QTimer, Qt
-from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, PrimaryPushButton, PushButton
 
@@ -576,15 +576,14 @@ def _refresh_backup_list(page: QWidget, parent_dialog) -> None:
             card.setFixedHeight(max(entries_layout.sizeHint().height() + 32, 64))
         return
 
+    rows = []
     for backup in backups:
         row_widget = QWidget()
         row = QHBoxLayout(row_widget)
         row.setContentsMargins(0, 4, 0, 4)
         row.setSpacing(8)
         name_label = BodyLabel(backup["name"].replace("_config", ""))
-        name_label.setFixedWidth(110)
         size_label = BodyLabel(f"{backup['size_mb']} MB")
-        size_label.setFixedWidth(60)
         time_label = BodyLabel(backup["created_time"])
         row.addWidget(name_label)
         row.addWidget(size_label)
@@ -603,6 +602,27 @@ def _refresh_backup_list(page: QWidget, parent_dialog) -> None:
         row.addWidget(delete_button)
         row.addWidget(restore_button)
         entries_layout.addWidget(row_widget)
+        rows.append((name_label, size_label))
+
+    # 列宽按标签实际生效字体实测（QSS 字体优先于 setFont，不能按点数估算），
+    # 取本批最宽文本 + 16px 余量；与历史样本取大，避免刷新时列宽来回抖动。
+    def _apply_column_widths() -> None:
+        try:
+            name_need = max(QFontMetrics(label.font()).horizontalAdvance(label.text())
+                            for label, _ in rows)
+            size_need = max(QFontMetrics(label.font()).horizontalAdvance(label.text())
+                            for _, label in rows)
+        except RuntimeError:
+            return  # 刷新间隙旧标签已被销毁
+        page._backup_name_col = max(name_need + 16, getattr(page, "_backup_name_col", 110))
+        page._backup_size_col = max(size_need + 16, getattr(page, "_backup_size_col", 60))
+        for name_label, size_label in rows:
+            name_label.setFixedWidth(page._backup_name_col)
+            size_label.setFixedWidth(page._backup_size_col)
+
+    # 标签挂到页面上并应用 QSS 后字体才会变，因此先算一次、polish 后再重算一次。
+    _apply_column_widths()
+    QTimer.singleShot(0, _apply_column_widths)
 
     # 条目卡片高度必须跟随内容，否则 SettingCardGroup 会把卡片拉满整组，
     # 条目被垂直居中，上下出现大片空白。
