@@ -25,6 +25,11 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+# siui 组件放在 components/ 下，与应用启动时保持一致（否则 glue.py 导入 siui.core 失败）
+_COMPONENTS_DIR = os.path.join(PROJECT_ROOT, "components")
+if os.path.isdir(_COMPONENTS_DIR) and _COMPONENTS_DIR not in sys.path:
+    sys.path.insert(0, _COMPONENTS_DIR)
+
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
@@ -175,6 +180,62 @@ def run_checks(app: QApplication, host: UIAssemblyMixin) -> bool:
     return True
 
 
+def run_mode_checks(app: QApplication, host: UIAssemblyMixin) -> list[str]:
+    """无字节 / 忙碌模式断言（截图 0 B/100 B 回归）。
+
+    三条线：
+      ① 字节模式 → 步骤模式：字节标签必须隐藏，进度值按 done/total
+      ② 步骤模式 → 忙碌模式：进度条切换为 range(0,0)，标签仍隐藏
+      ③ 忙碌 → 隐藏 → 字节：range 必须复位为 0-100，标签重新出现
+    """
+    bar = host._dl_progress_bar
+    label = host._dl_size_label
+    failures: list[str] = []
+
+    def check(ok: bool, msg: str) -> None:
+        if not ok:
+            failures.append(msg)
+
+    # ① 字节模式基线：标签必须可见
+    host._show_status_progress("正在下载更新... 12%", 12_345, 100_000)
+    app.processEvents()
+    check(not label.isHidden(), "字节模式下字节标签未显示")
+    check(bar.maximum() == 100, f"字节模式 range 异常: {bar.maximum()}")
+
+    # ② 步骤模式：标签隐、值=25%、文字带计数
+    host._show_status_steps("正在检查更新（比对本地文件）... 128/512", 128, 512)
+    app.processEvents()
+    check(label.isHidden(), "步骤模式下字节标签未隐藏（0 B/100 B 会复发）")
+    check(label.text() == "", f"步骤模式标签未清空: {label.text()!r}")
+    check(bar.value() == 25, f"步骤模式进度值 {bar.value()} != 25")
+    check(bar.maximum() == 100, f"步骤模式 range 异常: {bar.maximum()}")
+    check("128/512" in host.status_label.text(), "步骤模式文字未携带文件计数")
+
+    # ③ 忙碌模式：range(0,0)、标签隐
+    host._show_status_busy("差分下载失败，正在使用完整包更新...")
+    app.processEvents()
+    check(bar.minimum() == 0 and bar.maximum() == 0,
+          f"忙碌模式 range 应为 (0,0)，实得 ({bar.minimum()},{bar.maximum()})")
+    check(label.isHidden(), "忙碌模式下字节标签未隐藏")
+
+    # ④ 忙碌 → 隐藏 → 字节：range 必须复位，否则后续永远不前进
+    host._hide_status_progress()
+    host._show_status_progress("正在下载更新... 50%", 50, 100)
+    app.processEvents()
+    check(bar.maximum() == 100, f"隐藏后 range 未复位: {bar.maximum()}")
+    check(bar.value() == 50, f"隐藏后进度值 {bar.value()} != 50")
+    check(not label.isHidden(), "隐藏后重新进入字节模式，标签未恢复")
+
+    print("-" * 78)
+    if failures:
+        print(f"[FAIL] 模式切换断言 {len(failures)} 项失败")
+        for msg in failures:
+            print(f"       └─ {msg}")
+    else:
+        print("[PASS] 无字节/忙碌/复位三类模式切换断言全部通过")
+    return failures
+
+
 def run_preview(app: QApplication, qss: str, host: UIAssemblyMixin,
                 container: QFrame, smoke: bool) -> None:
     """可视化预览：自动轮播用例，直观看进度条长度与文字完整性。"""
@@ -249,6 +310,7 @@ def main() -> int:
 
     print(f"主题: {theme}  模式: {'check' if check_only else 'preview'}")
     ok = run_checks(app, host)
+    ok = not run_mode_checks(app, host) and ok
 
     if check_only:
         container.hide()
