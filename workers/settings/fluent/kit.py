@@ -271,16 +271,29 @@ class ButtonRow(SettingCard):
     clicked = pyqtSignal()
 
     def __init__(self, icon_name: str, title: str, description: str = "",
-                 text: str = "确定", primary: bool = False):
+                 text: str = "确定", primary: bool = False, button_type=None):
+        """button_type：传入按钮类（如 components.loading_button.LoadingPushButton）
+        可替换默认实现；缺省 None 时沿用 primary 选择逻辑。"""
         super().__init__(page_icon(icon_name or DEFAULT_ICON), title, description or None)
         _prepare_card(self)
-        button_type = PrimaryPushButton if primary else PushButton
+        if button_type is None:
+            button_type = PrimaryPushButton if primary else PushButton
         self.button = button_type(text, self)
         self.button.setFixedHeight(54)
         self.button.setMinimumWidth(150)
         self.hBoxLayout.addWidget(self.button, 0, Qt.AlignRight)
         self.hBoxLayout.addSpacing(16)
         self.button.clicked.connect(self.clicked.emit)
+
+    def set_loading(self, loading: bool) -> None:
+        """透传给支持转圈态的按钮；不支持时静默忽略。"""
+        setter = getattr(self.button, "set_loading", None)
+        if callable(setter):
+            setter(bool(loading))
+
+    def is_loading(self) -> bool:
+        getter = getattr(self.button, "is_loading", None)
+        return bool(getter()) if callable(getter) else False
 
 
 def combo_row(icon_name: str, title: str, description: str = "",
