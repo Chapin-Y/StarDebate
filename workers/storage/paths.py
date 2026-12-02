@@ -135,10 +135,26 @@ def pool_cache_dirs(project_path: str) -> list[str]:
     return [path for path in pool_index_dirs(project_path) if os.path.isdir(path)]
 
 
+# update_state.json 是持久记录：更新走完时 clear_restart_flag() 只把内容重置为
+# {}（不删文件），所以只能按 status 判定，按文件存在性判定会永久误报“更新中”。
+UPDATE_PENDING_STATUSES = {"files_replaced", "restarting"}
+
+
+def update_state_status() -> str:
+    """更新状态文件里的 status（文件不存在、解析失败或无该字段 → 空串）。"""
+    state_path = os.path.join(staging_dir(), UPDATE_STATE_FILE)
+    if not os.path.isfile(state_path):
+        return ""
+    try:
+        with open(state_path, "r", encoding="utf-8") as f:
+            return str(json.load(f).get("status", "") or "")
+    except Exception:
+        return ""
+
+
 def update_in_progress() -> bool:
     """是否存在未完成的更新（此时禁止清理更新暂存目录）。"""
-    staging = staging_dir()
-    if os.path.isfile(os.path.join(staging, UPDATE_STATE_FILE)):
+    if update_state_status() in UPDATE_PENDING_STATUSES:
         return True
     return (os.path.isfile(os.path.join(app_root(), UPDATE_BATCH_FILE))
             or os.path.isfile(os.path.join(app_root(), INTEGRITY_ACTIVE_REL)))
