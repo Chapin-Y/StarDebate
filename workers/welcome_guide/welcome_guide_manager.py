@@ -56,12 +56,23 @@ class WelcomeGuideManager(QObject):
     # ── 公开 API ────────────────────────────────────────────────
 
     def inject_into_centre_stack(self, centre_stack):
-        """构建引导面板并插入 centre_stack（末尾）。"""
+        """注册 centre_stack，引导面板惰性构建（首次真正显示时才创建）。
+
+        启动优化：构建引导面板需渲染 12+ SVG 图标 + 加载更新日志，约 575ms。
+        大部分启动场景版本已是最新（_detect_mode 返回 None），无需构建。
+        """
         self._centre_stack = centre_stack
+        self._panel = None
+        self._panel_index = None
+
+    def _ensure_panel(self):
+        """确保引导面板已构建并插入 centre_stack（惰性）。"""
+        if self._panel is not None or self._centre_stack is None:
+            return
         self._panel = self._build_panel()
-        self._panel_index = centre_stack.addWidget(self._panel)
+        self._panel_index = self._centre_stack.addWidget(self._panel)
         if self._log:
-            self._log.info(f"[WELCOME] 引导面板已注入 centre_stack (索引 {self._panel_index})")
+            self._log.info(f"[WELCOME] 引导面板惰性构建完成 (索引 {self._panel_index})")
 
     def check_and_show(self):
         """启动时检查：首次运行或版本更新时自动显示引导页。
@@ -94,9 +105,12 @@ class WelcomeGuideManager(QObject):
         
         监视钩子：功能与插件加载与卸载（面板存在性检测）。
         """
-        if self._panel is None or self._centre_stack is None:
+        if self._centre_stack is None:
             if self._log:
-                self._log.warn("[WELCOME] 面板未就绪，无法显示更新日志")
+                self._log.warn("[WELCOME] centre_stack 未就绪，无法显示更新日志")
+            return
+        self._ensure_panel()
+        if self._panel is None:
             return
         if self._log:
             self._log.info("[WELCOME] 打开更新日志（纯日志模式）")
@@ -166,14 +180,15 @@ class WelcomeGuideManager(QObject):
         return None
 
     def _show_guide(self, mode: str):
-        """显示引导面板并切换到它。"""
-        if self._panel is None:
-            if self._log:
-                self._log.warn("[WELCOME] 引导面板为 None，无法显示")
-            return
+        """显示引导面板并切换到它（惰性构建）。"""
         if self._centre_stack is None:
             if self._log:
                 self._log.warn("[WELCOME] centre_stack 为 None，无法显示")
+            return
+        self._ensure_panel()
+        if self._panel is None:
+            if self._log:
+                self._log.warn("[WELCOME] 引导面板构建失败，无法显示")
             return
         if self._log:
             self._log.info(f"[WELCOME] 显示引导页, mode={mode}")
