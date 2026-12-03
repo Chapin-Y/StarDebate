@@ -24,6 +24,7 @@
 
 import argparse
 import ast
+import os
 import re
 import sys
 
@@ -70,19 +71,39 @@ def _collect_top_level_imports(tree):
     return out
 
 
-def _resolve_imports(import_stmts, used_text):
-    """只把搬迁代码里真正用到的 import 语句带进新文件。"""
-    needed, unknown = [], []
+def _resolve_imports(import_stmts, used_text, up=0):
+    """只把搬迁代码里真正用到的名字带进新文件。
+
+    两条关键修正：
+    1. 逐名裁剪——manager 顶部一行 `from X import a, b, c ...` 往往只有一两个名字
+       被用到，整行搬进 service 会引入一大片死 import。
+    2. ``up`` 是目标目录比源目录深几层：源文件的 ``from .x`` 在更深一层的子包里
+       指向新包自身，必须补点，否则静默指错模块（运行时才报 ImportError）。
+    """
+    needed = []
     for stmt, names in import_stmts:
-        hit = [n for n in names if re.search(r"(?<![\w.])" + re.escape(n) + r"\b", used_text)]
+        hit = {n for n in names
+               if re.search(r"(?<![\w.])" + re.escape(n) + r"\b", used_text)}
         if not hit:
             continue
-        if stmt.startswith("from .") or stmt.startswith("from components"):
+        try:
+            node = ast.parse(stmt).body[0]
+        except SyntaxError:
             needed.append(stmt)
-        elif stmt.startswith("from "):
+            continue
+        if not isinstance(node, ast.ImportFrom) or any(a.name == "*" for a in node.names):
             needed.append(stmt)
-        else:
-            needed.append(stmt)
+            continue
+        kept = [a for a in node.names if (a.asname or a.name) in hit]
+        if not kept:
+            continue
+        # 只有相对才补点；绝对导入（level=0）的模块名开头不能凭空加点，
+        # 否则会生成 `from .PyQt5...` 这种根目录下不存在的假包。
+        dots = "." * (node.level + up) if node.level else ""
+        mod = node.module or ""
+        body = ", ".join(a.name if a.asname is None else f"{a.name} as {a.asname}"
+                        for a in kept)
+        needed.append(f"from {dots}{mod} import {body}")
     return needed
 
 
@@ -133,34 +154,68 @@ def _iter_string_constants(segment):
     return out
 
 
+def _detect_bare_self(segment):
+    """找出作为值使用的裸 self（`getattr(self, "_x")` 这一类）。
+
+    transform_body 只改写 `self.` 形式；`getattr(self, '_current_side')` 里的
+    属性名是字符串，搬走后 self 指向 collaborator，会永远回退到默认值而
+    不报错——必须抱出来人工处理。
+    """
+    hits = []
+    for idx, line in enumerate(segment.splitlines(), 1):
+        for m in re.finditer(r"\bself\b", line):
+            after = line[m.end():]
+            if after.startswith("."):
+                continue
+            if m.start() > 0 and line[m.start() - 1] == ".":
+                continue
+            hits.append((idx, line.strip()))
+            break
+    return hits
+
+
 def restore(body):
     """反向还原：self._host. -> self.，用于等价性校验。"""
     return body.replace("self._host.", "self.")
 
 
 def build_shim(name, node, attr):
-    """按原签名生成转发方法源码。"""
-    parts = []
+    """按原签名生成转发方法源码（保留类型注解，shim 与原型签名一致）。"""
     a = node.args
+    ann = {arg.arg: ("" if arg.annotation is None else f": {ast.unparse(arg.annotation)}")
+           for arg in list(a.posonlyargs) + list(a.args) + list(a.kwonlyargs)}
     positional = [arg.arg for arg in a.posonlyargs]
     normal = [arg.arg for arg in a.args]
     defaults = list(a.defaults)
 
     all_pos = positional + normal
+    # 方法自身的 self/cls 不能出现在 shim 签名与转发调用里，否则
+    # 生成 `def f(self, self, x): self._attr.f(self, x)` 这种双参错误。
+    # self 永无默认值，剔除它不会破坏 defaults 的右对齐。
+    n_posonly = len(positional)
+    if all_pos and all_pos[0] in ("self", "cls"):
+        all_pos = all_pos[1:]
+        n_posonly = max(0, n_posonly - 1)
     # 把默认值右对齐到参数末尾
     padded = [None] * (len(all_pos) - len(defaults)) + defaults
 
     params = ["self"]
-    for pname, default in zip(all_pos, padded):
-        params.append(pname if default is None else f"{pname}={ast.unparse(default)}")
+    for idx, (pname, default) in enumerate(zip(all_pos, padded)):
+        piece = f"{pname}{ann.get(pname, '')}"
+        if default is not None:
+            piece += f"={ast.unparse(default)}"
+        params.append(piece)
+        if n_posonly and idx == n_posonly - 1:
+            params.append("/")
     if a.vararg:
-        params.append("*" + a.vararg.arg)
+        params.append("*" + a.vararg.arg + ann.get(a.vararg.arg, ""))
     elif a.kwonlyargs and not a.vararg:
         params.append("*")
     for kw, d in zip(a.kwonlyargs, a.kw_defaults):
-        params.append(kw.arg if d is None else f"{kw.arg}={ast.unparse(d)}")
+        piece = f"{kw.arg}{ann.get(kw.arg, '')}"
+        params.append(piece if d is None else f"{piece}={ast.unparse(d)}")
     if a.kwarg:
-        params.append("**" + a.kwarg.arg)
+        params.append("**" + a.kwarg.arg + ann.get(a.kwarg.arg, ""))
 
     call_args = []
     for pname in all_pos:
@@ -173,8 +228,9 @@ def build_shim(name, node, attr):
         call_args.append("**" + a.kwarg.arg)
 
     ret = "return " if _may_return(node) else ""
+    r_ann = "" if node.returns is None else f" -> {ast.unparse(node.returns)}"
     return (
-        f"    def {name}({', '.join(params)}):\n"
+        f"    def {name}({', '.join(params)}){r_ann}:\n"
         f"        {ret}self.{attr}.{name}({', '.join(call_args)})\n"
     )
 
@@ -212,6 +268,7 @@ def main():
 
     # ---- 生成协作对象文件内容 ----
     moved_bodies = []
+    bare_self_all = []
     for name in sorted(methods):
         start, end = methods[name]
         segment = "".join(lines[start - 1:end])
@@ -219,12 +276,46 @@ def main():
         # 等价性硬校验
         if restore(body) != segment:
             raise SystemExit(f"[等价性校验失败] {name}：反向还原与原始源码不一致，已中止")
+        for ln, code in _detect_bare_self(body):
+            if code.lstrip().startswith(("def ", "async ", '"""', "#")):
+                continue
+            bare_self_all.append((name, ln, code))
         moved_bodies.append(body)
         print(f"  搬迁 {name}  ({end - start + 1} 行)  等价性 OK")
 
+    if bare_self_all:
+        print("\n  [需人工处理] 以下行把 self 当值使用，搬迁后 self 指向 collaborator，"
+              "会静默改变语义：")
+        for name, ln, code in bare_self_all:
+            print(f"    {name}:{ln}: {code}")
+        if args.apply:
+            raise SystemExit("  已中止写入：先改掉这些行（改成 host.model.xxx 或 "
+                             "self._host.xxx）再重跑；只校验可去掉 --apply。")
+
+    # ---- 簇内直连：同批搬迁的方法互相调用改走 self，不再绕 host 的 shim ----
+    # 只匹配带括号的调用点，因此 `connect(self._host._foo)` 这类绑定方法引用
+    # 仍指向 manager 的转发，保持信号/槽的接收者身份不变。
+    intra = 0
+    for mname in sorted(methods):
+        pat = re.compile(r"self\._host\." + re.escape(mname) + r"\(")
+        for idx, body in enumerate(moved_bodies):
+            moved_bodies[idx], hit = pat.subn("self." + mname + "(", body)
+            intra += hit
+    if intra:
+        print(f"  簇内直连改写：{intra} 处 self._host.<本簇方法>( -> self.<本簇方法>(")
+
+    # 目标与源不在同一目录时，TYPE_CHECKING 里的回指 import 需要正确的相对层数
+    src_dir = os.path.dirname(args.source.replace("\\", "/"))
+    dst_dir = os.path.dirname(args.target.replace("\\", "/"))
+    up = 0
+    while dst_dir and not src_dir.startswith(dst_dir):
+        dst_dir = dst_dir.rpartition("/")[0]
+        up += 1
+    rel_prefix = "." * (up + 1)
+
     header_imports = [h for h in (args.header.split(";") if args.header else []) if h.strip()]
     joined = "\n".join(moved_bodies)
-    auto_imports = _resolve_imports(_collect_top_level_imports(tree), joined)
+    auto_imports = _resolve_imports(_collect_top_level_imports(tree), joined, up)
     src_module = args.source.replace("\\", "/").split("/")[-1][:-3]
 
     const_defs = _collect_module_constants(tree)
@@ -253,7 +344,7 @@ def main():
         + "".join(i + "\n" for i in auto_imports + header_imports)
         + ("\n" if (auto_imports or header_imports) else "")
         + f"if TYPE_CHECKING:  # 避免与 manager 形成运行时循环 import\n"
-        + f"    from .{src_module} import {class_def.name} as _HostCls\n\n\n"
+        + f"    from {rel_prefix}{src_module} import {class_def.name} as _HostCls\n\n\n"
         + f"class {args.cls}:\n"
         + f'    """{class_def.name} 的 {args.attr} 职责簇。"""\n\n'
         + f"    def __init__(self, host: \"_HostCls\"):\n"
