@@ -1,9 +1,9 @@
 """StarDebate ★ 辩之星 — 主应用程序窗口
 ============================================================================
-StarDebateApp 通过多重继承组合三个职责：
+StarDebateApp 通过多重继承组合三类职责：
   1. 管理器实例化与生命周期管理（本文件 __init__）
   2. UI 面板组装（UIAssemblyMixin → workers/shell/star_debate/ui_assembly.py）
-  3. 跨模块胶水代码（GlueCodeMixin → workers/shell/star_debate/glue.py）
+  3. 跨模块胶水层（9 个 domain mixin → workers/shell/star_debate/mixins/）
 
 所有功能逻辑和 UI 构建已模块化至 workers/ 目录。
 
@@ -26,9 +26,19 @@ from PyQt5.QtGui import QIcon
 # ── 配置路径统一解析（持久化配置 vs 打包资源）───────────────────
 from workers.platform.app_config import get_config_path, get_packaged_path
 
-# ── 主窗口拆分的两个 Mixin ────────────────────────────────────────────
+# ── 主窗口拆分：UI 组装 + 胶水层 9 个 domain mixin ──────────────
 from workers.shell.star_debate.ui_assembly import UIAssemblyMixin
-from workers.shell.star_debate.glue import GlueCodeMixin
+from workers.shell.star_debate.mixins import (
+    PanelToggleMixin,
+    PluginPanelMixin,
+    AIBridgeMixin,
+    PanelVisibilityMixin,
+    ProjectMenuMixin,
+    DebateFlowMixin,
+    ConfigIOMixin,
+    QtEventsMixin,
+    SidebarBridgeMixin,
+)
 
 # ── 插件系统 ──────────────────────────────────────────────────────────
 from workers.extensibility.plugin_manager import get_manager as _get_plugin_manager
@@ -94,12 +104,25 @@ from workers.shell.welcome_guide import WelcomeGuideManager
 # ============================================================================
 # StarDebateApp — 主窗口（管理器实例化 + Mixin 组合）
 # ============================================================================
-class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
+class StarDebateApp(
+    UIAssemblyMixin,
+    PanelToggleMixin,
+    PluginPanelMixin,
+    AIBridgeMixin,
+    PanelVisibilityMixin,
+    ProjectMenuMixin,
+    DebateFlowMixin,
+    ConfigIOMixin,
+    QtEventsMixin,
+    SidebarBridgeMixin,
+    QMainWindow,
+):
     """星辩论 - 主窗口。
 
     通过多重继承组合：
-      - UIAssemblyMixin  → _setup_ui / _build_page_* / _connect_signals
-      - GlueCodeMixin    → 面板切换 / 事件处理 / 桥接方法 / 兼容属性
+      - UIAssemblyMixin    → _setup_ui / _build_page_* / _connect_signals
+      - 9 个 domain mixin  → 面板切换 / 插件面板 / AI 状态 / 兼容属性 /
+                             项目菜单 / 赛事流程 / 配置桥 / Qt 事件 / siui 侧边栏
 
     本文件 __init__ 仅负责管理器实例化与生命周期管理。
     日志系统通过 LogClient 投递到独立 LogService 进程。
@@ -260,7 +283,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         # ── 插件面板管理器 ───────────────────────────────────────────
         self._plugin_panel_mgr = self._safe_init("插件面板", PluginPanelManager, self, category="non_core")
 
-        # ── 扩展包管理器引用（供 GlueCodeMixin 使用）─────────────────
+        # ── 扩展包管理器引用（供领域 mixin 使用）─────────────────
         self._ext_panel_visible = False
 
         # ── ★ 启动日志记录 ──────────────────────────────────────────
@@ -1320,7 +1343,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
     # ═══════════════════════════════════════════════════
 
     def closeEvent(self, event):
-        """窗口关闭前清理资源，最后通过 super() 通知 GlueCodeMixin 保存文件与关闭插件。
+        """窗口关闭前清理资源，最后通过 super() 通知 QtEventsMixin 保存文件与关闭插件。
 
         清理顺序（从表层到依赖底层，再委托上层）：
         1. 停止定时器 / 断开信号
@@ -1328,7 +1351,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
         3. 禁用单插件 → 清理撤销栈
         4. 卸载调试钩子 / 监视器
         5. 关闭日志客户端
-        → super() → GlueCodeMixin 保存 .stardebate / 关闭插件管理器 / 恢复 stderr / 停止崩溃监控
+        → super() → QtEventsMixin 保存 .stardebate / 关闭插件管理器 / 恢复 stderr / 停止崩溃监控
         """
         # ── 1. 停止定时器 + 断开信号 ──────────────────────────
         try:
@@ -1468,7 +1491,7 @@ class StarDebateApp(UIAssemblyMixin, GlueCodeMixin, QMainWindow):
             pass
 
         # ══════════════════════════════════════════════════════
-        # ★ super() → GlueCodeMixin.closeEvent:
+        # ★ super() → QtEventsMixin.closeEvent:
         #   保存 .stardebate / 关闭插件管理器 / 恢复 stderr / 停止崩溃监控
         # ══════════════════════════════════════════════════════
         super().closeEvent(event)

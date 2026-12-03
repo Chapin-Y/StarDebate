@@ -74,6 +74,7 @@
    - [9.7 文件夹插件兼容](#97-文件夹插件兼容)
 10. [完整示例](#10-完整示例)
 11. [常见问题](#11-常见问题)
+12. [主窗口（StarDebateApp）公开契约](#12-主窗口stardebateapp公开契约)
 
 ---
 
@@ -3772,8 +3773,15 @@ def on_some_action():
 | `workers/authoring/speech_editor/hover_card.py` | 悬浮卡片组件 |
 | `workers/authoring/speech_editor/bind_source_dialog.py` | 绑定弹窗组件 |
 | `workers/authoring/speech_editor/speech_editor_widget.py` | SpeechEditor（paintEvent + 自定义 hover） |
-| `workers/authoring/speech_editor/speech_editor_manager.py` | 管理器（Source binding, data migration） |
+| `workers/authoring/speech_editor/speech_editor_manager.py` | 管理器（编排层：UI 构建 + 段落 API） |
 | `icon/index/has_material.svg` | 有来源绑定的词前小图标 |
+
+> **阶段 1b 重构（2026-12）**：五簇业务逻辑已抽到
+> `workers/authoring/speech_editor/services/`（`glossary_service` / `hover_card_service` /
+> `keyword_service` / `speech_io_service` / `side_switch_service`），状态统一住在
+> `speech_model.py` 的 `SpeechEditorModel`。`SpeechEditorManager` 上的同名方法保留为
+> 一行转发 shim，一个版本周期内 deprecated；插件请继续只调用本文列出的公开 API，
+> 不要直接实例化 `services/` 内部协作类（其构造参数、方法名均为内部契约）。
 
 ### 4.24 启动安全加载 (v4.8.0 新增)
 
@@ -6687,3 +6695,52 @@ api.close_stdb_file(files[0], save=True)
 ---
 
 > **文档版本 v2.8.0** | 更新日期 2026-06-07 | StarDebate 插件系统将持续完善。
+
+---
+
+## 12. 主窗口（StarDebateApp）公开契约
+
+> 阶段 2 拆分后，`StarDebateApp` 由 `UIAssemblyMixin` + 9 个 domain mixin
+> （`workers/shell/star_debate/mixins/`）多重继承组合。插件拿到的 `api._mw` / `main_window`
+> 可以调用下表「稳定」列中的成员；「内部」列是仓库内管理器之间的协作细节，
+> 插件不得依赖（不保证跨版本存在）。
+>
+> 完整实测清单（含每项引用方与出现次数）见
+> `workers/shell/star_debate/mw_contract.md`；新增跨模块访问必须同步该文件。
+
+### 12.1 稳定契约（插件可用）
+
+| 成员 | 类型 | 说明 |
+|---|---|---|
+| `_update_status(msg)` | 方法 | 写状态栏消息 |
+| `current_debate_path` / `current_debate_data` | 属性 | 当前打开的辩论 JSON 路径 / 数据 |
+| `project_tree` | 控件 | 左侧项目树（QTreeWidget） |
+| `edit_pro_speech` / `edit_con_speech` | 控件 | 正 / 反方一辩稿编辑器 |
+| `centre_stack` | 控件 | 中央页面栈（QStackedWidget） |
+| `version_label` | 控件 | 底部版本号标签 |
+| `_ai_loading_bar` | 对象 | AI 加载条（引用计数式异步提示） |
+| `_get_current_project_path()` | 方法 | 当前项目根路径 |
+| `_build_tree_from_path(root)` | 方法 | 按路径重建项目树 |
+| `_load_api_config()` / `_save_config(...)` | 方法 | 配置读写桥 |
+| `_on_new_debate()` | 方法 | 打开新建辩论窗口 |
+| `_toggle_project_tree()` / `_toggle_match_schedule()` / `_toggle_plugins_panel()` | 方法 | 切换对应面板 |
+| `_toggle_plugin_registered_panel(plugin_id, side)` | 方法 | 切换插件注册面板 |
+| `_remove_plugin_panels(plugin_id)` | 方法 | 移除某插件的全部注册面板 |
+| `_on_ai_expand_request(edit, side, text)` | 方法 | AI 扩写入口（编辑器内选区触发） |
+| `_import_speech_writer_text(text, side)` | 方法 | 把 AI 写稿文本导入一辩稿编辑器 |
+| `set_ai_status_button_visible(visible)` | 方法 | 设置页同步左侧 AI 状态按钮显隐 |
+
+### 12.2 内部契约（插件不得依赖）
+
+- 管理器引用：`_nav_mgr` / `_top_nav_mgr` / `_structure_mgr` / `_analysis_mgr` / `_train_mgr` /
+  `_tournament_mgr` / `_notes_mgr` / `_material_pool_mgr` / `_stdb_editor_mgr` /
+  `_speech_editor_mgr` / `_project_explorer` / `_welcome_guide_mgr` / `_ext_panel_mgr` /
+  `_ex_ai_speech_editor`
+- 界面内部件：`_title_bar` / `_title_bar_applied` / `_deferred_style_applier` /
+  `_left_nav_btns` / `_right_nav_btns` / `_plugin_panel_btns` / `_pinned_items` / `_nav_registry`
+- 配置与管理细节：`_app_cfg`
+- 坐标计算辅助：`_clean_layout_recursive()` / `_refresh_train_format_combo()`
+
+### 12.3 Qt 基类方法（不属于本类契约）
+
+`style()` / `geometry()` / `setStyleSheet()` 来自 `QMainWindow` / `QWidget`，按 Qt 文档使用。
