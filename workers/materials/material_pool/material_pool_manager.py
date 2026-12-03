@@ -27,6 +27,8 @@ from .local_search import LocalSearcher
 from .ai_search import AISearcher
 from .file_parser import FileParser
 from .detail_page import DetailPage
+from .search_page import SearchPage
+from . import search_meta as sm
 from .ai_export_worker import AIExportWorker
 
 
@@ -48,35 +50,46 @@ def _log_v(name, old, new):
 
 class _SWSignals(QObject):
     results_ready = pyqtSignal(list); ai_progress = pyqtSignal(int, int, dict)
+    ai_failed = pyqtSignal()
 
 class _SearchWorker(QRunnable):
     def __init__(self, query, pool_path, idx, api_cfg, enable_ai):
         super().__init__(); self.q = query; self.p = pool_path; self.idx = idx; self.cfg = api_cfg; self.ai = enable_ai
         self.signals = _SWSignals()
     def run(self):
+        """只在 AI 精排结束后回发结果，避免提前把状态置为已完成。"""
         try:
-            r = LocalSearcher.search(self.q, self.idx, self.p); self.signals.results_ready.emit(r)
-            if self.ai and self.cfg and r:
-                def cb(c, t, i): self.signals.ai_progress.emit(c, t, i)
-                AISearcher.rerank_results(self.q, r, self.cfg, self.p, callback=cb)
-                self.signals.results_ready.emit(r)
-        except: pass
+            r = LocalSearcher.search(self.q, self.idx, self.p)
+            if not self.ai or not self.cfg or not r:
+                return
+            def cb(c, t, i): self.signals.ai_progress.emit(c, t, i)
+            AISearcher.rerank_results(self.q, r, self.cfg, self.p, callback=cb)
+            self.signals.results_ready.emit(r)
+        except Exception:
+            self.signals.ai_failed.emit()
 
 class MaterialPoolManager:
     def __init__(self, mw):
         self._mw = mw; self._visible = False; self._panel = None
         self._file_list_panel = None; self._search_status = "idle"
         self._search_history = []; self._current_results = []
-        self._current_page = 0; self._page_size = 10
+        self._current_page = 0; self._page_size = sm.PAGE_SIZE
         self._index_ready = False; self._index_data = {"files": {}, "inverted": {}}
         self._file_list = []; self._ai_searching = False; self._ai_analysis_progress = 0
-        self._ai_completed = 0
+        self._ai_completed = 0; self._ai_total = 0
         self._content_text = None; self._content_title = None
-        self._file_tree = None; self._search_scroll = None
-        self._search_container_w = None; self._search_layout = None
-        self._detail_page = None; self._result_count_label = None
+        self._file_tree = None
+        self._detail_page = None; self._search_page = None
         self._search_input = None; self._btn_toggle = None
-        self._btn_prev = None; self._btn_next = None; self._lbl_page = None
+        # 检索状态（检索页与详情页共享）
+        self._search_query = ""
+        self._search_elapsed_ms = None
+        self._search_pool_total = 0
+        self._ai_state = "off"          # off / running / done
+        self._ai_available = False
+        self._filter_mode = "all"       # all / ai / keyword
+        self._sort_mode = sm.SORT_RELEVANCE
+        self._current_detail_result = {}
         # AI 总结导出进度面板
         self._export_progress_panel = None
         self._export_progress_bar = None
@@ -163,28 +176,8 @@ class MaterialPoolManager:
         ly.addWidget(self._content_view, 1); return w
 
     def _build_search_results(self):
-        w = QWidget(); ly = QVBoxLayout(w); ly.setContentsMargins(8, 8, 8, 8); ly.setSpacing(6)
-        tr = QHBoxLayout(); self._result_count_label = QLabel(""); self._result_count_label.setFont(QFont("Microsoft YaHei", 13))
-        self._result_count_label.setObjectName("poolResultCount"); tr.addWidget(self._result_count_label); tr.addStretch()
-        self._btn_search_back = StarButton("← 返回", None, layout_mode="text_only", ratio_h=0.7)
-        self._btn_search_back.setObjectName("smallBtn")
-        self._btn_search_back.clicked.connect(lambda: self._mw.centre_stack.setCurrentIndex(self.IDX_WELCOME))
-        tr.addWidget(self._btn_search_back); ly.addLayout(tr)
-        sep = QFrame(); sep.setObjectName("searchHLine"); sep.setFrameShape(QFrame.HLine); ly.addWidget(sep)
-        self._search_scroll = QScrollArea(); self._search_scroll.setObjectName("poolSearchScroll"); self._search_scroll.setWidgetResizable(True); self._search_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._search_container_w = QWidget(); self._search_container_w.setObjectName("poolSearchContainer")
-        self._search_layout = QVBoxLayout(self._search_container_w); self._search_layout.setContentsMargins(4, 4, 4, 4); self._search_layout.setSpacing(8); self._search_layout.addStretch(1)
-        self._search_scroll.setWidget(self._search_container_w); ly.addWidget(self._search_scroll, 1)
-        pr = QHBoxLayout(); pr.addStretch()
-        self._btn_prev = StarButton("< 上一页", None, layout_mode="text_only", ratio_h=0.7)
-        self._btn_prev.setObjectName("smallBtn")
-        self._btn_prev.clicked.connect(self._prev_page)
-        pr.addWidget(self._btn_prev)
-        self._lbl_page = QLabel("1/1"); self._lbl_page.setObjectName("searchPageLabel"); self._lbl_page.setFont(QFont("Microsoft YaHei", 10)); pr.addWidget(self._lbl_page)
-        self._btn_next = StarButton("下一页 >", None, layout_mode="text_only", ratio_h=0.7)
-        self._btn_next.setObjectName("smallBtn")
-        self._btn_next.clicked.connect(self._next_page)
-        pr.addWidget(self._btn_next); pr.addStretch(); ly.addLayout(pr); return w
+        self._search_page = SearchPage(self)
+        return self._search_page
 
     def _build_detail(self):
         self._detail_page = DetailPage()
@@ -793,23 +786,128 @@ class MaterialPoolManager:
     # ── Search ──
     def _on_search(self):
         q = self._search_input.text().strip() if self._search_input else ""
-        if not q: return
+        self.search_with_query(q, sync_input=False)
+
+    def search_with_query(self, q: str, sync_input: bool = True):
+        """执行一次新搜索（标题栏回车与「相关检索」建议共用）。"""
+        q = (q or "").strip()
+        if not q:
+            return
+        if sync_input and self._search_input is not None:
+            self._search_input.setText(q)
         # 当前项目资料池为空时，可能是项目选错（父目录），先询问是否切换
         self._maybe_hint_empty_pool()
         pp = self._get_pool_path()
-        if not pp: return
-        if not self._index_ready: self._rebuild_index()
+        if not pp:
+            return
+        if not self._index_ready:
+            self._rebuild_index()
         _log_f("material_pool", "search", True, f"Query:{q[:50]}")
-        self._mw.centre_stack.setCurrentIndex(self.IDX_SEARCH); self._clear_cards(); QApplication.processEvents()
+
+        api_cfg = self._mw._load_api_config() if hasattr(self._mw, "_load_api_config") else None
+        self._ai_available = bool(api_cfg and api_cfg.get("api_key"))
+        self._search_query = q
+        self._filter_mode = "all"
+        self._current_page = 0
+        self._ai_state = "off"
+        self._ai_completed = 0
+        self._ai_total = 0
+
+        self._mw.centre_stack.setCurrentIndex(self.IDX_SEARCH)
+        QApplication.processEvents()
+
+        start = time.perf_counter()
         results = LocalSearcher.search(q, self._index_data, pp, 50)
-        self._current_results = results; self._current_page = 0; self._render_cards()
+        self._search_elapsed_ms = (time.perf_counter() - start) * 1000
+        self._search_pool_total = len(self._index_data.get("files", {}))
+        self._current_results = results
         self._search_history.append({"query": q, "time": time.time(), "count": len(results)})
-        api_cfg = self._mw._load_api_config() if hasattr(self._mw, '_load_api_config') else None
-        if api_cfg and api_cfg.get("api_key"):
-            self._ai_searching = True; w = _SearchWorker(q, pp, self._index_data, api_cfg, True)
-            w.signals.results_ready.connect(self._on_ai_ready); w.signals.ai_progress.connect(self._on_ai_progress)
+        self._refresh_search_view()
+
+        if self._ai_available and results:
+            self._ai_state = "running"
+            self._ai_total = min(5, len(results))
+            w = _SearchWorker(q, pp, self._index_data, api_cfg, True)
+            w.signals.results_ready.connect(self._on_ai_ready)
+            w.signals.ai_progress.connect(self._on_ai_progress)
+            w.signals.ai_failed.connect(self._on_ai_failed)
             self._thread_pool.start(w)
-        self._mw._update_status(f"搜索'{q}': {len(results)} 条结果")
+            self._refresh_search_view()
+
+        self._mw._update_status(f"搜索「{q}」：{len(results)} 条结果")
+
+    def focus_search_input(self):
+        if self._search_input is not None:
+            self._search_input.setFocus()
+            self._search_input.selectAll()
+
+    def back_to_welcome(self):
+        if self.IDX_WELCOME >= 0:
+            self._mw.centre_stack.setCurrentIndex(self.IDX_WELCOME)
+        self._mw._update_status("资料池")
+
+    def back_to_results(self):
+        if self.IDX_SEARCH >= 0:
+            self._mw.centre_stack.setCurrentIndex(self.IDX_SEARCH)
+
+    # ── 视图状态（筛选 / 排序 / 分页都在这里统一计算）──
+    def _visible_results(self) -> list:
+        filtered = sm.filter_results(self._current_results, self._filter_mode, self._search_query)
+        return sm.sort_results(filtered, self._sort_mode)
+
+    def _search_view(self) -> dict:
+        visible = self._visible_results()
+        pages = max(1, (len(visible) + self._page_size - 1) // self._page_size)
+        self._current_page = max(0, min(self._current_page, pages - 1))
+        page_items, pages = sm.paginate(visible, self._current_page, self._page_size)
+        return {
+            "query": self._search_query,
+            "page_items": page_items,
+            "visible_items": visible,
+            "total": len(visible),
+            "page": self._current_page,
+            "pages": pages,
+            "pool_total": self._search_pool_total,
+            "elapsed_ms": self._search_elapsed_ms,
+            "ai_available": self._ai_available,
+            "ai_state": self._ai_state,
+            "ai_completed": self._ai_completed,
+            "ai_total": self._ai_total,
+            "filter_mode": self._filter_mode,
+            "sort_mode": self._sort_mode,
+            "sources": sm.count_sources(self._current_results, self._search_query),
+            "suggestions": sm.build_suggestions(self._current_results, self._search_query),
+            "empty_hint": "没有匹配的资料，试试更换关键词。",
+        }
+
+    def _refresh_search_view(self):
+        if self._search_page is not None:
+            self._search_page.render(self._search_view())
+
+    def set_filter_mode(self, mode: str):
+        if mode not in ("all", "ai", "keyword") or mode == self._filter_mode:
+            return
+        self._filter_mode = mode
+        self._current_page = 0
+        self._refresh_search_view()
+
+    def set_sort_mode(self, mode: str):
+        if mode not in (sm.SORT_RELEVANCE, sm.SORT_BM25, sm.SORT_MTIME) or mode == self._sort_mode:
+            return
+        self._sort_mode = mode
+        self._current_page = 0
+        self._refresh_search_view()
+
+    def prev_page(self):
+        if self._current_page > 0:
+            self._current_page -= 1
+            self._refresh_search_view()
+
+    def next_page(self):
+        pages = max(1, (len(self._visible_results()) + self._page_size - 1) // self._page_size)
+        if self._current_page < pages - 1:
+            self._current_page += 1
+            self._refresh_search_view()
 
     def _rebuild_index(self):
         pp = self._get_pool_path()
@@ -872,61 +970,47 @@ class MaterialPoolManager:
         return results
 
     def _on_ai_ready(self, results):
-        self._current_results = results; self._current_page = 0; self._render_cards()
-        self._ai_searching = False; self._ai_analysis_progress = 100
+        self._current_results = results
+        self._ai_state = "done"
+        self._ai_completed = self._ai_total or min(5, len(results))
+        self._ai_searching = False
+        self._ai_analysis_progress = 100
+        self._refresh_search_view()
 
     def _on_ai_progress(self, completed, total, item):
-        self._ai_completed = completed; self._ai_analysis_progress = int(completed / max(total, 1) * 100)
-        fid = item.get("file", "")
-        for i in range(self._search_layout.count()):
-            w = self._search_layout.itemAt(i).widget()
-            if w and w.property("result_id") == fid:
-                nc = self._build_card(item); self._search_layout.replaceWidget(w, nc); w.deleteLater(); return
+        self._ai_completed = completed
+        self._ai_total = total
+        self._ai_state = "running"
+        self._refresh_search_view()
 
-    def _clear_cards(self):
-        if self._search_layout:
-            while self._search_layout.count():
-                w = self._search_layout.takeAt(0)
-                if w and w.widget(): w.widget().deleteLater()
+    def _on_ai_failed(self):
+        """AI 精排异常：退回纯关键词视图，不让右栏一直转「精排中」。"""
+        self._ai_state = "done"
+        self._ai_completed = 0
+        self._refresh_search_view()
 
-    def _render_cards(self):
-        self._clear_cards()
-        total = len(self._current_results); pages = max(1, (total + self._page_size - 1) // self._page_size)
-        st = self._current_page * self._page_size; en = min(st + self._page_size, total)
-        self._result_count_label.setText(f"🔍 共 {total} 条结果  (第 {self._current_page+1}/{pages} 页)")
-        for r in self._current_results[st:en]: self._search_layout.addWidget(self._build_card(r))
-        self._search_layout.addStretch(1); self._lbl_page.setText(f"{self._current_page+1}/{pages}")
-        self._btn_prev.setEnabled(self._current_page > 0); self._btn_next.setEnabled(en < total)
+    # ── 详情页导航 ──
+    def on_card_activated(self, item):
+        self.show_detail(item)
 
-    def _build_card(self, r: dict) -> QFrame:
-        c = QFrame(); c.setObjectName("searchResultCard"); c.setProperty("result_id", r.get("file", ""))
-        c.setCursor(Qt.PointingHandCursor); c.mousePressEvent = lambda ev: self._on_card_click(r)
-        ly = QVBoxLayout(c); ly.setContentsMargins(12, 10, 12, 8); ly.setSpacing(4)
-        tr = QHBoxLayout(); icons = {"data_pool": "📄", "project": "🏛", "stardebate": "📦"}
-        tl = QLabel(f"{icons.get(r.get('source','data_pool'),'📄')} {r.get('title','未知')}")
-        tl.setObjectName("searchCardTitle")
-        tl.setFont(QFont("Microsoft YaHei", 13, QFont.Bold)); tr.addWidget(tl, 1)
-        ai = r.get("ai_score")
-        sl = QLabel(f"AI:{ai:.2f}" if ai is not None else f"BM25:{r.get('score',0)}")
-        sl.setObjectName("searchCardScore")
-        sl.setFont(QFont("Microsoft YaHei", 10)); sl.setStyleSheet(f"color:{'#a6e3a1' if ai else '#6c7086'};border:none;"); tr.addWidget(sl)
-        ly.addLayout(tr)
-        ml = QLabel(f"📁 {r.get('file','')}  |  📎 ×{r.get('match_count',0)}")
-        ml.setObjectName("searchCardMeta")
-        ml.setFont(QFont("Microsoft YaHei", 10)); ly.addWidget(ml)
-        s = QFrame(); s.setObjectName("searchHLine"); s.setFrameShape(QFrame.HLine); ly.addWidget(s)
-        sm = r.get("ai_summary") or r.get("summary", "")
-        if sm:
-            sl2 = QLabel(sm[:150]); sl2.setObjectName("searchCardSummary"); sl2.setFont(QFont("Microsoft YaHei", 11)); sl2.setWordWrap(True); ly.addWidget(sl2)
-        return c
-
-    def _on_card_click(self, r: dict):
-        """点击搜索卡片 → 展示纯 Qt 详情页"""
-        self._current_detail_result = r
-        fp = r.get("file_path", ""); ft = ""
+    def show_detail(self, item):
+        """展示详情页（卡片点击 / 同主题资料 / 上一条下一条共用）。"""
+        if not item:
+            return
+        self._current_detail_result = item
+        visible = self._visible_results()
+        idx = next((i for i, x in enumerate(visible)
+                    if sm.item_key(x) == sm.item_key(item)), -1)
+        related = [x for x in self._current_results
+                   if sm.item_key(x) != sm.item_key(item)][:3]
+        fp = item.get("file_path", "")
+        ft = ""
         if fp and os.path.isfile(fp):
-            pr = FileParser.parse(fp); ft = pr.get("text", "") if pr["success"] else ""
-        self._detail_page.populate(r, ft, manager=self)
+            pr = FileParser.parse(fp)
+            ft = pr.get("text", "") if pr.get("success") else ""
+        self._detail_page.populate(
+            item, ft, manager=self, query=self._search_query,
+            index=idx, total=len(visible), related=related, nav_items=visible)
         self._mw.centre_stack.setCurrentIndex(self.IDX_DETAIL)
 
     # ── 详情页操作按钮回调 ──
@@ -959,10 +1043,19 @@ class MaterialPoolManager:
         except Exception as e: CustomDialog.warning(self._mw, "导出失败", str(e))
 
     def _detail_to_stdb(self):
-        """将当前结果加入 .stardebate 文件"""
-        from PyQt5.QtWidgets import QInputDialog
-        fp, ok = QInputDialog.getText(self._mw, "加入 .stardebate", "输入 .stardebate 文件路径:")
-        if not ok or not fp: return
+        """将当前结果加入 .stardebate 文件（文件选择器，不再手输路径）"""
+        r = self._current_detail_result or {}
+        if not r:
+            return
+        try:
+            project = self._mw._get_current_project_path() or ""
+        except Exception:
+            project = ""
+        fp, _ = QFileDialog.getOpenFileName(
+            self._mw, "加入 .stardebate", project,
+            "StarDebate 文件 (*.stardebate);;所有文件 (*.*)")
+        if not fp:
+            return
         if not os.path.isfile(fp):
             CustomDialog.warning(self._mw, "错误", "文件不存在")
             return
@@ -970,7 +1063,6 @@ class MaterialPoolManager:
             from workers.authoring.stardebate_format import StardebateEditorManager
             mgr = getattr(self._mw, '_stdb_editor_mgr', None)
             if not mgr: mgr = StardebateEditorManager(self._mw)
-            r = self._current_detail_result
             mgr.update_module_data(fp, "notes",
                 {"text": f"## {r.get('title','')}\nBM25={r.get('score',0)} AI={r.get('ai_score','N/A')}\n\n{r.get('summary','')}"})
             CustomDialog.information(self._mw, "成功", "已加入 .stardebate 文件")
@@ -982,12 +1074,6 @@ class MaterialPoolManager:
         if fp and os.path.isfile(fp):
             import subprocess
             subprocess.Popen(['explorer', '/select,', os.path.normpath(fp)])
-
-    def _prev_page(self):
-        if self._current_page > 0: self._current_page -= 1; self._render_cards()
-    def _next_page(self):
-        total = len(self._current_results)
-        if self._current_page < (total + self._page_size - 1) // self._page_size - 1: self._current_page += 1; self._render_cards()
 
     # ── Public API (for plugin_api) ──
     def search(self, kw, sources=None, limit=20):
