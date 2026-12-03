@@ -69,3 +69,327 @@ QScrollBar::handle:vertical:hover {
     background: @subtext@;
     width: 6px;
 }
+
+/* ============================================================
+   导出 .stardebate 对话框（v2：分组清单 + 互斥保护方式 + 固定底栏）
+   作用域严格限定在 #stdebExportDialog，不影响 #stdebImportDialog。
+   选中态一律走动态属性 [on="true"] / [warn="true"]，不做内联着色。
+   ============================================================ */
+
+#stdebContentScroll,
+#stdebContent {
+    background-color: transparent;
+}
+
+/* 字体基线：本对话框是 parent=None 的独立顶层窗口，继承不到 main.qss 的
+   QWidget { font-family: "HarmonyOS Sans SC"; }，而它又靠自持样式渲染。
+   ⚠️ 必须带后代选择器：Qt 的 QSS font-family **不向子控件继承**，只写
+   #stdebExportDialog 本体的话，只有容器变了、里面所有控件仍是宋体。
+   这里只声明 family，不写 font-size，否则 101 特指度会盖掉下面 10pt/13pt 的字号层级。
+   改字体时需同步 main.qss 顶部那条 QWidget 规则。 */
+#stdebExportDialog,
+#stdebExportDialog QWidget {
+    font-family: "HarmonyOS Sans SC";
+}
+
+#stdebExportDialog {
+    color: @text@;
+    font-size: 11pt;
+}
+
+#stdebContent {
+    color: @text@;
+}
+
+#stdebHeroTitle {
+    color: @text@;
+    background: transparent;
+    font-size: 13pt;
+    font-weight: 600;
+}
+
+#stdebHeroSub {
+    color: @subtext@;
+    font-size: 10pt;
+}
+
+/* ── 赛事摘要 ── */
+#stdebDebateInfoCard {
+    background-color: @surface@;
+    border: 1px solid @divider@;
+    border-radius: 10px;
+}
+
+#stdebInfoMain {
+    color: @text@;
+    font-size: 11pt;
+    font-weight: 600;
+    background: transparent;
+}
+
+#stdebInfoSub {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#stdebExtBadge {
+    color: @subtext@;
+    background-color: @overlay@;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10pt;
+}
+
+/* ── 区块标题 ── */
+#stdebSectionTitle {
+    color: @text@;
+    background: transparent;
+    font-size: 11pt;
+    font-weight: 600;
+}
+
+#stdebSectionHint {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#stdebLinkBtn {
+    color: @accent_blue@;
+    background: transparent;
+    border: none;
+    padding: 0px 2px;
+    font-size: 10pt;
+}
+
+#stdebLinkBtn:hover {
+    color: @accent_blue_hover@;
+}
+
+/* ── 导出范围 ── */
+#stdebScopeCard {
+    background-color: @surface@;
+    border: 1px solid @divider@;
+    border-radius: 10px;
+}
+
+#stdebGroupLabel {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#stdebModuleRow {
+    background: transparent;
+}
+
+#stdebModuleName {
+    color: @text@;
+    background: transparent;
+    font-size: 11pt;
+}
+
+#stdebModuleSize {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+/* ── 指示器（方=多选 / 圆=单选）── */
+#stdebCheckDot,
+#stdebRadioDot {
+    background-color: transparent;
+    border: 2px solid @border_dim@;
+}
+
+#stdebCheckDot {
+    border-radius: 4px;
+}
+
+#stdebRadioDot {
+    border-radius: 8px;
+}
+
+#stdebCheckDot[on="true"],
+#stdebRadioDot[on="true"] {
+    background-color: @accent_blue@;
+    border: 2px solid @accent_blue@;
+}
+
+/* ── 安全设置 ── */
+#stdebSecurityCard {
+    background-color: @surface@;
+    border: 1px solid @divider@;
+    border-radius: 10px;
+}
+
+#stdebRadioCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 10px;
+}
+
+#stdebRadioCard:hover {
+    border: 1px solid @border_dim@;
+}
+
+#stdebRadioCard[on="true"] {
+    background-color: @selected_bg@;
+    border: 1px solid @accent_blue@;
+}
+
+#stdebRadioTitle {
+    color: @text@;
+    background: transparent;
+    font-size: 11pt;
+    font-weight: 600;
+}
+
+#stdebRadioDesc {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#stdebRecBadge {
+    color: @accent_blue@;
+    background-color: @overlay@;
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 9pt;
+}
+
+/* ── 密码设置 ── */
+#stdebPwdPanel {
+    background-color: @mantle@;
+    border: 1px solid @divider@;
+    border-radius: 10px;
+}
+
+#stdebFieldTitle {
+    color: @text@;
+    background: transparent;
+    font-size: 11pt;
+    font-weight: 600;
+}
+
+#stdebFieldHint {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#stdebPwdEdit,
+#stdebPathEdit {
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+    color: @text@;
+    padding: 6px 10px;
+    font-size: 11pt;
+    selection-background-color: @accent_blue@;
+    selection-color: @white@;
+}
+
+#stdebPwdEdit:focus,
+#stdebPathEdit:focus {
+    border: 1px solid @accent_blue@;
+}
+
+#stdebPwdStatus {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#stdebPwdStatus[warn="true"] {
+    color: @accent_yellow@;
+}
+
+#stdebWarnStrip {
+    background-color: @badge_opt_bg@;
+    border-radius: 8px;
+}
+
+#stdebWarnText {
+    color: @accent_yellow@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+/* ── 固定底栏 ── */
+#stdebFooter {
+    background-color: @surface@;
+    border-top: 1px solid @divider@;
+}
+
+#stdebFooterStat {
+    color: @text@;
+    background: transparent;
+    font-size: 11pt;
+    font-weight: 600;
+}
+
+#stdebFooterSub {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#stdebFooterSub[warn="true"] {
+    color: @accent_yellow@;
+}
+
+/* ── 底栏按钮：取消=描边，导出=唯一实底 ── */
+#stdebCancelBtn,
+#stdebExportBtn,
+#stdebBrowseBtn {
+    border-radius: 8px;
+    font-size: 11pt;
+}
+
+#stdebCancelBtn {
+    color: @text@;
+    background-color: transparent;
+    border: 1px solid @border_dim@;
+}
+
+#stdebCancelBtn:hover {
+    background-color: @hover@;
+}
+
+#stdebBrowseBtn {
+    color: @text@;
+    background-color: transparent;
+    border: 1px solid @border@;
+    padding: 0px 12px;
+}
+
+#stdebBrowseBtn:hover {
+    background-color: @hover@;
+}
+
+#stdebExportBtn {
+    color: @white@;
+    background-color: @accent_blue@;
+    border: 1px solid @accent_blue@;
+    font-weight: 600;
+    padding: 0px 18px;
+}
+
+#stdebExportBtn:hover {
+    background-color: @accent_blue_hover@;
+    border: 1px solid @accent_blue_hover@;
+}
+
+#stdebExportBtn:pressed {
+    background-color: @accent_blue_pressed@;
+    border: 1px solid @accent_blue_pressed@;
+}
+
+#stdebExportBtn:disabled {
+    background-color: @overlay@;
+    border: 1px solid @overlay@;
+    color: @subtext@;
+}
