@@ -205,6 +205,22 @@ def test_hover_card_created_once_and_hidden(mgr):
     mgr.refresh_hover_card_theme()
 
 
+def test_hover_card_show_path(mgr):
+    """回归清单：悬停命中词条 → 卡片载入该词并显示；未命中 → 走隐藏不报错。"""
+    mgr.custom_glossary_pro = {"论点": {"explanation": "解释", "sources": []}}
+    mgr._editor.setPlainText("论点，论据")
+
+    mgr._on_hover_requested("论点", 0, 2)
+    card = mgr._hover_card
+    assert card is not None
+    assert card._title_label.text() == "论点"
+    assert not card.isHidden(), "命中词条后卡片应已显示"
+
+    # 未命中词条 → 隐藏当前卡片，不得抛异常，也不得换实例
+    mgr._on_hover_requested("不存在", 0, 1)
+    assert mgr._hover_card is card
+
+
 def test_calc_word_screen_rect_returns_global_rect(mgr):
     """屏幕矩形换算（staticmethod 手工搬迁，无调用方，必须仍可正常工作）。"""
     from PyQt5.QtCore import QRect
