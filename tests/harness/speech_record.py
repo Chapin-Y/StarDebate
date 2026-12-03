@@ -18,6 +18,8 @@
 import json
 import os
 
+from PyQt5.QtWidgets import QWidget
+
 from workers.authoring.speech_editor.paragraph_manager import (
     split_content_to_paragraphs,
     rebuild_content_from_paragraphs,
@@ -167,14 +169,18 @@ class FakeStructureManager:
         return self._data.get(side, [])
 
 
-class FakeMainWindow:
+class FakeMainWindow(QWidget):
     """替代 StarDebateApp，只暴露 speech_editor 触达的属性与方法。
 
     用途：在不启动真实主窗口（避免 QSS / 日志进程 / 插件加载）的前提下，
     实例化真实的 SpeechEditorManager 并对其行为做回归断言。
+
+    必须是 QWidget 子类：manager 会把 _mw 当 Qt 父对象传给 QTimer / HoverCard /
+    QDialog，普通 object 会在构造处报 TypeError（真实 StarDebateApp 本身就是窗口）。
     """
 
     def __init__(self, debate_path=None, structure_manager=None, geometry=(0, 0, 1200, 800)):
+        super().__init__()
         self.current_debate_path = debate_path
         self.current_debate_data = None
         self._structure_mgr = structure_manager or FakeStructureManager()
