@@ -3801,7 +3801,22 @@ def on_some_action():
 | `components/widgets/timeout_progress_loader.py` | 通用超时进度条组件(TimeoutProgressLoader + MultiProgressLoader, 默认30s超时) |
 | `components/widgets/error_card.py` | 错误卡片组件(ErrorCardWidget, 内嵌欢迎页欢迎语下方) |
 | `style/themes/notion_dark/error_card.qss` | 错误卡片 QSS 样式 |
-| `workers/platform/crash_monitor/crash_monitor.py` | CrashPopup 支持 `startup_failures` 参数；新增 `show_startup_failure_dialog()` |
+| `workers/platform/crash_monitor/crash_monitor.py` | CrashPopup 支持 `startup_failures` 参数；新增 `show_startup_failure_dialog()`；崩溃弹窗改为诊断式布局 |
+| `workers/platform/crash_monitor/crash_diagnostics.py` | 日志崩溃分析解析、主题色加载与浅色兜底（无 Qt 依赖） |
+| `style/qss_templates/crash_monitor_popup.qss` | 崩溃弹窗 QSS 模板（独立进程自渲染） |
+
+#### 4.24.2.1 崩溃监控 API（v6.8.0 更新）
+
+- `start_crash_monitor(pid, log_path, project_root, crash_context=None)`：新增可选
+  `crash_context` 字典，建议包含 `log_size_bytes`、`log_created_at`；传 `None` 时弹窗会自行
+  从日志文件读取。返回值仍为 `(stop_event, monitor_process)`，旧调用无需修改。
+- `CrashPopup(log_path, project_root, parent=None, startup_failures=None, crash_context=None)`
+  与 `show_startup_failure_dialog(log_path, project_root, failures, crash_context=None)`
+  同步支持该可选参数。
+- 崩溃弹窗的数据源是日志尾部的「崩溃自动分析」块；分析块尚未写完时弹窗显示
+  「诊断分析中…」并每秒轮询，最多 20 秒。主题色取自当前 `theme.json`，
+  读取失败时整体回退 `notion_light` 硬编码配色。
+- 新增 `icon/common/spinner.svg` 供诊断中动画使用；功能图标统一走 `icon/common/`。
 
 #### 4.24.3 错误卡片功能
 

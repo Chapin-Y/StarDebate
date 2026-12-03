@@ -1331,8 +1331,28 @@ class StarDebateApp(
             log_path = self._log_path or ""
             from components.resources.res_path import get_resource_root
             project_root = get_resource_root()
+
+            # 轻量会话上下文：子进程弹窗无需再访问主进程队列即可展示日志元数据
+            # 生成时间取文件名内嵌的创建时刻，不能用 mtime（那是最后写入时刻）
+            try:
+                log_size = os.path.getsize(log_path) if log_path else 0
+            except OSError:
+                log_size = 0
+            name = os.path.basename(log_path)
+            if len(name) >= 21 and name[6:7] == "_" and name[14:15] == "_":
+                log_created_at = (
+                    f"{name[6:10]}-{name[10:12]}-{name[12:14]} "
+                    f"{name[15:17]}:{name[17:19]}:{name[19:21]}"
+                )
+            else:
+                log_created_at = ""
+            crash_context = {
+                "log_size_bytes": log_size,
+                "log_created_at": log_created_at,
+            }
+
             self._crash_monitor_event, self._crash_monitor_process = start_crash_monitor(
-                current_pid, log_path, project_root
+                current_pid, log_path, project_root, crash_context
             )
             self._log_client.info(f"崩溃监控已启动 (PID: {current_pid})")
         except Exception as e:
