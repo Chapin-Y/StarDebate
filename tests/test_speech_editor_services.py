@@ -290,3 +290,63 @@ def test_import_speech_writer_text_and_stardebate_payload(mgr, monkeypatch):
     assert mgr._current_side == "con"
     assert mgr.keywords_con[0]["word"] == "反驳"
     assert "反例" in mgr.custom_glossary_con
+
+
+def test_custom_glossary_delete_data_path(mgr, monkeypatch):
+    """回归清单：术语表删除（弹窗打桩，验证数据层与高亮刷新真实生效）。"""
+    from components.dialogs.popup_dialog import CustomDialog
+
+    monkeypatch.setattr(CustomDialog, "question", staticmethod(lambda *a, **k: "yes"))
+    mgr.custom_glossary_pro = {
+        "保留词": {"explanation": "E", "sources": []},
+        "待删词": {"explanation": "E", "sources": []},
+    }
+
+    mgr._delete_custom_glossary("待删词", "pro")
+
+    assert "待删词" not in mgr.custom_glossary_pro
+    assert "保留词" in mgr.custom_glossary_pro
+    assert any("已删除" in m for m in mgr._mw.status_messages)
+
+
+def test_paragraph_api_for_plugin(mgr):
+    """插件集成面：get_paragraphs / get_paragraph_context_text / apply_paragraph_diff。
+
+    这三方法是 plugins/debate_claw 接受 AI diff 的唯一入口，阶段 2 明确要求
+    搬家后行为不变，因此直接对真实 manager 验证「取段落 → 改一段 → 重建全文」。
+    """
+    from workers.authoring.speech_editor.paragraph_manager import split_content_to_paragraphs
+
+    paras = split_content_to_paragraphs("第一段\n\n第二段", [])
+    mgr.paragraphs_pro = paras
+
+    assert mgr.get_paragraphs("pro") == paras
+    ctx = mgr.get_paragraph_context_text("pro")
+    assert isinstance(ctx, str) and ctx.strip()
+
+    target_id = paras[0]["id"]
+    content = mgr.apply_paragraph_diff("pro", target_id, ["改后的第一段"])
+
+    assert "改后的第一段" in content
+    assert "第二段" in content
+    assert mgr.paragraphs_pro[0]["texts"] == ["改后的第一段"]
+    assert mgr._editor.toPlainText() == content
+    assert "段落" in mgr._mw.status_messages[-1]
+
+
+def test_undo_redo_roundtrip(mgr, qtbot):
+    """回归清单：撤销/重做（speech_editor 面板）。
+
+    TextEditCommandMerger 用 500ms 单发定时器合并连续输入，因此每次改文后
+    必须等定时器超时把命令推入 QUndoStack，再验证 undo / redo 的文本回滚。
+    """
+    mgr._editor.setPlainText("第一版")
+    qtbot.wait(600)
+    mgr._editor.setPlainText("第二版")
+    qtbot.wait(600)
+
+    assert mgr._undo_stack.count() >= 1
+    mgr._undo_stack.undo()
+    assert mgr._editor.toPlainText() == "第一版"
+    mgr._undo_stack.redo()
+    assert mgr._editor.toPlainText() == "第二版"
