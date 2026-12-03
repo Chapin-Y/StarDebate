@@ -431,3 +431,580 @@
     background: @surface_dim@ /* FIXME: manual */;
 }
 
+
+/* ============================================
+   检索页 / 详情页（v6.8.0-beta.3 重做）
+   仅使用 theme.json 已有 @key@，深浅两套主题共用
+   ============================================ */
+
+#poolSearchPage {
+    background: @base@;
+}
+
+#detailPageContainer {
+    background: @base@;
+}
+
+#poolResultFooterBar {
+    background: transparent;
+    border: none;
+}
+
+/* ── 顶部控制行 ── */
+#poolSearchToolbar {
+    background: @surface@;
+    border: 1px solid @overlay@;
+    border-radius: 10px;
+}
+
+#poolResultCount {
+    background: transparent;
+    color: @text@;
+    font-size: 12pt;
+    font-weight: 600;
+    border: none;
+}
+
+#poolFilterBtn {
+    background: transparent;
+    color: @subtext@;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-size: 10pt;
+}
+
+#poolFilterBtn:hover {
+    background: @hover@;
+    color: @text@;
+}
+
+#poolFilterBtn:checked {
+    background: @selected_bg@;
+    color: @accent_blue@;
+    border: 1px solid @accent_blue@;
+}
+
+#poolFilterBtn:disabled {
+    color: @muted@;
+    background: transparent;
+}
+
+#poolSortLabel {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolSortCombo {
+    background: @surface@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 3px 10px;
+    min-width: 128px;
+    font-size: 10pt;
+}
+
+#poolSortCombo:hover {
+    border-color: @accent_blue@;
+}
+
+#poolSortCombo QAbstractItemView {
+    background: @surface@;
+    color: @text@;
+    border: 1px solid @overlay@;
+    selection-background-color: @selected_bg@;
+    selection-color: @text@;
+    outline: none;
+}
+
+#poolBackBtn {
+    background: transparent;
+    color: @subtext@;
+    border: none;
+    padding: 5px 10px;
+    font-size: 10pt;
+}
+
+#poolBackBtn:hover {
+    background: @hover@;
+    color: @text@;
+    border-radius: 6px;
+}
+
+/* ── 结果列表 ── */
+#poolSearchScroll,
+#poolSearchScroll QWidget#qt_scrollarea_viewport,
+#poolSearchContainer {
+    background: transparent;
+    border: none;
+}
+
+#poolResultCard {
+    background: @surface@;
+    border: 1px solid @overlay@;
+    border-radius: 10px;
+}
+
+#poolResultCard:hover {
+    background: @hover@;
+    border: 1px solid @accent_blue@;
+}
+
+#poolCardIcon {
+    background: transparent;
+    border: none;
+}
+
+#poolCardTitle {
+    background: transparent;
+    color: @text@;
+    font-size: 11pt;
+    font-weight: 600;
+    border: none;
+}
+
+#poolCardSummary {
+    background: transparent;
+    color: @subtext@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolCardMeta {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolBadgeAI {
+    background: @badge_refactor_bg@;
+    color: @accent_blue@;
+    border: none;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10pt;
+}
+
+#poolBadgeFull {
+    background: @overlay@;
+    color: @subtext@;
+    border: none;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10pt;
+}
+
+#poolBadgeBM25 {
+    background: @badge_opt_bg@;
+    color: @accent_yellow@;
+    border: none;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10pt;
+}
+
+#poolEmptyHint {
+    background: transparent;
+    color: @muted@;
+    font-size: 11pt;
+    padding: 48px 16px;
+    border: none;
+}
+
+#poolResultFooter {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolPageBtn {
+    background: transparent;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-size: 10pt;
+}
+
+#poolPageBtn:hover {
+    background: @hover@;
+    border-color: @accent_blue@;
+}
+
+#poolPageBtn:disabled {
+    color: @muted@;
+    border-color: @overlay@;
+}
+
+#poolPageLabel {
+    background: transparent;
+    color: @subtext@;
+    font-size: 10pt;
+    border: none;
+}
+
+/* ── 右信息栏 ── */
+#poolRailScroll,
+#poolRailScroll QWidget#qt_scrollarea_viewport,
+#poolRailHost {
+    background: transparent;
+    border: none;
+}
+
+#poolRailCard {
+    background: @surface@;
+    border: 1px solid @overlay@;
+    border-radius: 10px;
+}
+
+#poolRailTitle {
+    background: transparent;
+    color: @text@;
+    font-size: 10pt;
+    font-weight: 600;
+    border: none;
+}
+
+#poolRailRow {
+    background: transparent;
+    border: none;
+}
+
+#poolRailKey {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolRailValue {
+    background: transparent;
+    color: @text@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolSuggestionBtn {
+    background: transparent;
+    color: @subtext@;
+    border: none;
+    border-radius: 6px;
+    padding: 5px 6px;
+    text-align: left;
+    font-size: 10pt;
+}
+
+#poolSuggestionBtn:hover {
+    background: @hover@;
+    color: @accent_blue@;
+}
+
+#poolSourceBarTrack {
+    background: @overlay@;
+    border: none;
+    border-radius: 2px;
+}
+
+#poolSourceBarAI {
+    background: @accent_blue@;
+    border: none;
+    border-radius: 2px;
+}
+
+#poolSourceBarFull {
+    background: @muted@;
+    border: none;
+    border-radius: 2px;
+}
+
+#poolSourceBarBM25 {
+    background: @accent_yellow@;
+    border: none;
+    border-radius: 2px;
+}
+
+#poolRailExplain {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolHLine {
+    background: @overlay@;
+    border: none;
+    max-height: 1px;
+}
+
+/* ── 详情页：面包屑 / 标题块 / 页签 ── */
+#poolDetailCrumb {
+    background: transparent;
+    border: none;
+}
+
+#poolDetailCrumbPath {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolDetailEscHint {
+    background: transparent;
+    color: @muted@;
+    border: 1px solid @overlay@;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 10pt;
+}
+
+#poolDetailHeader {
+    background: @surface@;
+    border: 1px solid @overlay@;
+    border-radius: 10px;
+}
+
+#poolDetailTitle {
+    background: transparent;
+    color: @text@;
+    font-size: 15pt;
+    font-weight: 700;
+    border: none;
+}
+
+#poolDetailMeta {
+    background: transparent;
+    color: @subtext@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolActionBtn {
+    background: transparent;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 10pt;
+}
+
+#poolActionBtn:hover {
+    background: @hover@;
+    border-color: @accent_blue@;
+}
+
+#poolPrimaryBtn {
+    background: @accent_blue@;
+    color: @white@;
+    border: 1px solid @accent_blue@;
+    border-radius: 6px;
+    padding: 5px 14px;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+#poolPrimaryBtn:hover {
+    background: @accent_blue_hover@;
+    border-color: @accent_blue_hover@;
+}
+
+#poolDetailTabs {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid @overlay@;
+}
+
+#poolTabBtn {
+    background: transparent;
+    color: @muted@;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 6px 12px;
+    font-size: 10pt;
+}
+
+#poolTabBtn:hover {
+    color: @text@;
+}
+
+#poolTabBtn:checked {
+    color: @accent_blue@;
+    border-bottom: 2px solid @accent_blue@;
+    font-weight: 600;
+}
+
+#poolDetailStack {
+    background: transparent;
+    border: none;
+}
+
+#poolSummaryScroll,
+#poolMatchScroll,
+#poolFullScroll {
+    background: transparent;
+    border: none;
+}
+
+#poolSummaryScroll QWidget#qt_scrollarea_viewport,
+#poolMatchScroll QWidget#qt_scrollarea_viewport,
+#poolFullScroll QWidget#qt_scrollarea_viewport,
+#poolSummaryHost,
+#poolMatchHost,
+#poolFullHost {
+    background: transparent;
+}
+
+#poolSectionTitle {
+    background: transparent;
+    color: @text@;
+    font-size: 11pt;
+    font-weight: 600;
+    border: none;
+}
+
+#poolDetailCard,
+#poolPointCard {
+    background: @surface@;
+    border: 1px solid @overlay@;
+    border-radius: 8px;
+}
+
+#poolPointIndex {
+    background: @badge_refactor_bg@;
+    color: @accent_blue@;
+    border: none;
+    border-radius: 4px;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+#poolBodyText {
+    background: transparent;
+    color: @text@;
+    font-size: 11pt;
+    border: none;
+}
+
+#poolMutedText {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolParagraphIndex {
+    background: @overlay@;
+    color: @subtext@;
+    border: none;
+    border-radius: 4px;
+    padding: 1px 8px;
+    font-size: 10pt;
+}
+
+#poolHitTag {
+    background: @badge_refactor_bg@;
+    color: @accent_blue@;
+    border: none;
+    border-radius: 4px;
+    padding: 1px 8px;
+    font-size: 10pt;
+}
+
+#poolLinkBtn {
+    background: transparent;
+    color: @accent_blue@;
+    border: none;
+    padding: 2px 4px;
+    font-size: 10pt;
+}
+
+#poolLinkBtn:hover {
+    color: @accent_blue_hover@;
+}
+
+#poolFullText {
+    background: @surface@;
+    color: @text@;
+    border: 1px solid @overlay@;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 11pt;
+}
+
+#poolTag {
+    background: @overlay@;
+    color: @subtext@;
+    border: none;
+    border-radius: 10px;
+    padding: 2px 10px;
+    font-size: 10pt;
+}
+
+#poolRelatedBtn {
+    background: transparent;
+    color: @subtext@;
+    border: none;
+    border-radius: 6px;
+    padding: 5px 4px;
+    text-align: left;
+    font-size: 10pt;
+}
+
+#poolRelatedBtn:hover {
+    background: @hover@;
+    color: @accent_blue@;
+}
+
+#poolDetailNav {
+    background: transparent;
+    border: none;
+}
+
+#poolNavBtn {
+    background: transparent;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 5px 14px;
+    font-size: 10pt;
+}
+
+#poolNavBtn:hover {
+    background: @hover@;
+    border-color: @accent_blue@;
+}
+
+#poolNavBtn:disabled {
+    color: @muted@;
+    border-color: @overlay@;
+}
+
+#poolNavLabel {
+    background: transparent;
+    color: @muted@;
+    font-size: 10pt;
+    border: none;
+}
+
+#poolScoreBarAI,
+#poolScoreBarBM25 {
+    background: @overlay@;
+    border: none;
+    border-radius: 3px;
+}
+
+#poolScoreBarAI::chunk {
+    background: @accent_blue@;
+    border-radius: 3px;
+}
+
+#poolScoreBarBM25::chunk {
+    background: @accent_yellow@;
+    border-radius: 3px;
+}
+

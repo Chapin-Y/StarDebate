@@ -1,274 +1,672 @@
+"""detail_page.py — 资料池搜索结果详情页（纯 Qt，三页签）
+
+结构：
+  面包屑（返回结果 / 路径 / Esc 提示）
+  → 标题块（标题 + AI 摘要徽章 + 元信息 + 复制/导出/源文件/加入 STDB）
+  → 三页签（概要 / 匹配段落 / 全文）
+  → 左内容 + 右信息栏（文件信息 / 检索评分 / 相关标签 / 同主题资料）
+  → 上一条 / 下一条
+
+数据全部由 MaterialPoolManager 通过 populate() 注入，本文件不做搜索。
 """
-detail_page.py — 纯 Qt 结果详细展示页
-======================================
-所有 UI 由 Qt 控件渲染，不使用 HTML。
-文本框根据内容自动调整高度，始终在功能区宽度内。
-"""
+import os
+import datetime
+
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
     QLabel, QPushButton, QTextEdit, QScrollArea, QSizePolicy,
+    QStackedWidget, QTableWidget, QTableWidgetItem, QHeaderView,
 )
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont, QFontMetrics
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QFont, QFontMetrics, QTextCharFormat, QColor
+
+from components.theme.theme_colors import tc
+from workers.platform.common import FlowLayout
+from . import search_meta as sm
+from .pool_widgets import (
+    PoolIconButton, make_badge, make_rail_card, make_rail_row,
+    make_score_bar, theme_signature, bold_font,
+)
+
+_RAIL_WIDTH = 300
+_RAIL_HIDE_BELOW = 880
 
 
-class _AutoTextEdit(QTextEdit):
-    """自适应高度文本框 — 根据内容自动撑开，最外层 QScrollArea 统一滚动"""
-    def __init__(self, parent=None, min_lines=1):
-        super().__init__(parent)
-        self.setReadOnly(True)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        fm = QFontMetrics(self.font())
-        self._min_h = fm.lineSpacing() * min_lines + 18
-        self.setFixedHeight(self._min_h)
-        self.document().documentLayout().documentSizeChanged.connect(
-            self._on_doc_resize)
-
-    def _on_doc_resize(self, sz):
-        h = int(sz.height() + 18)
-        h = max(self._min_h, h)
-        self.setFixedHeight(h)
+def _fmt_mtime(value) -> str:
+    try:
+        ts = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if ts <= 0:
+        return ""
+    try:
+        return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return ""
 
 
 class DetailPage(QWidget):
-    """纯 Qt 结果详细展示页 — 可滚动"""
+    """结果详情页：三页签 + 右信息栏 + 上下文定位。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._mgr = None
+        self._r: dict = {}
+        self._full_text = ""
+        self._query = ""
+        self._index = -1
+        self._total = 0
+        self._related: list = []
+        self._theme_sig = theme_signature()
+        self._nav_items: list = []
+        self._build_static_ui()
+
+    # ══════════════ 静态骨架 ══════════════
+
+    def _build_static_ui(self):
         self.setObjectName("detailPageContainer")
-        self._setup_ui()
+        # QWidget 子类必须显式开启才能绘制 QSS 背景
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(8)
 
-    def _setup_ui(self):
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        # ── 面包屑 ──
+        crumb = QFrame()
+        crumb.setObjectName("poolDetailCrumb")
+        h = QHBoxLayout(crumb)
+        h.setContentsMargins(10, 6, 10, 6)
+        h.setSpacing(8)
+        self._back_btn = PoolIconButton("返回结果", "back.svg", icon_size=13)
+        self._back_btn.setObjectName("poolBackBtn")
+        self._back_btn.clicked.connect(self._go_back)
+        h.addWidget(self._back_btn)
+        self._crumb_path = QLabel("")
+        self._crumb_path.setObjectName("poolDetailCrumbPath")
+        self._crumb_path.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        h.addWidget(self._crumb_path, 1)
+        esc = QLabel("Esc 返回列表")
+        esc.setObjectName("poolDetailEscHint")
+        h.addWidget(esc)
+        root.addWidget(crumb)
 
-        # ── 滚动区 ──
+        # ── 标题块 ──
+        header = QFrame()
+        header.setObjectName("poolDetailHeader")
+        hv = QVBoxLayout(header)
+        hv.setContentsMargins(16, 14, 16, 14)
+        hv.setSpacing(6)
+
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        left_block = QHBoxLayout()
+        left_block.setSpacing(8)
+        self._title = QLabel("")
+        self._title.setObjectName("poolDetailTitle")
+        self._title.setWordWrap(True)
+        self._title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        left_block.addWidget(self._title, 0, Qt.AlignTop)
+        self._badge_row = QHBoxLayout()
+        self._badge_row.setSpacing(6)
+        left_block.addLayout(self._badge_row)
+        left_block.addStretch(1)
+        title_row.addLayout(left_block, 1)
+        title_row.addSpacing(8)
+
+        self._btn_copy = PoolIconButton("复制", "copy.svg")
+        self._btn_copy.setObjectName("poolActionBtn")
+        self._btn_copy.clicked.connect(lambda: self._action("copy"))
+        title_row.addWidget(self._btn_copy)
+        self._btn_export = PoolIconButton("导出", "export.svg")
+        self._btn_export.setObjectName("poolActionBtn")
+        self._btn_export.clicked.connect(lambda: self._action("export"))
+        title_row.addWidget(self._btn_export)
+        self._btn_open = PoolIconButton("源文件", "link.svg")
+        self._btn_open.setObjectName("poolActionBtn")
+        self._btn_open.clicked.connect(lambda: self._action("open_file"))
+        title_row.addWidget(self._btn_open)
+        self._btn_stdb = PoolIconButton("加入 STDB", "plus.svg")
+        self._btn_stdb.setObjectName("poolPrimaryBtn")
+        self._btn_stdb.clicked.connect(lambda: self._action("stdb"))
+        title_row.addWidget(self._btn_stdb)
+        hv.addLayout(title_row)
+
+        self._meta = QLabel("")
+        self._meta.setObjectName("poolDetailMeta")
+        self._meta.setWordWrap(True)
+        hv.addWidget(self._meta)
+        root.addWidget(header)
+
+        # ── 三页签 ──
+        tabs = QFrame()
+        tabs.setObjectName("poolDetailTabs")
+        th = QHBoxLayout(tabs)
+        th.setContentsMargins(10, 4, 10, 0)
+        th.setSpacing(4)
+        self._tab_buttons = {}
+        tab_titles = {"summary": "概要", "match": "匹配段落", "full": "全文"}
+        for idx, key in enumerate(("summary", "match", "full")):
+            btn = QPushButton(tab_titles[key])
+            btn.setObjectName("poolTabBtn")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _c=False, k=key: self._switch_tab(k))
+            th.addWidget(btn)
+            self._tab_buttons[key] = btn
+        th.addStretch(1)
+        root.addWidget(tabs)
+        self._tab_buttons["summary"].setChecked(True)
+
+        # ── 主体 ──
+        body = QHBoxLayout()
+        body.setSpacing(10)
+        root.addLayout(body, 1)
+
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        self._stack = QStackedWidget()
+        self._stack.setObjectName("poolDetailStack")
+        self._summary_scroll, self._summary_layout = self._make_scroll_page("poolSummaryScroll", "poolSummaryHost")
+        self._match_scroll, self._match_layout = self._make_scroll_page("poolMatchScroll", "poolMatchHost")
+        self._full_scroll, self._full_layout = self._make_scroll_page("poolFullScroll", "poolFullHost")
+        for page in (self._summary_scroll, self._match_scroll, self._full_scroll):
+            self._stack.addWidget(page)
+        left.addWidget(self._stack, 1)
+
+        nav = QFrame()
+        nav.setObjectName("poolDetailNav")
+        nh = QHBoxLayout(nav)
+        nh.setContentsMargins(0, 6, 0, 0)
+        nh.setSpacing(8)
+        self._nav_prev = QPushButton("上一条")
+        self._nav_prev.setObjectName("poolNavBtn")
+        self._nav_prev.setCursor(Qt.PointingHandCursor)
+        self._nav_prev.clicked.connect(lambda: self._navigate(-1))
+        nh.addWidget(self._nav_prev)
+        self._nav_label = QLabel("")
+        self._nav_label.setObjectName("poolNavLabel")
+        self._nav_label.setAlignment(Qt.AlignCenter)
+        nh.addStretch(1)
+        nh.addWidget(self._nav_label)
+        nh.addStretch(1)
+        self._nav_next = QPushButton("下一条")
+        self._nav_next.setObjectName("poolNavBtn")
+        self._nav_next.setCursor(Qt.PointingHandCursor)
+        self._nav_next.clicked.connect(lambda: self._navigate(1))
+        nh.addWidget(self._nav_next)
+        left.addWidget(nav)
+        body.addLayout(left, 1)
+
+        self._rail_scroll = QScrollArea()
+        self._rail_scroll.setObjectName("poolRailScroll")
+        self._rail_scroll.setWidgetResizable(True)
+        self._rail_scroll.setFixedWidth(_RAIL_WIDTH)
+        self._rail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        rail_host = QWidget()
+        rail_host.setObjectName("poolRailHost")
+        self._rail_layout = QVBoxLayout(rail_host)
+        self._rail_layout.setContentsMargins(0, 0, 2, 0)
+        self._rail_layout.setSpacing(10)
+        self._rail_layout.addStretch(1)
+        self._rail_scroll.setWidget(rail_host)
+        body.addWidget(self._rail_scroll)
+
+        # Esc 返回（页面级，仅本页可见时生效）
+        from PyQt5.QtWidgets import QShortcut
+        from PyQt5.QtGui import QKeySequence
+        self._esc = QShortcut(QKeySequence(Qt.Key_Escape), self)
+        self._esc.setContext(Qt.WidgetWithChildrenShortcut)
+        self._esc.activated.connect(self._go_back)
+
+    def _make_scroll_page(self, scroll_name: str, host_name: str):
         scroll = QScrollArea()
-        scroll.setObjectName("detailPageScroll")
+        scroll.setObjectName(scroll_name)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        host = QWidget()
+        host.setObjectName(host_name)
+        ly = QVBoxLayout(host)
+        ly.setContentsMargins(14, 12, 14, 12)
+        ly.setSpacing(10)
+        ly.addStretch(1)
+        scroll.setWidget(host)
+        return scroll, ly
 
-        self._content = QWidget()
-        self._content.setObjectName("detailContent")
-        self._layout = QVBoxLayout(self._content)
-        self._layout.setContentsMargins(14, 10, 14, 14)
-        self._layout.setSpacing(6)
+    # ══════════════ 数据入口 ══════════════
 
-        scroll.setWidget(self._content)
-        outer.addWidget(scroll, 1)
+    def populate(self, r: dict, full_text: str = "", manager=None,
+                 query: str = "", index: int = -1, total: int = 0,
+                 related=None, nav_items=None):
+        """填充整页。manager 为空时按钮不可用（预览/测试场景）。"""
+        self._r = r or {}
+        self._full_text = full_text or ""
+        self._mgr = manager or self._mgr
+        self._query = query or ""
+        self._index = index
+        self._total = total
+        self._related = list(related or [])
+        self._nav_items = list(nav_items or [])
 
-    # ═══════ 填充数据入口 ═══════
+        self._rebuild_header()
+        self._rebuild_summary()
+        self._rebuild_match()
+        self._rebuild_full()
+        self._rebuild_rail()
+        self._rebuild_nav()
+        self._switch_tab("summary")
 
-    def populate(self, r: dict, full_text: str = "", manager=None):
-        """根据搜索结果填充所有控件"""
-        # 清空旧内容
-        while self._layout.count():
-            w = self._layout.takeAt(0)
-            if w and w.widget():
-                w.widget().deleteLater()
+    def refresh_theme(self):
+        if not self._r:
+            return
+        self._theme_sig = theme_signature()
+        self._btn_back_or_none()
+        self.populate(self._r, self._full_text, self._mgr, self._query,
+                      self._index, self._total, self._related, self._nav_items)
 
-        ft = r.get("file_type", "").lower()
-        is_table = ft in (".xlsx", ".csv")
-        fp = r.get("file_path", "")
+    def _btn_back_or_none(self):
+        for btn in (self._back_btn, self._btn_copy, self._btn_export,
+                    self._btn_open, self._btn_stdb):
+            btn.refresh_icon()
 
-        self._build_top_bar(r, manager)
-        self._build_title(r)
-        self._build_info_card(r)
-        self._build_ai_section(r)
-        self._build_match_section(r)
-        if is_table and fp:
-            self._build_table_preview(fp)
-        else:
-            self._build_preview(full_text)
-        self._build_footer(manager)
-        self._layout.addStretch(1)
+    def showEvent(self, event):
+        if self._theme_sig != theme_signature():
+            self.refresh_theme()
+        super().showEvent(event)
 
-    # ═══════ 构建函数 ═══════
+    # ══════════════ 标题块 ══════════════
 
-    def _build_top_bar(self, r: dict, manager):
-        bar = QFrame()
-        bar.setObjectName("detailTopBar")
-        bar.setFixedHeight(42)
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(10, 4, 10, 4)
-        h.setSpacing(8)
+    def _clear_badges(self):
+        while self._badge_row.count():
+            item = self._badge_row.takeAt(0)
+            w = item.widget() if item else None
+            if w is not None:
+                w.deleteLater()
 
-        # 返回按钮
-        back = QPushButton("← 返回")
-        back.setObjectName("smallBtn")
-        back.setFixedHeight(28)
-        back.setMinimumWidth(62)
-        back.setCursor(Qt.PointingHandCursor)
-        if manager:
-            back.clicked.connect(lambda: manager._mw.centre_stack.setCurrentIndex(
-                manager.IDX_SEARCH if manager.IDX_SEARCH >= 0 else 0))
-        h.addWidget(back)
+    def _rebuild_header(self):
+        r = self._r
+        self._title.setText(r.get("title") or r.get("file", "未知"))
+        self._clear_badges()
+        if r.get("ai_summary"):
+            self._badge_row.addWidget(make_badge("ai", "AI 摘要"))
 
-        # 标题
-        title = QLabel(r.get("title", "")[:40])
-        title.setObjectName("detailTopTitle")
-        title.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
-        title.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        h.addWidget(title, 1)
+        rel = r.get("rel_path") or r.get("file", "")
+        self._crumb_path.setText(f"资料库 / {rel}")
+        self._crumb_path.setToolTip(rel)
 
-        # 操作按钮
-        for label, action in [("📋 复制", "copy"), ("📤 导出", "export"), ("📦 STDB", "stdb")]:
-            btn = self._mk_small_btn(label)
-            if manager:
-                btn.clicked.connect(lambda checked, a=action: self._handle_action(a, manager))
-            h.addWidget(btn)
+        meta = r.get("meta") or {}
+        parts = []
+        ext = (r.get("file_type") or "").lstrip(".").upper()
+        if ext:
+            parts.append(ext)
+        size = sm.format_size(meta.get("size"))
+        if size:
+            parts.append(size)
+        if rel:
+            parts.append(rel)
+        mc = r.get("match_count", 0)
+        if mc:
+            parts.append(f"{mc} 处匹配")
+        self._meta.setText("  ·  ".join(parts))
 
-        self._layout.addWidget(bar)
+        self._btn_stdb.setEnabled(self._mgr is not None)
+        self._btn_open.setEnabled(bool(r.get("file_path")))
 
-    def _build_title(self, r: dict):
-        lbl = QLabel(f"🌐 {r.get('title', '未知')}")
-        lbl.setObjectName("detailTitle")
-        lbl.setFont(QFont("Microsoft YaHei", 14, QFont.Bold))
-        lbl.setWordWrap(True)
-        self._layout.addWidget(lbl)
+    # ══════════════ 页签切换 ══════════════
 
-        sep = QFrame()
-        sep.setObjectName("detailSepLine")
-        sep.setFrameShape(QFrame.HLine)
-        self._layout.addWidget(sep)
+    def _switch_tab(self, key: str):
+        order = ("summary", "match", "full")
+        self._stack.setCurrentIndex(order.index(key))
+        for k, btn in self._tab_buttons.items():
+            btn.setChecked(k == key)
 
-    def _mk_label(self, text: str, size: int = 12, bold: bool = False,
-                  color: str = "#cdd6f4", wrap: bool = True) -> QLabel:
-        """创建自适应换行 QLabel——颜色动态传入，保留内联样式"""
+    # ══════════════ 概要页 ══════════════
+
+    @staticmethod
+    def _clear_layout(layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget() if item else None
+            if w is not None:
+                w.deleteLater()
+            child = item.layout() if item else None
+            if child is not None:
+                DetailPage._clear_layout(child)
+
+    def _section_title(self, text: str) -> QLabel:
         lbl = QLabel(text)
-        lbl.setFont(QFont("Microsoft YaHei", size, QFont.Bold if bold else QFont.Normal))
-        lbl.setStyleSheet(f"color:{color};border:none;background:transparent;")
-        if wrap:
-            lbl.setWordWrap(True)
-            lbl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        lbl.setObjectName("poolSectionTitle")
         return lbl
 
-    def _build_info_card(self, r: dict):
+    def _card(self, name: str = "poolDetailCard"):
         card = QFrame()
-        card.setObjectName("detailInfoCard")
+        card.setObjectName(name)
         ly = QVBoxLayout(card)
-        ly.setContentsMargins(12, 10, 12, 10)
-        ly.setSpacing(4)
+        ly.setContentsMargins(14, 12, 14, 12)
+        ly.setSpacing(8)
+        return card, ly
 
-        # 表格行
-        grid = QGridLayout()
-        grid.setSpacing(2)
-        fname = r.get("file", "")
-        ftype = (r.get("file_type", "") or "").upper()
-        meta = r.get("meta", {})
-        sz = self._fmt_size(meta.get("size", 0))
-        mtime = str(meta.get("mtime", ""))
-        mc = r.get("match_count", 0)
+    def _rebuild_summary(self):
+        self._clear_layout(self._summary_layout)
+        r = self._r
 
-        rows = [
-            (f"📂 {fname}", f"🏷 {ftype}"),
-            ("📁 data_pool/", f"📏 {sz}"),
-            (f"🕒 {mtime}", f"📎 匹配 {mc} 处"),
-        ]
-        for i, (left, right) in enumerate(rows):
-            l = QLabel(left)
-            l.setObjectName("detailInfoRow")
-            l.setFont(QFont("Microsoft YaHei", 12))
-            rlb = QLabel(right)
-            rlb.setObjectName("detailInfoRow")
-            rlb.setFont(QFont("Microsoft YaHei", 12))
-            rlb.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            grid.addWidget(l, i, 0)
-            grid.addWidget(rlb, i, 1)
-        ly.addLayout(grid)
+        summary = r.get("ai_summary") or ""
+        key_points = r.get("ai_key_points") or []
+        if summary or key_points:
+            head = QHBoxLayout()
+            head.addWidget(self._section_title("AI 分析摘要"))
+            head.addStretch(1)
+            note = QLabel("基于本次检索生成")
+            note.setObjectName("poolMutedText")
+            head.addWidget(note)
+            self._summary_layout.addLayout(head)
+            card, ly = self._card()
+            if summary:
+                lbl = QLabel(summary)
+                lbl.setObjectName("poolBodyText")
+                lbl.setWordWrap(True)
+                ly.addWidget(lbl)
+            self._summary_layout.addWidget(card)
 
-        # 分隔线
-        div = QFrame()
-        div.setObjectName("detailSepLine")
-        div.setFrameShape(QFrame.HLine)
-        ly.addWidget(div)
-
-        # 徽章行
-        badge_row = QHBoxLayout()
-        badge_row.setSpacing(6)
-        bm25 = r.get("score", 0)
-        badge_row.addWidget(self._mk_badge(f"⭐ BM25 {bm25:.2f}", "#89b4fa", "#1a2a3a"))
-        ai_s = r.get("ai_score")
-        if ai_s is not None:
-            c = "#a6e3a1" if ai_s > 0.5 else "#6c7086"
-            bg = "#1e3a2a" if ai_s > 0.5 else "#2a1a1a"
-            badge_row.addWidget(self._mk_badge(f"🤖 AI {ai_s:.2f}", c, bg))
-        badge_row.addStretch()
-        ly.addLayout(badge_row)
-
-        self._layout.addWidget(card)
-
-    def _build_ai_section(self, r: dict):
-        ai_sum = r.get("ai_summary", "")
-        ai_kp = r.get("ai_key_points", [])
-        if not ai_sum and not ai_kp:
-            return
-
-        self._layout.addWidget(self._mk_section_title("🤖 AI 分析摘要"))
-
-        card = QFrame()
-        card.setObjectName("detailAICard")
-        ly = QVBoxLayout(card)
-        ly.setContentsMargins(10, 8, 10, 8)
-        ly.setSpacing(4)
-
-        if ai_sum:
-            lbl = self._mk_label(ai_sum, size=13, color="#cdd6f4")
+            if key_points:
+                self._summary_layout.addWidget(self._section_title("关键论点"))
+                for i, point in enumerate(key_points[:6], 1):
+                    row, rl = self._card("poolPointCard")
+                    rl.setContentsMargins(12, 10, 12, 10)
+                    h = QHBoxLayout()
+                    h.setSpacing(10)
+                    idx = QLabel(f"{i:02d}")
+                    idx.setObjectName("poolPointIndex")
+                    idx.setAlignment(Qt.AlignCenter)
+                    idx.setFixedSize(28, 22)
+                    h.addWidget(idx, 0, Qt.AlignTop)
+                    txt = QLabel(str(point))
+                    txt.setObjectName("poolBodyText")
+                    txt.setWordWrap(True)
+                    h.addWidget(txt, 1)
+                    rl.addLayout(h)
+                    self._summary_layout.addWidget(row)
+        else:
+            snippet = r.get("summary") or r.get("snippet") or ""
+            self._summary_layout.addWidget(self._section_title("资料摘要"))
+            card, ly = self._card()
+            lbl = QLabel(snippet or "未启用 AI 语义分析，本次展示检索片段。")
+            lbl.setObjectName("poolBodyText")
+            lbl.setWordWrap(True)
             ly.addWidget(lbl)
+            self._summary_layout.addWidget(card)
 
-        if ai_kp:
-            ly.addWidget(self._mk_label("🔑 关键要点:", size=12, bold=True, color="#f9e2af"))
-            for kp in ai_kp:
-                item = self._mk_label(f"• {kp}", size=12, color="#bac2de")
-                ly.addWidget(item)
+        self._summary_layout.addStretch(1)
 
-        self._layout.addWidget(card)
+    # ══════════════ 匹配段落页 ══════════════
 
-    def _build_match_section(self, r: dict):
-        mps = r.get("matched_paragraphs", [])
-        if not mps:
+    @staticmethod
+    def _paragraph_terms(text: str, query: str) -> list[str]:
+        """段落里实际命中的查询词（用于「命中「药」」标签）。"""
+        hit = [t for t in sm.split_terms(query) if t and t in (text or "").lower()]
+        return hit[:2]
+
+    def _rebuild_match(self):
+        self._clear_layout(self._match_layout)
+        paragraphs = self._r.get("matched_paragraphs") or []
+        n = len(paragraphs)
+        self._tab_buttons["match"].setText(f"匹配段落 {n}" if n else "匹配段落")
+
+        if not n:
+            card, ly = self._card()
+            lbl = QLabel("本次检索没有提取到匹配段落。可切到「全文」页浏览资料内容。")
+            lbl.setObjectName("poolMutedText")
+            lbl.setWordWrap(True)
+            ly.addWidget(lbl)
+            self._match_layout.addWidget(card)
+            self._match_layout.addStretch(1)
             return
 
-        self._layout.addWidget(self._mk_section_title(f"📖 匹配段落 (共 {len(mps)} 处)"))
+        head = QHBoxLayout()
+        head.addWidget(self._section_title(f"匹配段落（共 {n} 处）"))
+        head.addStretch(1)
+        hint = QLabel("按段落相关度排序")
+        hint.setObjectName("poolMutedText")
+        head.addWidget(hint)
+        self._match_layout.addLayout(head)
 
-        for idx, mp in enumerate(mps[:5], 1):
-            weight = mp.get("weight", 0)
-            stars = "⭐⭐⭐" if weight > 0.6 else ("⭐⭐" if weight > 0.3 else "★☆☆")
+        is_table = (self._r.get("file_type") or "").lower() in (".xlsx", ".csv")
+        for i, mp in enumerate(paragraphs[:8], 1):
+            text = mp.get("text", "") if isinstance(mp, dict) else str(mp)
+            card, ly = self._card()
+            top = QHBoxLayout()
+            top.setSpacing(6)
+            idx = QLabel(f"段落 {i:02d}")
+            idx.setObjectName("poolParagraphIndex")
+            top.addWidget(idx)
+            hits = self._paragraph_terms(text, self._query)
+            for term in hits:
+                tag = QLabel(f"命中「{term}」")
+                tag.setObjectName("poolHitTag")
+                top.addWidget(tag)
+            top.addStretch(1)
+            if not is_table and text:
+                jump = QPushButton("查看上下文")
+                jump.setObjectName("poolLinkBtn")
+                jump.setCursor(Qt.PointingHandCursor)
+                jump.clicked.connect(lambda _c=False, t=text: self._locate_in_full(t))
+                top.addWidget(jump)
+            ly.addLayout(top)
 
-            lbl = QLabel(f"匹配 #{idx} — 权重: {stars}")
-            lbl.setObjectName("detailMatchTitle")
-            lbl.setFont(QFont("Microsoft YaHei", 12, QFont.Bold))
-            self._layout.addWidget(lbl)
+            body = QLabel(text)
+            body.setObjectName("poolBodyText")
+            body.setWordWrap(True)
+            body.setTextFormat(Qt.RichText)
+            body.setText(sm.highlight_html(text, sm.split_terms(self._query), tc("accent_blue")))
+            ly.addWidget(body)
+            self._match_layout.addWidget(card)
 
-            text_edit = _AutoTextEdit(min_lines=1)
-            text_edit.setObjectName("detailMatchText")
-            text_edit.setFont(QFont("Microsoft YaHei", 12))
-            text_edit.setPlainText(mp.get("text", ""))
-            self._layout.addWidget(text_edit)
+        self._match_layout.addStretch(1)
 
-    def _build_preview(self, text: str):
-        if not text:
+    # ══════════════ 全文页 ══════════════
+
+    def _rebuild_full(self):
+        self._clear_layout(self._full_layout)
+        r = self._r
+        is_table = (r.get("file_type") or "").lower() in (".xlsx", ".csv")
+        fp = r.get("file_path", "")
+
+        if is_table and fp and os.path.isfile(fp):
+            table = self._build_table(fp)
+            if table is not None:
+                self._full_layout.addWidget(table)
+                self._full_layout.addStretch(1)
+                self._full_edit = None
+                return
+
+        self._full_edit = QTextEdit()
+        self._full_edit.setObjectName("poolFullText")
+        self._full_edit.setReadOnly(True)
+        self._full_edit.setFont(QFont("Microsoft YaHei", 12))
+        self._full_edit.setPlainText(self._full_text or r.get("summary") or "")
+        self._full_layout.addWidget(self._full_edit, 1)
+
+    def _locate_in_full(self, snippet: str):
+        """切到全文页并定位首个命中片段（ExtraSelections，不改文档）。"""
+        if not self._full_text:
             return
+        self._switch_tab("full")
+        needle = (snippet or "").strip()
+        if not needle:
+            return
+        needle = needle[:60]
+        doc = self._full_edit.document()
+        cursor = doc.find(needle)
+        if cursor.isNull():
+            # 退一步：用查询词定位
+            for term in sm.split_terms(self._query):
+                cursor = doc.find(term)
+                if not cursor.isNull():
+                    break
+        if cursor.isNull():
+            return
+        self._full_edit.setTextCursor(cursor)
+        self._full_edit.ensureCursorVisible()
 
-        self._layout.addWidget(self._mk_section_title("📄 全文预览"))
+        sel = QTextEdit.ExtraSelection()
+        fmt = QTextCharFormat()
+        fmt.setBackground(QColor(tc("selected_bg")))
+        fmt.setForeground(QColor(tc("accent_blue")))
+        sel.format = fmt
+        sel.cursor = cursor
+        selections = [sel]
+        # 其余查询词也标出来（最多 20 处）
+        for term in sm.split_terms(self._query):
+            if len(selections) > 20 or not term:
+                break
+            c = doc.find(term)
+            while not c.isNull() and len(selections) <= 20:
+                s = QTextEdit.ExtraSelection()
+                s.format = fmt
+                s.cursor = c
+                selections.append(s)
+                c = doc.find(term, c)
+        self._full_edit.setExtraSelections(selections)
 
-        text_edit = _AutoTextEdit(min_lines=3)
-        text_edit.setObjectName("detailPreviewText")
-        text_edit.setFont(QFont("Microsoft YaHei", 12))
-        text_edit.setPlainText(text[:5000])
-        self._layout.addWidget(text_edit)
+    # ══════════════ 右侧栏 ══════════════
 
-    def _build_table_preview(self, file_path: str):
-        """表格文件专用预览 — 仿资料稿 QTableWidget"""
+    def _clear_rail(self):
+        self._clear_layout(self._rail_layout)
+
+    def _rebuild_rail(self):
+        self._clear_rail()
+        r = self._r
+        self._rail_layout.addWidget(self._file_info_card(r))
+        self._rail_layout.addWidget(self._score_card(r))
+        tags_card = self._tags_card(r)
+        if tags_card is not None:
+            self._rail_layout.addWidget(tags_card)
+        related_card = self._related_card()
+        if related_card is not None:
+            self._rail_layout.addWidget(related_card)
+        self._rail_layout.addStretch(1)
+
+    def _file_info_card(self, r: dict):
+        card, ly = make_rail_card("文件信息")
+        meta = r.get("meta") or {}
+        ext = (r.get("file_type") or "").lstrip(".").upper() or "—"
+        size = sm.format_size(meta.get("size")) or "—"
+        rel = r.get("rel_path") or r.get("file", "—")
+        ly.addWidget(make_rail_row("格式", ext))
+        ly.addWidget(make_rail_row("大小", size))
+        rel_dir = os.path.dirname(rel).replace("\\", "/")
+        position = f"data_pool/{rel_dir}/" if rel_dir else "data_pool/"
+        ly.addWidget(make_rail_row("位置", position))
+        mtime = _fmt_mtime(meta.get("mtime"))
+        if mtime:
+            ly.addWidget(make_rail_row("修改时间", mtime))
+        return card
+
+    def _score_card(self, r: dict):
+        card, ly = make_rail_card("检索评分")
+        ai = r.get("ai_score")
+        if ai is not None:
+            row = make_rail_row("AI 语义", f"{float(ai):.2f}")
+            ly.addWidget(row)
+            ly.addWidget(make_score_bar(float(ai), "ai"))
+        bm25_raw = float(r.get("score", 0) or 0)
+        norms = sm.normalize_bm25(self._nav_items or [r])
+        bm25 = norms.get(sm.item_key(r), 1.0 if bm25_raw > 0 else 0.0)
+        ly.addWidget(make_rail_row("BM25 关键词", f"{bm25_raw:.2f}"))
+        ly.addWidget(make_score_bar(bm25, "bm25"))
+        note = QLabel("评分仅用于排序，不代表内容质量")
+        note.setObjectName("poolMutedText")
+        note.setWordWrap(True)
+        ly.addWidget(note)
+        return card
+
+    def _tags_card(self, r: dict):
+        tags = sm.extract_tags(r, self._query)
+        if not tags:
+            return None
+        card, ly = make_rail_card("相关标签")
+        flow_host = QWidget()
+        flow = FlowLayout(flow_host)
+        flow.setSpacing(6)
+        for tag in tags:
+            chip = QLabel(tag)
+            chip.setObjectName("poolTag")
+            flow.addWidget(chip)
+        ly.addWidget(flow_host)
+        return card
+
+    def _related_card(self):
+        if not self._related:
+            return None
+        card, ly = make_rail_card(f"同主题资料  {len(self._related)} 份")
+        for item in self._related[:3]:
+            title = item.get("title") or item.get("file", "")
+            btn = QPushButton()
+            btn.setObjectName("poolRelatedBtn")
+            btn.setCursor(Qt.PointingHandCursor)
+            fm = QFontMetrics(btn.font())
+            btn.setText("· " + fm.elidedText(title, Qt.ElideRight, _RAIL_WIDTH - 70))
+            btn.setToolTip(title)
+            btn.clicked.connect(lambda _c=False, it=item: self._open_related(it))
+            ly.addWidget(btn)
+        return card
+
+    def _open_related(self, item: dict):
+        if self._mgr is not None:
+            self._mgr.show_detail(item)
+
+    # ══════════════ 上/下一条 ══════════════
+
+    def _rebuild_nav(self):
+        total = len(self._nav_items) or self._total
+        if self._index >= 0 and total:
+            self._nav_label.setText(f"{self._index + 1} / {total}")
+        else:
+            self._nav_label.setText("")
+        has_prev = self._index > 0
+        has_next = 0 <= self._index < total - 1
+        self._nav_prev.setEnabled(has_prev)
+        self._nav_next.setEnabled(has_next)
+        self._nav_prev.setToolTip("" if has_prev else "不适用（当前为首条结果）")
+        self._nav_next.setToolTip("" if has_next else "不适用（当前为末条结果）")
+
+    def _navigate(self, delta: int):
+        if self._mgr is None or not self._nav_items:
+            return
+        new = self._index + delta
+        if 0 <= new < len(self._nav_items):
+            self._mgr.show_detail(self._nav_items[new])
+
+    # ══════════════ 底部动作 ══════════════
+
+    def _go_back(self):
+        if self._mgr is not None:
+            self._mgr.back_to_results()
+
+    def _action(self, name: str):
+        if self._mgr is None:
+            return
+        if name == "copy":
+            self._mgr._detail_copy()
+        elif name == "export":
+            self._mgr._detail_export()
+        elif name == "stdb":
+            self._mgr._detail_to_stdb()
+        elif name == "open_file":
+            self._mgr._detail_open_file()
+
+    # ══════════════ 响应式 ══════════════
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._rail_scroll.setVisible(self.width() >= _RAIL_HIDE_BELOW)
+
+    # ══════════════ 表格预览（自旧版移植） ══════════════
+
+    def _build_table(self, file_path: str, max_rows: int = 100):
         from .file_parser import FileParser
-        from PyQt5.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView
-        data = FileParser.parse_table(file_path, max_rows=100)
-        if not data["success"] or not data["rows"]:
-            return
-
-        self._layout.addWidget(self._mk_section_title("📊 表格预览"))
+        data = FileParser.parse_table(file_path, max_rows)
+        if not data.get("success") or not data.get("rows"):
+            return None
 
         rows = data["rows"]
         headers = data.get("headers", [])
@@ -297,59 +695,62 @@ class DetailPage(QWidget):
                     item.setForeground(Qt.gray)
                 table.setItem(i, j, item)
 
-        # 移除尾部空行列 + 自动调整
         self._trim_empty_tail(table)
         self._auto_adjust_table(table, table.rowCount(), table.columnCount())
-
-        # 列宽拖动时仅重新计算行高
         table.horizontalHeader().sectionResized.connect(
             lambda idx, old, new: self._readjust_rows(table))
 
-        # 自适应高度（使用 trim 后的实际行数）
-        h = table.horizontalHeader().height() + sum(table.rowHeight(i) for i in range(table.rowCount())) + 4
+        h = (table.horizontalHeader().height()
+             + sum(table.rowHeight(i) for i in range(table.rowCount())) + 4)
         table.setMinimumHeight(min(h, 600))
         table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self._layout.addWidget(table)
+        return table
 
     @staticmethod
     def _trim_empty_tail(table):
-        """移除尾部全空行和全空列"""
         last_row = -1
         for i in range(table.rowCount() - 1, -1, -1):
             for j in range(table.columnCount()):
                 item = table.item(i, j)
                 if item and item.text().strip():
-                    last_row = i; break
-            if last_row >= 0: break
-        if last_row < 0: table.setRowCount(0); table.setColumnCount(0); return
-        if last_row < table.rowCount() - 1: table.setRowCount(last_row + 1)
+                    last_row = i
+                    break
+            if last_row >= 0:
+                break
+        if last_row < 0:
+            table.setRowCount(0)
+            table.setColumnCount(0)
+            return
+        if last_row < table.rowCount() - 1:
+            table.setRowCount(last_row + 1)
         last_col = -1
         for j in range(table.columnCount() - 1, -1, -1):
             for i in range(table.rowCount()):
                 item = table.item(i, j)
                 if item and item.text().strip():
-                    last_col = j; break
-            if last_col >= 0: break
-        if last_col < table.columnCount() - 1: table.setColumnCount(last_col + 1)
+                    last_col = j
+                    break
+            if last_col >= 0:
+                break
+        if last_col < table.columnCount() - 1:
+            table.setColumnCount(last_col + 1)
 
     @staticmethod
     def _auto_adjust_table(table, nrows, ncols):
-        """移植资料稿排布算法：QTextDocument 精确测高 + 二分舒适宽度"""
         if ncols == 0 or nrows == 0:
             return
         from PyQt5.QtGui import QTextDocument
-
         ABS_MIN_W = 80
         COMFORT_FACTOR = 3
         min_row_h = table.verticalHeader().defaultSectionSize()
         comfort_target = min_row_h * COMFORT_FACTOR
-
         available_w = table.viewport().width() - table.verticalHeader().width() - 4
         if available_w < 200:
             available_w = 800
 
-        def _text_height(text: str, width: int) -> int:
-            if not text: return min_row_h
+        def _text_height(text, width):
+            if not text:
+                return min_row_h
             doc = QTextDocument()
             doc.setPlainText(str(text))
             doc.setTextWidth(width - 10)
@@ -362,8 +763,9 @@ class DetailPage(QWidget):
                 if item and item.text() and len(item.text()) > len(col_longest[j]):
                     col_longest[j] = item.text()
 
-        def _comfort_width(text: str, max_w: int) -> int:
-            if not text: return ABS_MIN_W
+        def _comfort_width(text, max_w):
+            if not text:
+                return ABS_MIN_W
             if _text_height(text, max_w) <= comfort_target:
                 lo, hi = ABS_MIN_W, max_w
                 while lo < hi:
@@ -382,11 +784,13 @@ class DetailPage(QWidget):
             text_lens = [max(1, len(t)) for t in col_longest]
             tl_total = sum(text_lens)
             for j in range(ncols):
-                w = comfort_w[j] + int(extra * text_lens[j] / tl_total) if tl_total else comfort_w[j]
+                w = (comfort_w[j] + int(extra * text_lens[j] / tl_total)
+                     if tl_total else comfort_w[j])
                 table.setColumnWidth(j, w)
         else:
             for j in range(ncols):
-                table.setColumnWidth(j, max(ABS_MIN_W, int(available_w * comfort_w[j] / total_comfort)))
+                table.setColumnWidth(
+                    j, max(ABS_MIN_W, int(available_w * comfort_w[j] / total_comfort)))
 
         for i in range(nrows):
             best_h = min_row_h
@@ -400,94 +804,23 @@ class DetailPage(QWidget):
 
     @staticmethod
     def _readjust_rows(table):
-        """列宽变化时仅重新计算行高"""
         min_row_h = table.verticalHeader().defaultSectionSize()
         from PyQt5.QtGui import QTextDocument
+
         def _h(text, w):
-            if not text: return min_row_h
-            doc = QTextDocument(); doc.setPlainText(str(text))
+            if not text:
+                return min_row_h
+            doc = QTextDocument()
+            doc.setPlainText(str(text))
             doc.setTextWidth(w - 10)
             return max(min_row_h, int(doc.size().height()) + 16)
+
         for i in range(table.rowCount()):
             best = min_row_h
             for j in range(table.columnCount()):
                 item = table.item(i, j)
                 if item and item.text():
                     h = _h(item.text(), table.columnWidth(j))
-                    if h > best: best = h
+                    if h > best:
+                        best = h
             table.setRowHeight(i, best)
-
-    def _build_footer(self, manager):
-        bar = QFrame()
-        bar.setObjectName("detailFooterBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(0, 8, 0, 4)
-        h.setSpacing(10)
-        h.addStretch()
-
-        for label, action in [
-            ("📋 复制全文", "copy"),
-            ("📤 导出MD", "export"),
-            ("📦 加入STDB", "stdb"),
-            ("🔍 源文件", "open_file"),
-        ]:
-            btn = QPushButton(label)
-            btn.setObjectName("detailFooterBtn")
-            btn.setFixedHeight(34)
-            fm = QFontMetrics(btn.font())
-            btn.setMinimumWidth(fm.horizontalAdvance(label) + 22)
-            btn.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
-            btn.setCursor(Qt.PointingHandCursor)
-            if manager:
-                btn.clicked.connect(lambda checked, a=action: self._handle_action(a, manager))
-            h.addWidget(btn)
-        h.addStretch()
-        self._layout.addWidget(bar)
-
-    # ═══════ 工具方法 ═══════
-
-    def _mk_small_btn(self, text: str) -> QPushButton:
-        b = QPushButton(text)
-        b.setObjectName("smallBtn")
-        b.setFixedHeight(28)
-        fm = QFontMetrics(b.font())
-        w = fm.horizontalAdvance(text) + 14
-        b.setMinimumWidth(w)
-        b.setCursor(Qt.PointingHandCursor)
-        return b
-
-    def _mk_section_title(self, text: str) -> QLabel:
-        lbl = QLabel(text)
-        lbl.setObjectName("detailSectionTitle")
-        lbl.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
-        return lbl
-
-    def _mk_badge(self, text: str, color: str, bg: str) -> QLabel:
-        """徽章——颜色动态传入，保留内联样式"""
-        lbl = QLabel(text)
-        lbl.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
-        lbl.setStyleSheet(
-            f"color:{color};background:{bg};border-radius:4px;"
-            f"padding:2px 10px;border:none;"
-        )
-        lbl.setFixedHeight(24)
-        return lbl
-
-    @staticmethod
-    def _fmt_size(sz: int) -> str:
-        if not sz: return ""
-        if sz > 1048576: return f"{sz/1048576:.1f}MB"
-        if sz > 1024: return f"{sz/1024:.0f}KB"
-        return f"{sz}B"
-
-    @staticmethod
-    def _handle_action(action: str, manager):
-        """按钮回调分发"""
-        if action == "copy":
-            manager._detail_copy()
-        elif action == "export":
-            manager._detail_export()
-        elif action == "stdb":
-            manager._detail_to_stdb()
-        elif action == "open_file":
-            manager._detail_open_file()
