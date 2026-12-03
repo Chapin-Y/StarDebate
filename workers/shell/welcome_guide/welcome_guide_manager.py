@@ -89,33 +89,38 @@ class WelcomeGuideManager(QObject):
         QTimer.singleShot(200, lambda: self._show_guide(mode))
         return True
 
-    def show_manual(self):
+    def show_manual(self) -> bool:
         """用户从帮助菜单「快速上手」主动打开引导页。
-        
+
+        返回是否成功显示（调用方据此给状态栏反馈）。
         监视钩子：手动触发事件追踪。
         """
         if self._log:
             self._log.info("[WELCOME] 手动触发：用户从帮助菜单打开引导页")
             self._log.info(f"[WELCOME] 状态: panel={self._panel is not None}, "
                            f"centre_stack={self._centre_stack is not None}")
-        self._show_guide("manual")
+        return self._show_guide("manual")
 
-    def show_changelog(self):
+    def show_changelog(self) -> bool:
         """用户从帮助菜单「更新日志」单独打开更新日志面板。
-        
+
+        面板惰性构建（首次调用时才创建），返回是否成功显示。
         监视钩子：功能与插件加载与卸载（面板存在性检测）。
         """
         if self._centre_stack is None:
             if self._log:
                 self._log.warn("[WELCOME] centre_stack 未就绪，无法显示更新日志")
-            return
+            return False
         self._ensure_panel()
         if self._panel is None:
-            return
+            if self._log:
+                self._log.warn("[WELCOME] 引导面板构建失败，无法显示更新日志")
+            return False
         if self._log:
             self._log.info("[WELCOME] 打开更新日志（纯日志模式）")
         self._panel.show_changelog_only()
         self._centre_stack.setCurrentWidget(self._panel)
+        return True
 
     def is_auto_show_disabled(self) -> bool:
         """读取「不再显示此引导」持久化开关。"""
@@ -179,22 +184,23 @@ class WelcomeGuideManager(QObject):
             return "first_run"
         return None
 
-    def _show_guide(self, mode: str):
-        """显示引导面板并切换到它（惰性构建）。"""
+    def _show_guide(self, mode: str) -> bool:
+        """显示引导面板并切换到它（惰性构建），返回是否成功。"""
         if self._centre_stack is None:
             if self._log:
                 self._log.warn("[WELCOME] centre_stack 为 None，无法显示")
-            return
+            return False
         self._ensure_panel()
         if self._panel is None:
             if self._log:
                 self._log.warn("[WELCOME] 引导面板构建失败，无法显示")
-            return
+            return False
         if self._log:
             self._log.info(f"[WELCOME] 显示引导页, mode={mode}")
         self._mode = mode
         self._panel.set_mode(mode)
         self._centre_stack.setCurrentWidget(self._panel)
+        return True
 
     def _on_guide_finished(self):
         """引导完成或跳过后调用。"""

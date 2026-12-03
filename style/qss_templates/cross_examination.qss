@@ -56,9 +56,16 @@
     background-color: transparent;
 }
 
+/* QScrollArea 的 viewport 是独立子控件，只给 #acceptChatScroll 设透明
+   不会影响它；不声明时 viewport 退回 Qt 默认浅色调色板，
+   深色主题下整块聊天区变成白底。 */
 #acceptChatScroll {
     background-color: transparent;
     border: none;
+}
+
+#acceptChatScroll QWidget#qt_scrollarea_viewport {
+    background-color: transparent;
 }
 
 #acceptScoreBar {

@@ -34,7 +34,11 @@ class AppConfigManager:
         "ai_expand.qss": "aiExpandPanel",
         "changelog.qss": "changelogView",
         "crash_monitor_popup.qss": "crashPopup",
-        "cross_examination.qss": "crossExamPage",
+        # cross_examination.qss 不纳入延迟：同一份模板同时服务模拟质询
+        # （crossExamPage）与模拟接质（acceptExamPage）两个页面，只绑定
+        # 前者会让接质页一条规则都拿不到（聊天区退回 Qt 默认浅色 palette，
+        # 深色主题下出现整块白底）。规则全为 #id 精确选择器，随主窗口
+        # 样式表生效不会污染其他页面。
         # debug_console.qss 不纳入延迟：调试台是独立顶层窗口（DebugConsoleWindow），
         # 主窗口样式表不会传播到它，改由窗口 _load_style() 自己读取模板上色。
         "extension.qss": "extensionManagerPage",
