@@ -325,6 +325,59 @@ def test_custom_glossary_delete_data_path(mgr, monkeypatch):
     assert any("已删除" in m for m in mgr._mw.status_messages)
 
 
+def test_bind_source_adds_glossary_entry(mgr, monkeypatch):
+    """回归清单：术语表新增（绑定弹窗打桩，解释 + 来源合并去重）。"""
+    from workers.authoring.speech_editor.services import glossary_service as gs
+
+    class _FakeBindDialog:
+        def __init__(self, *a, **k):
+            pass
+
+        def exec_(self):
+            return gs.QDialog.Accepted
+
+        def get_result(self):
+            return {
+                "explanation": "新解释",
+                "sources": [{"type": "note", "note_id": 1, "title": "便签"}],
+            }
+
+    monkeypatch.setattr(gs, "BindSourceDialog", _FakeBindDialog)
+
+    mgr._bind_source_for_term("新词", "pro")
+    entry = mgr.custom_glossary_pro["新词"]
+    assert entry["explanation"] == "新解释"
+    assert entry["sources"][0]["type"] == "note"
+
+    # 重复绑定同一来源必须去重，不得重复累加
+    mgr._bind_source_for_term("新词", "pro")
+    assert len(mgr.custom_glossary_pro["新词"]["sources"]) == 1
+
+
+def test_edit_custom_glossary_updates_explanation(mgr, monkeypatch):
+    """回归清单：术语表修改（编辑弹窗打桩，只改解释不动来源）。"""
+    from PyQt5.QtWidgets import QDialog, QTextEdit
+
+    orig_to_plain = QTextEdit.toPlainText
+
+    def _fake_to_plain(self):
+        if self is mgr._editor:
+            return orig_to_plain(self)
+        return "更新后的解释"
+
+    monkeypatch.setattr(QTextEdit, "toPlainText", _fake_to_plain)
+    monkeypatch.setattr(QDialog, "exec_", lambda self: QDialog.Accepted)
+
+    mgr.custom_glossary_pro = {
+        "词": {"explanation": "旧解释", "sources": [{"type": "note", "note_id": 2}]},
+    }
+    mgr._edit_custom_glossary("词", "pro")
+
+    entry = mgr.custom_glossary_pro["词"]
+    assert entry["explanation"] == "更新后的解释"
+    assert entry["sources"] == [{"type": "note", "note_id": 2}]
+
+
 def test_paragraph_api_for_plugin(mgr):
     """插件集成面：get_paragraphs / get_paragraph_context_text / apply_paragraph_diff。
 

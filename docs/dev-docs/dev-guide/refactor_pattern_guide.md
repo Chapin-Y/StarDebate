@@ -96,7 +96,7 @@ def _switch_side(self, new_side: str):
 
 | 门禁 | 命令 | 通过标准 |
 |---|---|---|
-| 全量测试 + golden | `.\.venv\Scripts\python.exe -m pytest tests -q` | 全绿（当前基线 2526 passed / 40 skipped），golden 逐字段 diff 为空 |
+| 全量测试 + golden | `.\.venv\Scripts\python.exe -m pytest tests -q` | 全绿（当前基线 2546 passed / 40 skipped），golden 逐字段 diff 为空 |
 | 搬迁符号门禁 | `pytest tests/test_relocation_symbols.py` | services/ 与 mixins/ 无悬空引用、无假相对 import |
 | 静态 import 图谱 | `pytest tests/test_module_graph.py` | 目标模块与名字真实存在 |
 | 导入冒烟 | `python -c "import StarDebate_app"`（需注入 `components/` 到 sys.path） | 无异常 |
