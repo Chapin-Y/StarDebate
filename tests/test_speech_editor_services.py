@@ -228,3 +228,65 @@ def test_maybe_migrate_glossary_marks_deprecated_flag(mgr, monkeypatch):
     mgr._maybe_migrate_glossary("pro")
     # 无论用户选择如何，索引词必须仍在（迁移不丢数据）
     assert "老词" in mgr.custom_glossary_pro
+
+
+def test_save_and_reload_roundtrip(mgr, monkeypatch, tmp_path):
+    """回归清单：写稿 → 保存 → 重载，content / paragraphs / 索引 / 关键词 全保留。"""
+    import json
+
+    from components.dialogs.popup_dialog import CustomDialog
+
+    for name in ("information", "warning", "error"):
+        monkeypatch.setattr(CustomDialog, name, staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(CustomDialog, "question", staticmethod(lambda *a, **k: "yes"))
+
+    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
+    body = "第一段内容\n\n第二段内容"
+    mgr._editor.setPlainText(body)
+    mgr.custom_glossary_pro = {"论点": {"explanation": "解释", "sources": []}}
+    mgr.keywords_pro = [{"word": "关键词甲", "note": ""}]
+
+    mgr._on_save_speech("pro")
+
+    saved_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
+    saved = json.loads(saved_path.read_text(encoding="utf-8"))
+    assert saved["content"] == body
+    assert saved["paragraphs"], "保存时必须自动段落化"
+    assert saved["custom_glossary"]["论点"]["explanation"] == "解释"
+    assert saved["keywords"][0]["word"] == "关键词甲"
+
+    # 清空后重载，数据必须从文件回到编辑器与 model
+    mgr._editor.clear()
+    mgr.custom_glossary_pro = {}
+    mgr.keywords_pro = []
+    mgr.paragraphs_pro = []
+    mgr._load_speech_data("pro")
+
+    assert mgr._editor.toPlainText() == body
+    assert mgr.custom_glossary_pro["论点"]["explanation"] == "解释"
+    assert mgr.keywords_pro[0]["word"] == "关键词甲"
+    assert mgr.paragraphs_pro
+
+
+def test_import_speech_writer_text_and_stardebate_payload(mgr, monkeypatch):
+    """回归清单：AI 写稿导入 + .stardebate 数据载入（两条外部入口不得因子类拆分失效）。"""
+    from components.dialogs.popup_dialog import CustomDialog
+
+    monkeypatch.setattr(CustomDialog, "warning", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(CustomDialog, "question", staticmethod(lambda *a, **k: "yes"))
+
+    # AI 写稿导入：已有内容时选择「是」→ 整体替换
+    mgr._editor.setPlainText("旧内容")
+    mgr.import_speech_writer_text("新内容", "pro")
+    assert mgr._editor.toPlainText() == "新内容"
+    assert mgr._current_side == "pro"
+
+    # .stardebate 载入：con 侧数据落到 con 的 model 槽位
+    mgr.load_stardebate_data("con", {
+        "content": "反方一辩稿",
+        "keywords": [{"word": "反驳", "note": ""}],
+        "custom_glossary": {"反例": {"explanation": "E", "sources": []}},
+    })
+    assert mgr._current_side == "con"
+    assert mgr.keywords_con[0]["word"] == "反驳"
+    assert "反例" in mgr.custom_glossary_con
