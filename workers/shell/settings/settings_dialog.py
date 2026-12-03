@@ -29,6 +29,7 @@ from qfluentwidgets import (
     PushButton,
 )
 
+from components.resources.res_path import get_resource_root
 from components.theme.theme_colors import tc
 from components.widgets.title_bar import TitleBar
 from .fluent import FluentSettingsNav, apply_theme
@@ -144,8 +145,13 @@ class SettingsDialog(QDialog):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # ── 自定义标题栏 ──
-        self._title_bar = TitleBar(self, "设置", "⚙️")
+        # ── 自定义标题栏（SVG 齿轮图标，随主题色重绘）──
+        self._title_bar = TitleBar(
+            self, "设置", "",
+            icon_path=os.path.join(
+                get_resource_root(), "icon", "nav_bar", "settings.svg"
+            ),
+        )
         main_layout.addWidget(self._title_bar)
 
         # ── 主体区域（左侧导航 + 右侧内容）──

@@ -88,14 +88,11 @@ class ProjectMenuMixin:
                     log.warn("[WELCOME] _welcome_guide_mgr 为 None，无法打开引导页")
                 self._update_status("引导页未初始化")
                 return
-            if not hasattr(mgr, '_panel') or mgr._panel is None:
-                log = getattr(self, '_log_client', None)
-                if log:
-                    log.warn("[WELCOME] 引导面板为 None，无法打开")
-                self._update_status("引导面板未就绪")
-                return
-            mgr.show_manual()
-            self._update_status("已打开快速上手引导")
+            # 面板为惰性构建（首次显示时才创建），不可在此预检 mgr._panel
+            if mgr.show_manual():
+                self._update_status("已打开快速上手引导")
+            else:
+                self._update_status("引导页暂不可用（界面未就绪）")
         except Exception as e:
             log = getattr(self, '_log_client', None)
             if log:
@@ -116,14 +113,11 @@ class ProjectMenuMixin:
                     log.warn("[WELCOME] _welcome_guide_mgr 为 None，无法打开更新日志")
                 self._update_status("引导页未初始化")
                 return
-            if not hasattr(mgr, '_panel') or mgr._panel is None:
-                log = getattr(self, '_log_client', None)
-                if log:
-                    log.warn("[WELCOME] 引导面板为 None，无法打开更新日志")
-                self._update_status("引导面板未就绪")
-                return
-            mgr.show_changelog()
-            self._update_status("已打开更新日志")
+            # 面板为惰性构建（首次显示时才创建），不可在此预检 mgr._panel
+            if mgr.show_changelog():
+                self._update_status("已打开更新日志")
+            else:
+                self._update_status("更新日志暂不可用（界面未就绪）")
         except Exception as e:
             log = getattr(self, '_log_client', None)
             if log:

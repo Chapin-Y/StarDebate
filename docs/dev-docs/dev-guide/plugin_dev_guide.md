@@ -1289,6 +1289,8 @@ TitleBar (标题栏+菜单栏融合, 42px)   ← ★ v2.0 融合后
 > **v6.1.9 更新**：TitleBar 新增 `icon_path` 参数，支持加载 PNG 图片作为标题栏图标（缩放 22×22）。`__init__` 签名：`TitleBar(parent, title, icon: str = "★", icon_path: str = "")`。`icon_path` 非空且文件存在时优先显示图片，回退到文字。
 >
 > 当前使用时已传入 `icon_path="icon/common/main.png"`（`workers/shell/star_debate/ui_assembly.py:50`）。
+>
+> **v6.8.0-beta.3 更新**：`icon_path` 现在支持 `.svg`。后缀为 `.svg` 时走 `SvgRenderer.render(mode="mono", color=tc("text"))` 渲染成 22×22 单色位图，颜色跟随主题（`refresh_theme_colors()` 时重绘）；`.png` 等位图仍按原色缩放。建议传绝对路径（`os.path.join(get_resource_root(), ...)`），不要依赖工作目录。设置窗口即为示例：`TitleBar(self, "设置", "", icon_path=.../icon/nav_bar/settings.svg)`。
 
 **注册表项类型**：
 

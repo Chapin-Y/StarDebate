@@ -339,9 +339,7 @@ class TitleBar(QWidget):
         self._icon_label.setFixedWidth(26)
         self._icon_label.setAlignment(Qt.AlignCenter)
         if self._icon_path and os.path.exists(self._icon_path):
-            pix = QPixmap(self._icon_path).scaled(
-                22, 22, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            self._icon_label.setPixmap(pix)
+            self._icon_label.setPixmap(self._render_icon_pixmap())
         else:
             self._icon_label.setText(self._icon)
             self._icon_label.setFont(QFont("Microsoft YaHei", 18))
@@ -449,10 +447,31 @@ class TitleBar(QWidget):
         if not self._icon_path:
             self._icon_label.setText(text)
 
+    _ICON_PX = 22
+
+    def _render_icon_pixmap(self) -> QPixmap:
+        """按当前主题渲染标题图标。
+
+        SVG 走 SvgRenderer 的单色模式并取 tc('text')，随主题切换重绘；
+        位图（如 main.png）保持原色缩放。
+        """
+        if self._icon_path.lower().endswith(".svg"):
+            try:
+                return SvgRenderer.render(
+                    self._icon_path, self._ICON_PX, mode="mono", color=tc("text")
+                )
+            except Exception:
+                return QPixmap()
+        return QPixmap(self._icon_path).scaled(
+            self._ICON_PX, self._ICON_PX,
+            Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
     def refresh_theme_colors(self):
-        """主题切换后刷新三个窗口按钮的颜色。"""
+        """主题切换后刷新三个窗口按钮与 SVG 标题图标的颜色。"""
         for btn in (self._min_btn, self._max_btn, self._close_btn):
             btn.refresh_theme_colors()
+        if self._icon_path and os.path.exists(self._icon_path):
+            self._icon_label.setPixmap(self._render_icon_pixmap())
 
     def update_max_btn(self):
         """根据顶层窗口状态刷新最大化按钮图标"""
