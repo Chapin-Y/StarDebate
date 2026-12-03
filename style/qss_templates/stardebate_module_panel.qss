@@ -1,0 +1,105 @@
+/* ============================================
+   .stardebate 模块浏览面板（stdbModulePanel）
+   ────────────────────────────────────────────
+   本文件注册在 config_manager.DEFERRED_QSS_CONTAINERS 里，
+   由 DeferredStyleApplier 在 #stdbModulePanel 首次显示时
+   按子树应用（它不在 #stardebateEditorPanel 子树内，
+   所以不能写进 stardebate_editor.qss）。
+
+   QScrollArea 及其 viewport 若不声明背景，会退回 Qt 默认
+   浅色调色板，深色主题下整块内容区变成 #EFEFEF。
+   ============================================ */
+
+#stdbModulePanel {
+    background-color: @base@;
+}
+
+#stdbPanelHeader,
+#stdbPanelFooter {
+    background-color: @base@;
+}
+
+#stdbScrollArea {
+    background-color: transparent;
+    border: none;
+}
+
+#stdbScrollArea QWidget#qt_scrollarea_viewport,
+#stdbCardsContainer {
+    background-color: transparent;
+}
+
+/* ── 文件切换下拉框（原为内联 setStyleSheet，主题切换不会跟随） ── */
+#stdbFileCombo {
+    background-color: @overlay@;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: @text@;
+    font-size: 11pt;
+    min-height: 28px;
+}
+
+#stdbFileCombo::drop-down {
+    border: none;
+    width: 28px;
+}
+
+#stdbFileCombo QAbstractItemView {
+    background-color: @surface@;
+    color: @text@;
+    border: none;
+    border-radius: 4px;
+    padding: 4px;
+    outline: none;
+}
+
+#stdbFileCombo QAbstractItemView::item {
+    padding: 5px 10px;
+    border-radius: 3px;
+    min-height: 22px;
+}
+
+#stdbFileCombo QAbstractItemView::item:hover,
+#stdbFileCombo QAbstractItemView::item:selected {
+    background-color: @hover@;
+}
+
+/* ── 模块卡片 ── */
+#stdbModuleCard {
+    background-color: @surface@;
+    border: 1px solid @overlay@;
+    border-radius: 8px;
+}
+
+#stdbModuleCard:hover {
+    background-color: @hover@;
+}
+
+#stdbModuleTitle {
+    background-color: transparent;
+    color: @text@;
+}
+
+#stdbModuleSubtitle {
+    background-color: transparent;
+    color: @subtext@;
+}
+
+#stdbCardBtn {
+    background-color: transparent;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    color: @text@;
+}
+
+#stdbCardBtn:hover {
+    background-color: @overlay@;
+}
+
+/* ── 底部信息 ── */
+#stdbPanelInfoLabel,
+#stdbPanelDirtyLabel {
+    background-color: transparent;
+    color: @subtext@;
+}

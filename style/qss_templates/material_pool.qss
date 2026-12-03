@@ -30,6 +30,18 @@
     border-bottom: 2px solid @accent_blue@;
 }
 
+/* 搜索结果滚动区 —— QScrollArea 及其 viewport 不声明背景时会
+   退回 Qt 默认浅色调色板（深色主题下整块变 #EFEFEF）。 */
+#poolSearchScroll {
+    background: transparent;
+    border: none;
+}
+
+#poolSearchScroll QWidget#qt_scrollarea_viewport,
+#poolSearchContainer {
+    background: transparent;
+}
+
 /* 搜索卡片 — 无边框 */
 #searchResultCard {
     background-color: @surface@;
@@ -312,6 +324,10 @@
 /* 详情页滚动区 */
 #detailPageScroll {
     border: none;
+    background: transparent;
+}
+
+#detailPageScroll QWidget#qt_scrollarea_viewport {
     background: transparent;
 }
 

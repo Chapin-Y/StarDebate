@@ -30,6 +30,35 @@ from .debug_monitor_manager import DebugMonitorManager, MONITOR_TYPES, MONITOR_L
 from .debug_mode_dialog import DebugModeDialog
 
 
+def render_debug_console_qss(root: str, theme_dir: str) -> str:
+    """渲染调试台 QSS：qss_templates 模板 + 指定主题的 theme.json 上色。
+
+    抽成纯函数（不碰窗口对象）便于静态校验与复用；调试台是独立顶层窗口，
+    主窗口的全局样式表不会传播到它，必须自持一份完整样式。
+    """
+    colors = {}
+    try:
+        with open(os.path.join(theme_dir, "theme.json"), "r", encoding="utf-8") as f:
+            colors = json.load(f).get("colors", {})
+    except Exception:
+        pass
+
+    chunks = []
+    for name in ("debug_console.qss", "title_bar.qss"):
+        path = os.path.join(root, "style", "qss_templates", name)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read()
+        except Exception:
+            continue
+        for key, val in colors.items():
+            text = text.replace(f"@{key}@", val)
+        chunks.append(text)
+    return "\n".join(chunks)
+
+
 class DebugConsoleWindow(QDialog):
     """调试台独立窗口"""
 
@@ -38,6 +67,8 @@ class DebugConsoleWindow(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        # 独立顶层窗口：样式由 _load_style() 自持，主窗口全局样式表不会传播到这里
+        self.setObjectName("debugConsolePanel")
         self.setWindowTitle("🔧 调试台 - StarDebate")
         self.resize(820, 560)
         self.setMinimumSize(500, 380)
@@ -233,7 +264,7 @@ class DebugConsoleWindow(QDialog):
 
         # ── 日志输出区（右键菜单） ──
         self._log_output = QTextEdit()
-        self._log_output.setObjectName("textEdit")
+        self._log_output.setObjectName("debugConsoleOutput")
         self._log_output.setReadOnly(True)
         self._log_output.setFont(QFont("Consolas", 10))
         self._log_output.setLineWrapMode(QTextEdit.WidgetWidth)
@@ -276,7 +307,7 @@ class DebugConsoleWindow(QDialog):
         cmd_layout.addWidget(cmd_prompt)
 
         self._cmd_input = QLineEdit()
-        self._cmd_input.setObjectName("lineEdit")
+        self._cmd_input.setObjectName("debugConsoleInput")
         self._cmd_input.setPlaceholderText("输入命令，输入 help 查看帮助...")
         self._cmd_input.setFont(QFont("Consolas", 11))
         self._cmd_input.returnPressed.connect(self._on_execute_command)
@@ -335,36 +366,26 @@ class DebugConsoleWindow(QDialog):
         from components.resources.res_path import get_resource_root
         project_root = get_resource_root()
         config_path = os.path.join(project_root, "config", "config.json")
-        theme_name = "catppuccin_mocha"
+        theme_name = "notion_dark"
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 config = json.load(f)
-            theme_name = config.get("theme", "catppuccin_mocha")
+            theme_name = config.get("theme", "notion_dark")
         except Exception:
             pass
         return os.path.join(project_root, "style", "themes", theme_name)
 
     def _load_style(self):
-        """加载调试台 QSS 样式（跟随当前主题）。"""
-        theme_dir = self._get_theme_dir()
+        """加载调试台 QSS（qss_templates 模板 + 当前主题 theme.json 上色）。
 
-        qss_path = os.path.join(theme_dir, "debug_console.qss")
-        if os.path.exists(qss_path):
-            try:
-                with open(qss_path, "r", encoding="utf-8") as f:
-                    self.setStyleSheet(f.read())
-            except Exception:
-                pass
-
-        # 也加载标题栏样式
-        titlebar_qss = os.path.join(theme_dir, "title_bar.qss")
-        if os.path.exists(titlebar_qss):
-            try:
-                with open(titlebar_qss, "r", encoding="utf-8") as f:
-                    current = self.styleSheet()
-                    self.setStyleSheet(current + "\n" + f.read())
-            except Exception:
-                pass
+        调试台是独立顶层窗口，主窗口的全局样式表不会传播到这里，必须自持样式。
+        历史实现读 style/themes/<主题>/debug_console.qss，但该缓存文件早已不存在
+        （主题目录只剩 theme.json），导致整份样式从未加载、控件回落到 Qt 默认浅色。
+        """
+        from components.resources.res_path import get_resource_root
+        qss = render_debug_console_qss(get_resource_root(), self._get_theme_dir())
+        if qss:
+            self.setStyleSheet(qss)
 
     # ═══════════════════════════════════════════════════
     #  日志回调

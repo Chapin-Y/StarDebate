@@ -17,7 +17,6 @@ from PyQt5.QtCore import Qt, pyqtSignal, QSize
 from PyQt5.QtGui import QFont, QFontMetrics
 
 from components.widgets.star_button import StarButton
-from components.theme.theme_colors import tc
 from .stardebate_editor_manager import (
     MODULE_REGISTRY, get_module_label,
 )
@@ -226,38 +225,8 @@ class StardebateModulePanel(QFrame):
         self._file_combo.setFont(QFont("Microsoft YaHei", 10))
         self._file_combo.setObjectName("stdbFileCombo")
         self._file_combo.currentIndexChanged.connect(self._on_file_changed)
-        self._file_combo.setStyleSheet(f"""
-            #stdbFileCombo {{
-                background-color: {tc("overlay")};
-                border: none;
-                border-radius: 6px;
-                padding: 4px 8px;
-                color: {tc("text")};
-                font-size: 11pt;
-                min-height: 28px;
-            }}
-            #stdbFileCombo::drop-down {{
-                border: none;
-                width: 28px;
-            }}
-            #stdbFileCombo QAbstractItemView {{
-                background-color: {tc("surface")};
-                color: {tc("text")};
-                border: none;
-                border-radius: 4px;
-                padding: 4px;
-                outline: none;
-            }}
-            #stdbFileCombo QAbstractItemView::item {{
-                padding: 5px 10px;
-                border-radius: 3px;
-                min-height: 22px;
-            }}
-            #stdbFileCombo QAbstractItemView::item:hover,
-            #stdbFileCombo QAbstractItemView::item:selected {{
-                background-color: {tc("hover")};
-            }}
-        """)
+        # 样式统一由 style/qss_templates/stardebate_module_panel.qss 控制（含 #stdbFileCombo），
+        # 不再内联 setStyleSheet：内联样式在主题切换后不会跟随新主题色
         header_layout.addWidget(self._file_combo)
 
         main_layout.addWidget(header)

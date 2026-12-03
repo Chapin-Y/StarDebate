@@ -34,15 +34,23 @@ class AppConfigManager:
         "ai_expand.qss": "aiExpandPanel",
         "changelog.qss": "changelogView",
         "cross_examination.qss": "crossExamPage",
-        "debug_console.qss": "debugConsolePanel",
+        # debug_console.qss 不纳入延迟：调试台是独立顶层窗口（DebugConsoleWindow），
+        # 主窗口样式表不会传播到它，改由窗口 _load_style() 自己读取模板上色。
         "extension.qss": "extensionManagerPage",
-        "material_pool.qss": "materialPoolPanel",
+        # material_pool.qss 不纳入延迟：它的样式跨越左侧文件面板与
+        # centre_stack 里的 4 个页面，没有公共容器可绑定（原先写的
+        # "materialPoolPanel" 在代码中不存在，导致整份样式从未应用）。
+        # 规则均为 #id 精确选择器，直接随主窗口样式表生效。
         "notes.qss": "notesPanel",
         "plugins.qss": "pluginPanel",
-        "ref_doc.qss": "refDocPanel",
+        # ref_doc.qss 不纳入延迟：refDocPage 与 refCardsPage 都注入 centre_stack，
+        # 原容器名 refDocPanel 在代码中不存在（实际是 refDocPage）。
         "speech_editor.qss": "speechPage",
         "speech_writer.qss": "speechWriterPanel",
-        "stardebate_editor.qss": "stardebateEditorPanel",
+        # stardebate_editor.qss 不纳入延迟：.stardebate 模块编辑走各功能模块自带页面
+        # （见 StardebateEditorManager.open_module_editor），原容器 stardebateEditorPanel
+        # 在代码中不存在；文件保留供未来独立编辑器复用。
+        "stardebate_module_panel.qss": "stdbModulePanel",
         "tournament.qss": "tournamentPanel",
         "training.qss": "trainingPanel",
         "welcome_guide.qss": "welcomeGuidePanel",
