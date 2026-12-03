@@ -1,0 +1,190 @@
+/* ============================================
+   程序崩溃检测弹窗（独立进程自渲染）
+   颜色占位符由 crash_diagnostics.render_qss() 替换
+   ============================================ */
+
+#crashPopup {
+    background-color: #181A1E;
+    border: 1px solid #343640;
+    border-radius: 10px;
+}
+
+#crashTitleBar {
+    background-color: #1E2025;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+#crashTitleLabel {
+    color: #E0E0E0;
+    font-size: 15pt;
+    font-weight: bold;
+}
+
+#crashCloseBtn {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: #A0A0A0;
+    font-size: 14pt;
+}
+
+#crashCloseBtn:hover {
+    background-color: #E74C3C;
+    color: #FFFFFF;
+}
+
+#crashScrollArea {
+    background: transparent;
+    border: none;
+}
+
+#crashViewport {
+    background-color: #181A1E;
+}
+
+#crashContent {
+    background-color: #181A1E;
+}
+
+#crashWarnText {
+    color: #E0E0E0;
+    font-size: 15pt;
+    font-weight: bold;
+}
+
+#crashDesc, #crashGuide, #crashFooterNote {
+    color: #A0A0A0;
+    font-size: 10pt;
+}
+
+#crashFailList, #crashLogCard, #crashSummaryCard {
+    background-color: #1E2025;
+    border: 1px solid #343640;
+    border-radius: 8px;
+}
+
+#crashFailText, #crashLogName, #crashSectionTitle,
+#crashSummaryValue, #crashSuggestion {
+    color: #E0E0E0;
+    font-size: 11pt;
+}
+
+#crashLogPath, #crashSummaryKey, #crashSummaryPending {
+    color: #A0A0A0;
+    font-size: 10pt;
+}
+
+#crashSectionTitle {
+    font-size: 13pt;
+    font-weight: bold;
+}
+
+#crashSuggestionBadge {
+    background-color: #2C2E36;
+    color: #E0E0E0;
+    border-radius: 6px;
+    font-size: 11pt;
+    font-weight: bold;
+}
+
+#crashDivider {
+    color: #2C2E36;
+    background-color: #2C2E36;
+    max-height: 1px;
+    border: none;
+}
+
+#crashSummaryValue {
+    font-weight: bold;
+}
+
+#crashCopyBtn {
+    background-color: #2E6DDE;
+    border: 1px solid #2E6DDE;
+    border-radius: 6px;
+    color: #FFFFFF;
+    font-size: 11pt;
+    padding: 6px 14px;
+}
+
+#crashCopyBtn:hover {
+    background-color: #4483E8;
+    border-color: #4483E8;
+}
+
+#crashCopyBtnSuccess {
+    background-color: #2EA043;
+    border: 1px solid #2EA043;
+    border-radius: 6px;
+    color: #FFFFFF;
+    font-size: 11pt;
+    padding: 6px 14px;
+}
+
+#crashCopyBtnFailed {
+    background-color: #E74C3C;
+    border: 1px solid #E74C3C;
+    border-radius: 6px;
+    color: #FFFFFF;
+    font-size: 11pt;
+    padding: 6px 14px;
+}
+
+#crashOpenFolderBtn {
+    background-color: #1E2025;
+    border: 1px solid #343640;
+    border-radius: 6px;
+    color: #E0E0E0;
+    font-size: 11pt;
+    padding: 6px 14px;
+}
+
+#crashOpenFolderBtn:hover {
+    background-color: #262830;
+}
+
+#crashIntegrityBtn {
+    background-color: transparent;
+    border: 1px solid #2EA043;
+    border-radius: 6px;
+    color: #2EA043;
+    font-size: 11pt;
+    padding: 6px 14px;
+}
+
+#crashIntegrityBtn:hover {
+    background-color: #262830;
+}
+
+#crashGithubBtn {
+    background-color: transparent;
+    border: 1px solid #343640;
+    border-radius: 6px;
+    color: #E0E0E0;
+    font-size: 11pt;
+    padding: 6px 14px;
+}
+
+#crashGithubBtn:hover {
+    background-color: #262830;
+}
+
+#crashIntegrityResult {
+    background-color: #181A1E;
+    color: #E0E0E0;
+}
+
+#crashIntegrityResult QLabel {
+    color: #E0E0E0;
+    font-size: 11pt;
+}
+
+#crashIntegrityResult QPushButton {
+    background-color: #1E2025;
+    border: 1px solid #343640;
+    border-radius: 6px;
+    color: #E0E0E0;
+    font-size: 11pt;
+    padding: 6px 14px;
+}

@@ -1,0 +1,83 @@
+/* ============================================
+   GitHub 三态反馈条（局部样式，崩溃弹窗内自渲染）
+   状态通过 objectName 切换：Info / Success / Warning
+   ============================================ */
+
+#crashGithubInfo, #crashGithubSuccess, #crashGithubWarning {
+    border-radius: 8px;
+}
+
+#crashGithubInfo {
+    background-color: @selected_bg@;
+    border: 1px solid @accent_blue@;
+}
+
+#crashGithubSuccess {
+    background-color: @badge_new_bg@;
+    border: 1px solid @accent_green@;
+}
+
+#crashGithubWarning {
+    background-color: @badge_opt_bg@;
+    border: 1px solid @accent_yellow@;
+}
+
+#crashGithubTitle {
+    color: @text@;
+    font-size: 11pt;
+    font-weight: bold;
+}
+
+#crashGithubInfo #crashGithubTitle {
+    color: @accent_blue@;
+}
+
+#crashGithubSuccess #crashGithubTitle {
+    color: @accent_green@;
+}
+
+#crashGithubWarning #crashGithubTitle {
+    color: @accent_yellow_light@;
+}
+
+#crashGithubBody {
+    color: @text@;
+    font-size: 10pt;
+}
+
+#crashGithubUrl {
+    color: @subtext@;
+    font-size: 10pt;
+}
+
+#crashGithubPrimaryBtn {
+    background-color: @accent_blue@;
+    border: 1px solid @accent_blue@;
+    border-radius: 6px;
+    color: @white@;
+    font-size: 10pt;
+    padding: 4px 12px;
+}
+
+#crashGithubPrimaryBtn:hover {
+    background-color: @accent_blue_hover@;
+    border-color: @accent_blue_hover@;
+}
+
+#crashGithubSecondaryBtn, #crashGithubCopyUrlBtn {
+    background-color: transparent;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    color: @text@;
+    font-size: 10pt;
+    padding: 4px 12px;
+}
+
+#crashGithubSecondaryBtn:hover, #crashGithubCopyUrlBtn:hover {
+    background-color: @hover@;
+}
+
+#crashGithubCopyUrlBtn {
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}

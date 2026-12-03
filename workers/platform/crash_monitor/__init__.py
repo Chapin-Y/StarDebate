@@ -10,8 +10,11 @@
     redirector = StderrToLogRedirector(log_file_path)
     redirector.install()
 
-    # 启动崩溃监控
-    event, process = start_crash_monitor(pid, log_path, project_root)
+    # 启动崩溃监控（crash_context 可选：日志大小/生成时间等轻量元数据）
+    event, process = start_crash_monitor(
+        pid, log_path, project_root,
+        crash_context={"log_size_bytes": 0, "log_created_at": ""},
+    )
 
     # 正常退出前通知监控进程
     event.set()

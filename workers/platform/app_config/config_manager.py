@@ -33,6 +33,7 @@ class AppConfigManager:
         "ai_analysis.qss": "analysisPage",
         "ai_expand.qss": "aiExpandPanel",
         "changelog.qss": "changelogView",
+        "crash_monitor_popup.qss": "crashPopup",
         "cross_examination.qss": "crossExamPage",
         # debug_console.qss 不纳入延迟：调试台是独立顶层窗口（DebugConsoleWindow），
         # 主窗口样式表不会传播到它，改由窗口 _load_style() 自己读取模板上色。
