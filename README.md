@@ -23,7 +23,7 @@
 |---------|-------------|
 | 🧠 **Debate Framework** | Mind-map-style argument structuring with pro/con dual-perspective support |
 | 📝 **Speech Editor** | Professional speech editing with paragraph management and keyword indexing |
-| 🤖 **AI Speech Writing** | Generate first-speech drafts with one click via DeepSeek API |
+| 🤖 **AI Speech Writing** | Generate first-speech drafts with one click via DeepSeek, Qwen, Kimi, Zhipu GLM or a custom OpenAI-compatible endpoint |
 | 📊 **AI Analysis** | Deep analysis of debate materials, identifying argument strengths and logical flaws |
 | ✍️ **AI Expand** | Automatically expand argument content based on existing points |
 | ⚔️ **Mock Cross & Rebuttal** | AI-driven mock cross-examination and rebuttal training with real-time feedback |
@@ -33,7 +33,10 @@
 | 📑 **Sticky Notes** | Floating notes for quick capture of ideas and key points |
 | 🏆 **Tournament Manager** | Custom tournament formats, match scheduling, and built-in timer |
 | 🔐 **.stardebate Encryption** | Double-layer encrypted file format (AES + user password) |
-| 🔄 **Online Updates** | Automatic update detection and incremental patching via GitHub Releases |
+| 🔄 **Online Updates** | Automatic update detection and manifest-based differential download via GitHub Releases |
+| 🩺 **Integrity Check** | Verify program files in one click and repair missing or corrupted ones from the manifest |
+| 🔌 **Plugins & Extensions** | Install `.stp` plugins on demand; `.sep` extensions override files and support cascading uninstall |
+| 💾 **Storage Manager** | Classified cache and data usage statistics with two cleanup levels |
 
 ---
 
@@ -56,7 +59,7 @@ pip install -r requirements.txt
 # 3. Configure API
 #    Copy config/config.example.json to config/config.json
 #    Copy config/api_config.example.json to config/api_config.json
-#    Fill in your DeepSeek API Key in api_config.json
+#    Fill in your API key in api_config.json (DeepSeek by default; switch providers under Settings → API Configuration)
 
 # 4. Launch
 python StarDebate.py
@@ -73,42 +76,28 @@ StarDebate/
 ├── StarDebate.py            # Launcher (LogService + QApplication + soft restart)
 ├── StarDebate_app.py        # Main application window
 ├── star_debate_log.py       # Independent logging process
-├── components/              # Reusable UI components
-│   ├── title_bar/           # Custom title bar
-│   ├── popup_dialog/        # General-purpose dialog
-│   ├── star_button/         # Custom button component
-│   ├── star_checkbox/       # Custom checkbox component
-│   ├── svg_renderer/        # SVG renderer (theme-aware + LRU cache)
-│   ├── siui/                # PyQt-SiliconUI (embedded, modified)
-│   └── ...
-├── workers/                 # Feature modules (one folder per feature)
-│   ├── ai_analysis/         # AI debate analysis
-│   ├── ai_expand/           # AI content expansion
-│   ├── speech_writer/       # AI speech writing
-│   ├── cross_examination/   # Mock cross-examination & rebuttal
-│   ├── training/            # Training (quiz + argument practice)
-│   ├── framework/           # Debate framework (mind map)
-│   ├── notes/               # Sticky notes
-│   ├── material_pool/       # Resource pool
-│   ├── tournament/          # Tournament management
-│   ├── nav_bar/             # Side navigation bar
-│   ├── top_nav/             # Top menu bar
-│   ├── settings/            # Settings (6 sub-pages)
-│   ├── updater/             # Local + GitHub online updater
-│   ├── plugin_manager/      # Plugin system core
-│   ├── extension_manager/   # Extension system (v6.3.0+)
-│   ├── project_explorer/    # Project tree
-│   ├── structure/           # Structure tree
-│   ├── speech_editor/       # Speech editor
-│   ├── ref_doc/             # Reference documents
-│   ├── crash_monitor/       # Crash monitoring
-│   ├── debug_console/       # Debug console
-│   └── welcome_guide/       # First-run guide
+├── components/              # Reusable UI components (7 groups)
+│   ├── widgets/             # StarButton, cards, error cards and other widgets
+│   ├── dialogs/             # General-purpose dialogs
+│   ├── graphics/            # SVG renderer (theme-aware + LRU cache)
+│   ├── theme/               # QSS generation and color bridging
+│   ├── resources/           # Resource paths and icon loading
+│   ├── undo/                # Undo/redo coordination
+│   └── siui/                # PyQt-SiliconUI (embedded, modified, frozen)
+├── workers/                 # Feature modules (organized into 8 domains)
+│   ├── ai/                  # AI capabilities: analysis / expand / framework / structure / web / control
+│   ├── authoring/           # Speech output: speech_editor / speech_writer / stardebate_format
+│   ├── materials/           # Materials: material_pool / notes / ref_doc
+│   ├── debate/              # Tournaments & practice: new_debate / tournament / training / cross_examination
+│   ├── shell/               # Main-window shell: star_debate / nav_bar / top_nav / settings / shortcuts / project_explorer / welcome_guide
+│   ├── extensibility/       # Third-party: plugin_manager / extension_manager / stp_installer / plugin_panel
+│   ├── platform/            # Business-agnostic foundation: app_config / storage / updater / changelog / integrity / crash_monitor / startup_banner
+│   └── diagnostics/         # Debugging & observability: debug_console
 ├── icon/                    # SVG icons
 ├── style/                   # QSS template-based theming system
-│   ├── qss_templates/       # @key@ placeholder templates (34 files)
+│   ├── qss_templates/       # @key@ placeholder templates (38 files)
 │   └── themes/              # Theme definitions (notion_dark / notion_light)
-├── config/                  # User configuration (gitignored, factory defaults included)
+├── config/                  # User configuration and factory defaults (user data files gitignored)
 ├── plugin_manager/          # Plugin packaging / installation tools
 ├── tools/                   # Build & development tools
 ├── docs/                    # Developer documentation
@@ -122,8 +111,8 @@ StarDebate/
 | Layer | Technology |
 |-------|------------|
 | GUI Framework | PyQt5 |
-| UI Component Library | [PyQt-SiliconUI](https://github.com/ChinaIceF/PyQt-SiliconUI) (embedded, modified) |
-| AI Backend | DeepSeek API (OpenAI-compatible) |
+| UI Component Library | Native PyQt5 custom widgets + PyQt-Fluent-Widgets (settings pages) + [PyQt-SiliconUI](https://github.com/ChinaIceF/PyQt-SiliconUI) (embedded, modified, frozen) |
+| AI Backend | DeepSeek / Qwen / Kimi / Zhipu GLM / custom (all OpenAI-compatible) |
 | Document Parsing | pdfplumber, python-docx, openpyxl, beautifulsoup4 |
 | File Encryption | cryptography (Fernet / AES-256-GCM) |
 | Network Requests | PyQt5.QtNetwork (QNetworkAccessManager) |
@@ -141,6 +130,7 @@ This program is released under the **GNU General Public License v3 (GPL-3.0)**. 
 ### Acknowledgments
 
 - **PyQt-SiliconUI** — This project embeds a modified version of [PyQt-SiliconUI](https://github.com/ChinaIceF/PyQt-SiliconUI) (by ChinaIceF & rainzee wang) as its UI component library. The library is also licensed under GPL-3.0.
+- **PyQt-Fluent-Widgets** — The settings interface is built on [PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) (by zhiyiYo), also licensed under GPL-3.0.
 - **DeepSeek** — AI analysis features powered by DeepSeek API.
 - **Catppuccin** — Theme colors inspired by the [Catppuccin](https://github.com/catppuccin/catppuccin) community color palette.
 - **Vibe-Coding** — The vast majority of this project's code was AI-assisted, created through human-AI collaboration.

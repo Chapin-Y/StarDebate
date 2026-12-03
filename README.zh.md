@@ -23,7 +23,7 @@
 |------|------|
 | 🧠 **辩论框架** | 思维导图式的立论框架设计，支持正方/反方双视角 |
 | 📝 **一辩稿编辑器** | 专业辩稿编辑界面，段落管理 + 词汇索引 |
-| 🤖 **AI 写稿** | 接入 DeepSeek API，一键生成一辩稿初稿 |
+| 🤖 **AI 写稿** | 接入 DeepSeek、通义千问、Kimi、智谱 GLM 或自定义兼容接口，一键生成一辩稿初稿 |
 | 📊 **AI 分析** | 对辩论材料进行深度分析，识别论证强弱项与逻辑漏洞 |
 | ✍️ **AI 扩写** | 基于已有论点自动扩展论证内容 |
 | ⚔️ **模拟质询 & 接质** | AI 驱动的模拟质询与接质训练，实时反馈 |
@@ -33,7 +33,10 @@
 | 📑 **便签** | 浮动便签工具，随写随存 |
 | 🏆 **赛程管理** | 自定义赛制编排、对阵管理、计时 |
 | 🔐 **.stardebate 加密** | 双层加密文件格式（AES + 用户密码） |
-| 🔄 **在线更新** | 基于 GitHub Releases 的自动检测与增量更新 |
+| 🔄 **在线更新** | 基于 GitHub Releases 的自动检测与 manifest 差分下载 |
+| 🩺 **完整性检查** | 一键校验程序文件，缺失或损坏时按清单差分修复 |
+| 🔌 **插件与扩展包** | 插件 `.stp` 按需安装，扩展包 `.sep` 以文件覆盖生效并可级联卸载 |
+| 💾 **存储管理** | 分类统计缓存与数据占用，提供两档清理 |
 
 ---
 
@@ -56,7 +59,7 @@ pip install -r requirements.txt
 # 3. 配置 API
 #    将 config/config.example.json 复制为 config/config.json
 #    将 config/api_config.example.json 复制为 config/api_config.json
-#    在 api_config.json 中填入 DeepSeek API Key
+#    在 api_config.json 中填入 API Key（默认 DeepSeek，也可在 设置 → API 配置 切换服务商）
 
 # 4. 启动
 python StarDebate.py
@@ -73,42 +76,28 @@ StarDebate/
 ├── StarDebate.py            # 启动器（LogService + QApplication + 软重启）
 ├── StarDebate_app.py        # 主应用窗口（管理器实例化 + Mixin 组合）
 ├── star_debate_log.py       # 独立日志进程
-├── components/              # 通用 UI 组件
-│   ├── title_bar/           # 自定义标题栏
-│   ├── popup_dialog/        # 通用弹窗
-│   ├── star_button/         # 自定义按钮
-│   ├── star_checkbox/       # 自定义多选框
-│   ├── svg_renderer/        # SVG 渲染器（主题跟随 + LRU 缓存）
-│   ├── siui/                # PyQt-SiliconUI（内嵌修改版）
-│   └── ...
-├── workers/                 # 功能模块（按功能分文件夹）
-│   ├── ai_analysis/         # AI 辩论分析
-│   ├── ai_expand/           # AI 扩写
-│   ├── speech_writer/       # AI 写稿
-│   ├── cross_examination/   # 模拟质询 & 接质
-│   ├── training/            # 模拟训练（刷题 + 立论驳论）
-│   ├── framework/           # 辩论框架（思维导图）
-│   ├── notes/               # 便签
-│   ├── material_pool/       # 资料池
-│   ├── tournament/          # 赛程管理
-│   ├── nav_bar/             # 侧边导航栏
-│   ├── top_nav/             # 顶部菜单栏
-│   ├── settings/            # 设置系统（6 个子页面）
-│   ├── updater/             # 本地 + GitHub 在线更新器
-│   ├── plugin_manager/      # 插件系统核心
-│   ├── extension_manager/   # 扩展包系统（v6.3.0）
-│   ├── project_explorer/    # 项目树
-│   ├── structure/           # 结构树
-│   ├── speech_editor/       # 一辩稿编辑器
-│   ├── ref_doc/             # 资料稿
-│   ├── crash_monitor/       # 崩溃监控
-│   ├── debug_console/       # 调试台
-│   └── welcome_guide/       # 初次引导页
+├── components/              # 通用 UI 组件（按主题分 7 组）
+│   ├── widgets/             # StarButton、卡片、错误卡等可复用控件
+│   ├── dialogs/             # 通用弹窗
+│   ├── graphics/            # SVG 渲染器（主题跟随 + LRU 缓存）
+│   ├── theme/               # QSS 生成与色值桥接
+│   ├── resources/           # 资源路径与图标加载
+│   ├── undo/                # 撤销/重做协调
+│   └── siui/                # PyQt-SiliconUI（内嵌修改版，冻结不再扩展）
+├── workers/                 # 功能模块（按 8 个领域分层）
+│   ├── ai/                  # AI 能力：analysis / expand / framework / structure / web / control
+│   ├── authoring/           # 稿件产出：speech_editor / speech_writer / stardebate_format
+│   ├── materials/           # 素材沉淀：material_pool / notes / ref_doc
+│   ├── debate/              # 赛事与对练：new_debate / tournament / training / cross_examination
+│   ├── shell/               # 主窗口外壳：star_debate / nav_bar / top_nav / settings / shortcuts / project_explorer / welcome_guide
+│   ├── extensibility/       # 第三方能力：plugin_manager / extension_manager / stp_installer / plugin_panel
+│   ├── platform/            # 与业务无关的底座：app_config / storage / updater / changelog / integrity / crash_monitor / startup_banner
+│   └── diagnostics/         # 调试与观测：debug_console
 ├── icon/                    # SVG 图标
 ├── style/                   # QSS 模板化主题系统
-│   ├── qss_templates/       # @key@ 占位符模板（34 个）
+│   ├── qss_templates/       # @key@ 占位符模板（38 个）
 │   └── themes/              # 主题定义（notion_dark / notion_light）
-├── config/                  # 用户配置（gitignored，含出厂默认）
+├── config/                  # 用户配置与出厂默认（用户数据文件 gitignored）
 ├── plugin_manager/          # 插件打包/安装工具
 ├── tools/                   # 构建与开发工具
 ├── docs/                    # 开发文档
@@ -122,8 +111,8 @@ StarDebate/
 | 层 | 技术 |
 |----|------|
 | GUI 框架 | PyQt5 |
-| UI 组件库 | [PyQt-SiliconUI](https://github.com/ChinaIceF/PyQt-SiliconUI)（内嵌修改版） |
-| AI 接口 | DeepSeek API（兼容 OpenAI 格式） |
+| UI 组件库 | 原生 PyQt5 自绘组件 + PyQt-Fluent-Widgets（设置页）+ [PyQt-SiliconUI](https://github.com/ChinaIceF/PyQt-SiliconUI)（内嵌修改版，冻结） |
+| AI 接口 | DeepSeek / 通义千问 / Kimi / 智谱 GLM / 自定义（均按 OpenAI 兼容格式） |
 | 文档解析 | pdfplumber, python-docx, openpyxl, beautifulsoup4 |
 | 文件加密 | cryptography (Fernet / AES-256-GCM) |
 | 网络请求 | PyQt5.QtNetwork (QNetworkAccessManager) |
@@ -141,6 +130,7 @@ Copyright © 2026 Chapin-Y
 ### 致谢
 
 - **PyQt-SiliconUI** — 本项目内嵌了 [PyQt-SiliconUI](https://github.com/ChinaIceF/PyQt-SiliconUI)（作者：ChinaIceF、rainzee wang）作为 UI 组件库，并在其基础上进行了修改和适配。该库同样基于 GPL-3.0 许可。
+- **PyQt-Fluent-Widgets** — 设置界面基于 [PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets)（作者：zhiyiYo）构建，该库同样基于 GPL-3.0 许可。
 - **DeepSeek** — AI 分析功能调用 DeepSeek API。
 - **Catppuccin** — 主题配色参考 [Catppuccin](https://github.com/catppuccin/catppuccin) 社区配色方案。
 - **Vibe-Coding** — 本项目绝大部分代码由 AI 辅助生成，是人类与 AI 协作的实践产物。
