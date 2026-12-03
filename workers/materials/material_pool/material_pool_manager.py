@@ -83,6 +83,8 @@ class MaterialPoolManager:
         self._export_progress_label = None
         self._export_progress_info = None
         self._ai_export_busy = False
+        # 空资料池提示：记录已提示过的项目路径，避免反复打扰
+        self._pool_hint_for = None
         self._thread_pool = QThreadPool(); self._thread_pool.setMaxThreadCount(3)
         # 中心页面索引（在主 centre_stack 中）
         self.IDX_WELCOME = -1; self.IDX_CONTENT = -1
@@ -117,7 +119,7 @@ class MaterialPoolManager:
         b.clicked.connect(cb); return b
 
     def _build_file_list(self):
-        p = QFrame(); p.setMinimumWidth(550); ly = QVBoxLayout(p); ly.setContentsMargins(8, 8, 8, 8); ly.setSpacing(6)
+        p = QFrame(); p.setObjectName("poolFilePanel"); p.setMinimumWidth(550); ly = QVBoxLayout(p); ly.setContentsMargins(8, 8, 8, 8); ly.setSpacing(6)
         self._file_tree = QTreeWidget(); self._file_tree.setHeaderHidden(True); self._file_tree.setIndentation(12)
         self._file_tree.setFont(QFont("Microsoft YaHei", 10)); self._file_tree.setCursor(Qt.PointingHandCursor)
         self._file_tree.itemClicked.connect(self._on_file_clicked)
@@ -169,8 +171,8 @@ class MaterialPoolManager:
         self._btn_search_back.clicked.connect(lambda: self._mw.centre_stack.setCurrentIndex(self.IDX_WELCOME))
         tr.addWidget(self._btn_search_back); ly.addLayout(tr)
         sep = QFrame(); sep.setObjectName("searchHLine"); sep.setFrameShape(QFrame.HLine); ly.addWidget(sep)
-        self._search_scroll = QScrollArea(); self._search_scroll.setWidgetResizable(True); self._search_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._search_container_w = QWidget()
+        self._search_scroll = QScrollArea(); self._search_scroll.setObjectName("poolSearchScroll"); self._search_scroll.setWidgetResizable(True); self._search_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._search_container_w = QWidget(); self._search_container_w.setObjectName("poolSearchContainer")
         self._search_layout = QVBoxLayout(self._search_container_w); self._search_layout.setContentsMargins(4, 4, 4, 4); self._search_layout.setSpacing(8); self._search_layout.addStretch(1)
         self._search_scroll.setWidget(self._search_container_w); ly.addWidget(self._search_scroll, 1)
         pr = QHBoxLayout(); pr.addStretch()
@@ -219,6 +221,8 @@ class MaterialPoolManager:
         if self._file_list_panel: self._file_list_panel.setVisible(self._visible)
         if self._btn_toggle: self._btn_toggle.setChecked(self._visible)
         if self._visible:
+            # 项目可能选成了父目录（资料池为空），先给一次切换提示
+            self._maybe_hint_empty_pool()
             self._refresh_files()
             if not self._index_ready: QTimer.singleShot(100, self._rebuild_index)
             # 切换到中心功能区
@@ -238,6 +242,94 @@ class MaterialPoolManager:
         pp = self._mw._get_current_project_path()
         if not pp: return ""
         dp = os.path.join(pp, "data_pool"); os.makedirs(dp, exist_ok=True); return dp
+
+    # ── 空资料池提示 ──
+    def _find_nested_pools(self, project_path: str) -> list:
+        """在当前项目的一级子目录里查找非空的 data_pool。
+
+        Returns:
+            [(候选项目路径, 资料文件数), ...]，按文件数降序；最多检查 50 个子目录。
+        """
+        found = []
+        try:
+            names = sorted(os.listdir(project_path))[:50]
+        except OSError:
+            return found
+        for name in names:
+            sub = os.path.join(project_path, name)
+            if not os.path.isdir(sub):
+                continue
+            dp = os.path.join(sub, "data_pool")
+            if not os.path.isdir(dp):
+                continue
+            try:
+                count = sum(
+                    1 for f in os.listdir(dp)
+                    if not f.startswith(".") and os.path.isfile(os.path.join(dp, f))
+                )
+            except OSError:
+                continue
+            if count:
+                found.append((sub, count))
+        found.sort(key=lambda x: x[1], reverse=True)
+        return found
+
+    def _maybe_hint_empty_pool(self) -> bool:
+        """当前项目资料池为空、却在子目录里找到非空 data_pool 时，提示切换项目。
+
+        选错项目（例如把父目录当项目）后资料池会静默变空、搜索恒为 0 条，
+        现场很难分清是「选错目录」还是「搜索坏了」，所以在这里显式询问。
+
+        Returns:
+            True 表示用户已确认切换项目（调用方需重新获取资料池路径）。
+        """
+        getter = getattr(self._mw, "_get_current_project_path", None)
+        if not callable(getter):
+            return False
+        project_path = getter()
+        if not project_path:
+            return False
+
+        pool = os.path.join(project_path, "data_pool")
+        try:
+            has_file = any(
+                not f.startswith(".") and os.path.isfile(os.path.join(pool, f))
+                for f in os.listdir(pool)
+            )
+        except OSError:
+            has_file = False
+        if has_file:
+            return False
+
+        # 同一项目只提示一次，避免反复打扰
+        if self._pool_hint_for == project_path:
+            return False
+        self._pool_hint_for = project_path
+
+        candidates = self._find_nested_pools(project_path)
+        if not candidates:
+            return False
+
+        target, count = candidates[0]
+        extra = f"\n（另有 {len(candidates) - 1} 个目录也含资料池）" if len(candidates) > 1 else ""
+        ok = CustomDialog.confirm(
+            self._mw, "资料池为空",
+            f"当前项目的资料池里没有文件：\n"
+            f"{os.path.basename(project_path) or project_path}\n\n"
+            f"检测到子目录 {os.path.basename(target)} 的 data_pool 中有 {count} 个文件：\n"
+            f"{target}{extra}\n\n"
+            f"是否切换到该项目？",
+            ok_text="切换项目", cancel_text="不了",
+        )
+        if not ok:
+            return False
+
+        _log_f("material_pool", "switch_project", True, target)
+        self._mw._build_tree_from_path(target)
+        self._mw._save_config(target)
+        self._refresh_files()
+        self._index_ready = False
+        return True
 
     def _refresh_files(self):
         pp = self._get_pool_path()
@@ -702,6 +794,8 @@ class MaterialPoolManager:
     def _on_search(self):
         q = self._search_input.text().strip() if self._search_input else ""
         if not q: return
+        # 当前项目资料池为空时，可能是项目选错（父目录），先询问是否切换
+        self._maybe_hint_empty_pool()
         pp = self._get_pool_path()
         if not pp: return
         if not self._index_ready: self._rebuild_index()

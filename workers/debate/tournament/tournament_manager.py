@@ -130,7 +130,9 @@ class TournamentManager:
           2: 编辑赛制
         """
         panel = QFrame()
-        panel.setObjectName("structurePanel")
+        # 不能再复用 "structurePanel"：那是结构树面板的 objectName，
+        # 与 tournament.qss 的延迟容器 tournamentPanel 不一致会导致整份样式失效
+        panel.setObjectName("tournamentPanel")
         panel.setMinimumWidth(550)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 10, 0, 0)

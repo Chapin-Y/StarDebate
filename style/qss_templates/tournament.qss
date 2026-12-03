@@ -3,7 +3,8 @@
    ============================================ */
 
 #tournamentPanel {
-    background-color: @base@;
+    /* 与其它左侧面板（main.qss 的 #treePanel/#structurePanel）保持同一层色 */
+    background-color: @surface@;
     border-radius: 6px;
 }
 

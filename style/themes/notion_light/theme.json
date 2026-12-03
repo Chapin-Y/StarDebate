@@ -29,6 +29,7 @@
         "popup_dialog.qss",
         "stardebate_format.qss",
         "stardebate_editor.qss",
+        "stardebate_module_panel.qss",
         "star_checkbox.qss",
         "star_spinbox.qss",
         "log_settings.qss",

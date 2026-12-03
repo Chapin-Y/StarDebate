@@ -1,5 +1,11 @@
 /* ============================================
-   StarDebate 编辑器 — Notion 深色主题
+   StarDebate 编辑器 — 跟随主题
+   ────────────────────────────────────────────
+   ⚠ 当前无对应控件：.stardebate 模块的「编辑」并不新建编辑器面板，
+   而是把数据注入各功能模块自带页面（见 StardebateEditorManager.
+   open_module_editor：一辩稿 → speech_editor、资料稿 → ref_doc 等）。
+   本文件不注册到 config_manager.DEFERRED_QSS_CONTAINERS，保留仅供
+   将来若新增独立编辑器面板时复用（届时容器名用 stardebateEditorPanel）。
    ============================================ */
 
 #stardebateEditorPanel {

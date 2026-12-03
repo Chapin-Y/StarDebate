@@ -1,39 +1,86 @@
 /* ============================================
-   参考资料面板 — Notion 深色主题
+   资料稿（参考资料）模块 — 跟随主题
+   ────────────────────────────────────────────
+   选择器已对齐真实 objectName：refDocPage（表格页）/ refCardsPage（卡片页）。
+   两张页面都注入主 centre_stack，不属于同一个子树，因此本文件不纳入
+   config_manager.DEFERRED_QSS_CONTAINERS（没有公共容器可绑定），
+   随主窗口样式表生效。
+
+   卡片本体（#refCard）的基础规则在 main.qss，本文件只补文字、表格与按钮，
+   避免同名选择器覆盖既有「透明卡片 + hover 左边框」的设计。
    ============================================ */
 
-#refDocPanel {
-    background-color: @base@;
-    border-radius: 6px;
+#refDocPage,
+#refCardsPage {
+    background-color: transparent;
 }
 
-#refDocHeader {
-    background-color: @surface@;
-    border-bottom: 1px solid @overlay@;
-}
-
-#refDocScroll {
+/* 卡片视图滚动区 —— QScrollArea 及其 viewport 不声明背景会回落 Qt 默认浅色 */
+#refCardsScroll {
     background-color: transparent;
     border: none;
 }
 
-#refDocContainer {
+#refCardsScroll QWidget#qt_scrollarea_viewport,
+#refCardsContainer {
     background-color: transparent;
 }
 
-/* 参考资料卡片 — 无边框 */
-#refDocCard {
+/* ── 卡片内文本 ── */
+#refCardIndex,
+#refCardSectionArg,
+#refCardSectionContent,
+#refCardSectionSource {
+    background-color: transparent;
+    font-size: 10pt;
+    color: @accent_blue@;
+}
+
+#refCardArgText,
+#refCardContentText,
+#refCardSourceText {
+    background-color: transparent;
+    font-size: 10pt;
+    color: @text@;
+}
+
+#refDocEmptyHint {
+    background-color: transparent;
+    color: @muted@;
+}
+
+/* ── 资料稿三列表格 ── */
+#refDocTable {
     background-color: @surface@;
+    border: 1px solid @border@;
     border-radius: 6px;
-    padding: 8px;
+    gridline-color: @overlay@;
+    alternate-background-color: @base@;
+    selection-background-color: @selected_bg@;
+    selection-color: @text@;
+    color: @text@;
 }
 
-#refDocCard:hover {
-    background-color: @hover@;
+#refDocTable::item {
+    padding: 6px 8px;
 }
 
-/* 按钮 — 幽灵风格 */
-#refDocPanel QPushButton {
+#refDocTable::item:selected {
+    background-color: @selected_bg@;
+    color: @text@;
+}
+
+#refDocTable QHeaderView::section {
+    background-color: @overlay@;
+    color: @accent_blue_alt@;
+    border: none;
+    border-bottom: 1px solid @border@;
+    padding: 6px 8px;
+}
+
+/* ── 工具栏按钮 ── */
+#refDocPage QPushButton,
+#refCardsPage QPushButton {
     background-color: transparent;
     border: none;
     border-radius: 6px;
@@ -42,34 +89,40 @@
     font-size: 11pt;
 }
 
-#refDocPanel QPushButton:hover {
+#refDocPage QPushButton:hover,
+#refCardsPage QPushButton:hover {
     background-color: @hover@;
 }
 
-#refDocPanel #primaryBtn {
+#refDocPage #primaryBtn,
+#refCardsPage #primaryBtn {
     background-color: @accent_blue@;
     color: @white@;
     font-weight: 600;
 }
 
-#refDocPanel #primaryBtn:hover {
+#refDocPage #primaryBtn:hover,
+#refCardsPage #primaryBtn:hover {
     background-color: @accent_blue_hover@;
 }
 
-/* 滚动条 */
-#refDocPanel QScrollBar:vertical {
+/* ── 滚动条 ── */
+#refDocPage QScrollBar:vertical,
+#refCardsPage QScrollBar:vertical {
     background: transparent;
     width: 4px;
     margin: 0;
 }
 
-#refDocPanel QScrollBar::handle:vertical {
+#refDocPage QScrollBar::handle:vertical,
+#refCardsPage QScrollBar::handle:vertical {
     background: @toggle_off@;
     border-radius: 2px;
     min-height: 20px;
 }
 
-#refDocPanel QScrollBar::handle:vertical:hover {
+#refDocPage QScrollBar::handle:vertical:hover,
+#refCardsPage QScrollBar::handle:vertical:hover {
     background: @subtext@;
     width: 6px;
 }
