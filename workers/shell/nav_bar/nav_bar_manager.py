@@ -574,13 +574,13 @@ class NavBarManager:
         lbl.setObjectName("navPluginLabel")
         lbl.setFont(QFont("Microsoft YaHei", self._registry.label_font_size))
         lbl.setAlignment(Qt.AlignCenter)
-        lbl.setVisible(self._labels_visible)
 
         layout.addWidget(btn)
         layout.addWidget(lbl)
+        # 必须入布局（拿到父级）后再切可见性：无父 QLabel 调 setVisible(True)
+        # 会立刻把自己显示成一个独立顶层窗口（启动时闪出的 40x10 小窗）。
         btn.show()
-        if self._labels_visible:
-            lbl.show()
+        lbl.setVisible(self._labels_visible)
         btn_list.append(btn)
 
     def _add_panel_button(self, layout: QVBoxLayout, btn_list: list, panel_data: dict):
@@ -624,13 +624,12 @@ class NavBarManager:
         lbl.setObjectName("navPanelLabel")
         lbl.setFont(QFont("Microsoft YaHei", self._registry.label_font_size))
         lbl.setAlignment(Qt.AlignCenter)
-        lbl.setVisible(self._labels_visible)
 
         layout.addWidget(btn)
         layout.addWidget(lbl)
+        # 同上：先入布局拿到父级，再切可见性
         btn.show()
-        if self._labels_visible:
-            lbl.show()
+        lbl.setVisible(self._labels_visible)
         btn_list.append(btn)
 
         # 保存面板按钮引用

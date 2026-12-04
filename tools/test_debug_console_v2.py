@@ -50,6 +50,7 @@ def test_data_layer():
     # AIStatsCollector
     from workers.diagnostics.debug_console.ai_stats_collector import AIStatsCollector
     c = AIStatsCollector.__new__(AIStatsCollector)
+    c._persistent = True
     c._stats_path = os.path.join(tempfile.gettempdir(), "test_ai_stats.json")
     c._totals = {"calls": 0, "success": 0, "failed": 0,
                  "prompt_tokens": 0, "completion_tokens": 0, "duration_ms": 0.0}
@@ -62,6 +63,7 @@ def test_data_layer():
     assert c.flush(), "flush 失败"
     # 回读
     c2 = AIStatsCollector.__new__(AIStatsCollector)
+    c2._persistent = True
     c2._stats_path = c._stats_path
     c2._totals = {"calls": 0, "success": 0, "failed": 0,
                   "prompt_tokens": 0, "completion_tokens": 0, "duration_ms": 0.0}
@@ -92,9 +94,9 @@ def test_window():
     w.show()
     app.processEvents()
 
-    # 三标签 + 全局三栏
-    assert len(w._tab_buttons) == 3, len(w._tab_buttons)
-    assert w._stack.count() == 3, w._stack.count()
+    # 四标签（调试/日志/监视/命令参考）+ 全局三栏
+    assert len(w._tab_buttons) == 4, len(w._tab_buttons)
+    assert w._stack.count() == 4, w._stack.count()
     assert w._splitter.count() == 3, w._splitter.count()
 
     # 结构化日志追加 + 详情选中
@@ -106,8 +108,8 @@ def test_window():
     assert last.source == "test" and last.target == "demo", (last.source, last.target)
     assert w._log_output.total_count() >= 1
 
-    # 切三标签
-    for idx in (0, 1, 2):
+    # 切四标签
+    for idx in (0, 1, 2, 3):
         w._switch_tab(idx)
         app.processEvents()
         assert w._stack.currentIndex() == idx
@@ -116,6 +118,16 @@ def test_window():
     w._monitor_view.show_overview()
     w._monitor_view.show_category("api")
     assert w._monitor_view.current_category() == "api"
+
+    # 点分类后点子节点：中栏必须回到监视总览（不能停在分类专属页）
+    w._on_category_selected("function")
+    app.processEvents()
+    assert w._monitor_view.current_category() == "function"
+    w._on_target_selected("function", "demo:func")
+    app.processEvents()
+    assert w._current_tab == 2, w._current_tab
+    assert w._monitor_view.current_category() == "", \
+        f"点目标后未回到总览: {w._monitor_view.current_category()}"
 
     # AI 仪表盘（AI 分类页，含甜甜圈/堆叠条/面积图/表格）
     w._monitor_view.show_category("ai")

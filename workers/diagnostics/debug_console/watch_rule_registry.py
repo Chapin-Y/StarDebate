@@ -152,11 +152,26 @@ class WatchRuleRegistry:
 
     # ── 聚合 ────────────────────────────────────────────────
 
-    def aggregate(self, entries) -> dict:
-        """从结构化日志条目聚合每个目标/规则的统计。
+    def active_names(self) -> set:
+        """当前启用的规则目标名集合（供日志行高亮）。"""
+        return {r["name"] for r in self._rules if r.get("enabled", True)}
+
+    def find_rule(self, category: str, name: str) -> Optional[dict]:
+        """按 (类别, 目标名) 查规则。"""
+        for r in self._rules:
+            if r["category"] == category and r["name"] == name:
+                return r
+        return None
+
+    def aggregate(self, entries=None, events=None) -> dict:
+        """聚合每个目标 / 规则的统计。
 
         Args:
-            entries: list[LogEntry] 或 list[str]（兼容旧字符串条目）
+            entries: ``list[LogEntry]`` 或 ``list[str]``（文本回退路径）
+            events:  ``list[WatchEvent]``（主路径：结构化事件镜像）
+
+        主路径（events 非 None）直接读结构化字段，不做任何文本反解 ——
+        这是「目标识别不到」的根治方案。文本路径仅保留给预览/假数据工具。
 
         Returns:
             {
@@ -165,6 +180,13 @@ class WatchRuleRegistry:
               "totals": {"targets": int, "categories": int, "anomalies": int},
             }
         """
+        if events is not None:
+            from .watch_event_bus import WatchEventBus
+            base = WatchEventBus.instance().aggregate(events)
+            base["rules"] = self._rules_agg_from_events(events)
+            return base
+
+        entries = entries or []
         cat_agg: dict[str, dict] = {c: {"count": 0, "targets": {}} for c in CATEGORY_LABELS}
         # 从文本中提取目标名 + 耗时
         dur_re = re.compile(r"(\d+(?:\.\d+)?)ms")
@@ -194,6 +216,11 @@ class WatchRuleRegistry:
             idx = raw.find(tag_marker)
             if idx >= 0:
                 after_tag = raw[idx + len(tag_marker):].lstrip()
+                # API/插件日志带 [OK]/[ERR]/[ON]/[OFF] 状态标记，先剥离再取名
+                after_tag = re.sub(r"^\[[A-Z]{2,6}\]\s*", "", after_tag)
+                # 变量日志形如 "ai_state.py:1 → counter = 5"：目标应取箭头后的变量名
+                if matched_tag == "VAR" and "→" in after_tag:
+                    after_tag = after_tag.split("→", 1)[1].lstrip()
                 # 字符集需含 / 与中文（如 /api/state、插件名）
                 m = re.match(r"([\w\.\:\/\-\u4e00-\u9fa5]+)", after_tag)
                 if m:
@@ -220,15 +247,28 @@ class WatchRuleRegistry:
             if is_error:
                 anomalies += 1
 
-        # 规则匹配
+        return {
+            "categories": cat_agg,
+            "rules": self._rules_agg_from_events(entries),
+            "totals": {
+                "targets": sum(len(c["targets"]) for c in cat_agg.values()),
+                "categories": sum(1 for c in cat_agg.values() if c["count"] > 0),
+                "anomalies": anomalies,
+            },
+        }
+
+    def _rules_agg_from_events(self, items) -> dict:
+        """规则命中统计（同时兼容 WatchEvent 与 LogEntry / str）。"""
         rule_agg: dict[str, dict] = {}
         for r in self._rules:
             name = r["name"]
             count = 0
             latest = ""
-            for e in entries:
-                raw = e.raw if hasattr(e, "raw") else str(e)
-                if name in raw:
+            for it in items:
+                raw = getattr(it, "raw", "") or str(it)
+                target = getattr(it, "target", "")
+                value = getattr(it, "value", "")
+                if target == name or name in value or name in raw:
                     count += 1
                     latest = raw
             rule_agg[r["id"]] = {
@@ -236,10 +276,4 @@ class WatchRuleRegistry:
                 "latest": latest,
                 "matched": count > 0,
             }
-
-        totals = {
-            "targets": sum(len(c["targets"]) for c in cat_agg.values()),
-            "categories": sum(1 for c in cat_agg.values() if c["count"] > 0),
-            "anomalies": anomalies,
-        }
-        return {"categories": cat_agg, "rules": rule_agg, "totals": totals}
+        return rule_agg

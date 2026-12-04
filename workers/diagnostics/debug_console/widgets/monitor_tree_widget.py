@@ -15,63 +15,15 @@ import re
 
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
-    QLabel, QPushButton, QComboBox, QDialog, QDialogButtonBox,
-    QMessageBox, QLineEdit, QMenu, QHeaderView,
+    QLabel, QPushButton, QMenu, QHeaderView,
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QSize
 from PyQt5.QtGui import QFont, QColor, QIcon
 
 from components.theme.theme_colors import tc
 from ..watch_rule_registry import WatchRuleRegistry, CATEGORY_LABELS
-from ..debug_monitor_manager import MONITOR_TYPES, MONITOR_LABELS
-from .debug_ui_kit import group_icon, StatusDot
-
-
-class AddRuleDialog(QDialog):
-    """添加监视目标对话框。"""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setObjectName("debugConsolePanel")
-        self.setWindowTitle("添加监视目标")
-        self.setModal(True)
-        self.setFixedWidth(340)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 16)
-        lay.setSpacing(10)
-
-        t = QLabel("添加监视目标")
-        t.setObjectName("debugSectionLabel")
-        t.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
-        lay.addWidget(t)
-
-        sub = QLabel("作为过滤与高亮规则，不改变运行时行为")
-        sub.setObjectName("debugMutedLabel")
-        sub.setFont(QFont("Microsoft YaHei", 9))
-        lay.addWidget(sub)
-
-        self._cmb_cat = QComboBox()
-        self._cmb_cat.setObjectName("debugComboBox")
-        for cat, label in CATEGORY_LABELS.items():
-            self._cmb_cat.addItem(label, cat)
-        lay.addWidget(self._cmb_cat)
-
-        self._edit_name = QLineEdit()
-        self._edit_name.setObjectName("debugLineEdit")
-        self._edit_name.setPlaceholderText("目标名，如 session.user / auth.login")
-        lay.addWidget(self._edit_name)
-
-        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.accepted.connect(self.accept)
-        btns.rejected.connect(self.reject)
-        lay.addWidget(btns)
-        self._edit_name.returnPressed.connect(self.accept)
-
-    def category(self) -> str:
-        return self._cmb_cat.currentData()
-
-    def name(self) -> str:
-        return self._edit_name.text().strip()
+from ..debug_monitor_manager import MONITOR_TYPES
+from .debug_ui_kit import group_icon
 
 
 class MonitorTreeWidget(QWidget):
@@ -159,6 +111,9 @@ class MonitorTreeWidget(QWidget):
     def refresh(self):
         rules = self._registry.rules
         agg = self._agg or {"categories": {}, "rules": {}}
+        # 重建子项会销毁原选中对象，选中高亮会回落到分类父节点；
+        # 先按值记下当前目标，重建完成后再恢复。
+        prev_target = self._current_target()
         total_targets = 0
         for mtype in MONITOR_TYPES:
             cat = mtype.replace("_watch", "")
@@ -201,7 +156,33 @@ class MonitorTreeWidget(QWidget):
 
         # 保持全展开（参考设计稿：分组与目标同时可见）
         self._tree.expandAll()
+        if prev_target:
+            self._select_target(*prev_target)
         self._title.setText(f"监视目标  {total_targets}")
+
+    def _current_target(self):
+        """当前选中的目标 (category, name)；选中的是分类行时返回 None。"""
+        item = self._tree.currentItem()
+        if item is None:
+            return None
+        data = item.data(0, Qt.UserRole)
+        if data and len(data) >= 3 and data[0] == "target":
+            return (data[1], data[2])
+        return None
+
+    def _select_target(self, cat: str, name: str) -> bool:
+        """按 (类别, 目标名) 重新选中子项（重建后恢复高亮）。"""
+        top = self._cat_items.get(cat)
+        if top is None:
+            return False
+        for i in range(top.childCount()):
+            child = top.child(i)
+            data = child.data(0, Qt.UserRole)
+            if (data and len(data) >= 3 and data[0] == "target"
+                    and data[2] == name):
+                self._tree.setCurrentItem(child)
+                return True
+        return False
 
     def _dot_icon(self, cat: str) -> QIcon:
         # 目标前的小圆点：用 5px 实心点
@@ -218,33 +199,36 @@ class MonitorTreeWidget(QWidget):
 
     @staticmethod
     def _value_text(cat: str, t: dict):
+        """右侧值列。优先读结构化字段，缺失时才回退文本解析。"""
         if not t:
             return "—"
-        latest = t.get("latest", "")
+        value = (t.get("value") or "").strip()
+        dur = t.get("duration_ms", 0) or 0
         if cat == "function":
-            return f"{t.get('duration_ms', 0):.0f}ms"
+            return f"{dur:.0f}ms"
         if cat == "plugin":
-            if "失败" in latest or "❌" in latest:
-                return "fail"
-            return "ok"
-        if cat in ("api", "ai"):
-            d = t.get("duration_ms", 0)
-            return f"{d:.0f}ms" if d > 0 else "—"
-        # variable：从 "name = value" 提取 value
-        m = re.search(r"=\s*(.+)$", latest)
-        if m:
-            v = m.group(1).strip()
-            return v if len(v) <= 18 else v[:18] + "…"
-        return "—"
+            return "fail" if not t.get("success", True) else "ok"
+        if cat == "api":
+            shown = value or (f"{dur:.0f}ms" if dur > 0 else "")
+        elif cat == "ai":
+            shown = f"{dur:.0f}ms" if dur > 0 else value
+        else:  # variable
+            shown = value
+            if not shown:
+                m = re.search(r"=\s*(.+?)(?:\s{2,}\(.+\))?$", t.get("latest", ""))
+                shown = m.group(1).strip() if m else ""
+        if not shown:
+            return "—"
+        return shown if len(shown) <= 18 else shown[:18] + "…"
 
     @staticmethod
     def _value_color(cat: str, t: dict) -> str:
-        latest = (t or {}).get("latest", "")
         if cat == "plugin":
-            if "失败" in latest or "❌" in latest:
-                return tc("accent_red")
-            return tc("accent_green")
+            return (tc("accent_green") if (t or {}).get("success", True)
+                    else tc("accent_red"))
         if cat in ("function", "api", "ai"):
+            if t and not t.get("success", True):
+                return tc("accent_red")
             return tc("accent_yellow")
         return tc("muted")
 
@@ -268,16 +252,6 @@ class MonitorTreeWidget(QWidget):
     def add_button(self) -> QPushButton:
         """返回 + 按钮（供锚定面板使用）。"""
         return self._btn_add
-
-    def _on_add_rule(self):
-        dlg = AddRuleDialog(self)
-        if dlg.exec_() != QDialog.Accepted:
-            return
-        cat, name = dlg.category(), dlg.name()
-        if not name:
-            return
-        if self._registry.add_rule(cat, name) is None:
-            QMessageBox.warning(self, "添加失败", "目标名重复或非法")
 
     def _on_rules_changed(self):
         self.refresh()

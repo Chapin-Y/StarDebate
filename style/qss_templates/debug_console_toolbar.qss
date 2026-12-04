@@ -108,6 +108,14 @@
 #debugConsolePanel #debugStatusBar {
     background-color: @mantle@;
     border-top: 1px solid @border@;
+    /* 贴窗口底边：补圆角，避免盖住窗口的圆角 */
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+#debugConsolePanel #debugStatusBar[winMaximized="true"] {
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
 }
 
 #debugConsolePanel #debugStatusLbl {

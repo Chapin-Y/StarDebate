@@ -159,6 +159,9 @@ class StarDebateApp(
         self._log_path = log_path
         self._log_client = LogClient(log_queue, log_path)
 
+        # ── ★ 日志服务心跳（回应 SystemHealthMonitor，防止待机误报）───
+        self._start_log_heartbeat()
+
         # ── ★ stderr 重定向（崩溃 traceback 直写文件，不经过队列）───
         if log_path:
             self._stderr_redirector = StderrToLogRedirector(log_path)
@@ -1065,6 +1068,43 @@ class StarDebateApp(
             pass
 
     # ═══════════════════════════════════════════════════
+    #  日志服务心跳
+    # ═══════════════════════════════════════════════════
+
+    HEARTBEAT_INTERVAL_MS = 5000  # 5s << SystemHealthMonitor.HEARTBEAT_TIMEOUT(15s)
+
+    def _start_log_heartbeat(self):
+        """定时向 LogService 回心跳。
+
+        SystemHealthMonitor 原先只在收到监视条目时刷新心跳，正常待机时
+        没有任何监视数据 → 每 15s 误报一次「监视心跳超时」。改为由主窗口
+        定时 ping：心跳只与主事件循环是否存活相关，不写日志、无磁盘 IO。
+        """
+        try:
+            self._log_heartbeat_timer = QTimer(self)
+            self._log_heartbeat_timer.setInterval(self.HEARTBEAT_INTERVAL_MS)
+            self._log_heartbeat_timer.timeout.connect(self._send_log_heartbeat)
+            self._log_heartbeat_timer.start()
+        except Exception:
+            self._log_heartbeat_timer = None
+
+    def _send_log_heartbeat(self):
+        """发送一次心跳（异常静默，不影响主流程）。"""
+        try:
+            if self._log_client is not None:
+                self._log_client.heartbeat()
+        except Exception:
+            pass
+
+    def _stop_log_heartbeat(self):
+        try:
+            if getattr(self, "_log_heartbeat_timer", None) is not None:
+                self._log_heartbeat_timer.stop()
+                self._log_heartbeat_timer = None
+        except Exception:
+            pass
+
+    # ═══════════════════════════════════════════════════
     #  启动日志记录
     # ═══════════════════════════════════════════════════
 
@@ -1380,6 +1420,9 @@ class StarDebateApp(
                 self._visibility_timer = None
         except Exception:
             pass
+
+        # 日志服务心跳定时器
+        self._stop_log_heartbeat()
 
         try:
             if hasattr(self, 'centre_stack') and self.centre_stack:

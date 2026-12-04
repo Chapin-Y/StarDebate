@@ -16,6 +16,8 @@ DETAIL_COLLAPSED_W，否则 QSplitter 会被 header 的 134px 最小宽度卡住
 
 from __future__ import annotations
 
+import time
+
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QFrame, QSizePolicy,
@@ -26,7 +28,7 @@ from PyQt5.QtGui import QFont, QFontMetrics
 from components.theme.theme_colors import tc
 from .. import ui_metrics as M
 from ..log_entry import LogEntry
-from .debug_ui_kit import LEVEL_COLOR_KEY, StatusDot, hline
+from .debug_ui_kit import LEVEL_COLOR_KEY, StatusDot, hline, CATEGORY_ACCENT
 
 
 _ZWSP = "\u200b"  # 零宽空格：给长路径制造可断行点，显示与复制均不可见
@@ -166,6 +168,31 @@ class LogDetailWidget(QWidget):
         self._msg.setFont(QFont("Consolas", 9))
         bl.addWidget(self._msg)
 
+        # 监视详情专属：历史耗时提示行（仅 duration > 0 时显示）
+        self._dur_chip = QLabel("")
+        self._dur_chip.setObjectName("debugDurChip")
+        self._dur_chip.setFont(QFont("Consolas", 9))
+        self._dur_chip.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._dur_chip.hide()
+        bl.addWidget(self._dur_chip)
+
+        # 监视详情专属：最近记录分区
+        self._records_title = QLabel("最近记录")
+        self._records_title.setObjectName("debugDetailFieldKey")
+        self._records_title.setFont(QFont("Microsoft YaHei", 9))
+        self._records_title.hide()
+        bl.addWidget(self._records_title)
+
+        self._records_lbl = QLabel("")
+        self._records_lbl.setObjectName("debugRecordsList")
+        self._records_lbl.setFont(QFont("Consolas", 9))
+        self._records_lbl.setWordWrap(True)
+        self._records_lbl.setMinimumWidth(0)
+        self._records_lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._records_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._records_lbl.hide()
+        bl.addWidget(self._records_lbl)
+
         # 调用上下文
         bl.addWidget(hline())
         ctx_title = QLabel("调用上下文")
@@ -243,6 +270,7 @@ class LogDetailWidget(QWidget):
         # 消息只显示消息体（去掉 [时间] [级别] [TAG] 前缀）
         self._set_msg(self._body_of(e))
 
+        self._hide_monitor_extras()
         self._set_context(self._infer_context(e))
         self._title.setText("日志详情")
         self._apply_visible_state()
@@ -258,24 +286,125 @@ class LogDetailWidget(QWidget):
                 return body[len(prefix):]
         return body
 
-    def show_monitor(self, category: str, name: str, data: dict):
-        """展示监视目标详情。"""
+    def show_monitor(self, category: str, name: str, data: dict,
+                     history=None, summary=None):
+        """展示监视目标详情（本次会话统计 + 跨会话历史）。
+
+        与旧实现的差异（按设计稿）：
+          - 去掉「最新」段：它与最近记录第一条是同一事件，重复展示；
+          - 耗时为 0 时不再显示耗时行，改为 duration > 0 时的黄色提示行；
+          - 「最近记录」独立成区，不再混在消息正文里；
+          - 调用上下文改为分色 chip，且只用于监视详情。
+        """
         self._entry = None
         label = {"variable": "变量", "function": "函数", "plugin": "插件",
                  "api": "API", "ai": "AI"}.get(category, category)
+        # 圆点用状态色（成功绿 / 失败红），目标名用正文色 —— 与设计稿一致
+        success = bool(data.get("success", True))
         self._title.setText(f"{label}详情")
         self._level.setText(name or label)
         self._level.setStyleSheet(
-            f"QLabel {{ color: {tc('accent_blue')}; background: transparent; }}")
-        self._dot.set_color("accent_blue")
+            f"QLabel {{ color: {tc('text')}; background: transparent; }}")
+        self._dot.set_color("accent_green" if success else "accent_red")
 
         self._fields_widget.hide()
+
+        # ── 消息：本次会话 + 跨会话累计 ──
         cnt = data.get("count", 0)
-        dur = data.get("duration_ms", 0)
-        self._set_msg(
-            f"命中 {cnt} 次\n累计耗时 {dur:.0f}ms\n\n最新:\n{data.get('latest', '—')}")
-        self._set_context([f"{name}()"] if name else [])
+        dur = data.get("duration_ms", 0) or 0
+        head = f"本次命中 {cnt} 次"
+        if dur >= 1:
+            head += f" · 累计耗时 {dur:.0f}ms"
+        lines = [head]
+
+        if summary and summary.get("total"):
+            lines.append(
+                f"历史累计 {summary['total']} 次 · 失败 {summary['errors']} 次")
+            first, last = summary.get("first_ts"), summary.get("last_ts")
+            if first and last:
+                try:
+                    last_fmt = "%H:%M"
+                    if time.strftime("%Y%m%d", time.localtime(first)) != \
+                            time.strftime("%Y%m%d", time.localtime(last)):
+                        last_fmt = "%m-%d %H:%M"
+                    lines.append(
+                        "首次 " + time.strftime("%m-%d %H:%M", time.localtime(first))
+                        + " · 最近 " + time.strftime(last_fmt, time.localtime(last)))
+                except (OSError, ValueError):
+                    pass
+        self._set_msg("\n".join(lines))
+
+        # ── 历史耗时提示行（仅 > 0 时显示）──
+        # 不足 1ms 的累计耗时无展示意义（会被格式化成 0 ms），直接不显示
+        hist_dur = (summary or {}).get("duration_ms", 0) or 0
+        if hist_dur >= 1:
+            self._dur_chip.setText(f"历史耗时 {hist_dur:.0f} ms")
+            self._dur_chip.show()
+        else:
+            self._dur_chip.hide()
+
+        # ── 最近记录 ──
+        if history:
+            rows = []
+            for ev in history:
+                v = (ev.value or "").strip() or "—"
+                if len(v) > 40:
+                    v = v[:40] + "…"
+                rows.append(f"{ev.datetime_text}   {v}")
+            self._records_lbl.setText("\n".join(rows))
+            self._records_title.show()
+            self._records_lbl.show()
+        else:
+            self._records_title.hide()
+            self._records_lbl.hide()
+
+        self._set_monitor_context(category, name)
         self._apply_visible_state()
+
+    def _hide_monitor_extras(self):
+        """隐藏仅监视详情使用的控件（日志详情 / 普通详情调用）。"""
+        self._dur_chip.hide()
+        self._records_title.hide()
+        self._records_lbl.hide()
+
+    def _set_monitor_context(self, category: str, name: str):
+        """监视详情的调用上下文：分色 chip（模块 / 函数），不再重复完整名。
+
+        用单个富文本 QLabel 承载三段分色文字：多 QLabel 在窄详情栏里会被
+        布局压缩到文字被裁切，富文本可自动换行且不会丢字符。
+        """
+        self._clear_ctx()
+        card = QFrame()
+        card.setObjectName("debugContextChip")
+        card.setAttribute(Qt.WA_StyledBackground, True)
+        card.setMinimumWidth(0)
+        lay = QHBoxLayout(card)
+        lay.setContentsMargins(8, 4, 8, 4)
+        lay.setSpacing(0)
+
+        font = QFont("Consolas", 9)
+        fm = QFontMetrics(font)
+
+        def _chip(text: str, object_name: str) -> QLabel:
+            """按字体实测宽度固定宽度，避免布局压缩导致文字被裁掉。"""
+            lbl = QLabel(text)
+            lbl.setObjectName(object_name)
+            lbl.setFont(font)
+            lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lbl.setFixedWidth(fm.horizontalAdvance(text) + 2)
+            return lbl
+
+        if category == "function" and ":" in name:
+            mod, func = name.split(":", 1)
+            lay.addWidget(_chip(mod, "debugChipMod"))
+            lay.addWidget(_chip(" / ", "debugChipSep"))
+            lay.addWidget(_chip(func, "debugChipFunc"))
+        else:
+            lay.addWidget(_chip(name, "debugChipMod"))
+        lay.addStretch(1)
+        self._ctx_box.addWidget(card)
+
+
 
     def show_plain(self, title: str, message: str, context: list[str] = None):
         """通用展示（命令详情等）。"""
@@ -287,6 +416,7 @@ class LogDetailWidget(QWidget):
         self._dot.set_color("accent_blue")
         self._fields_widget.hide()
         self._set_msg(message)
+        self._hide_monitor_extras()
         self._set_context(context or [])
         self._apply_visible_state()
 
@@ -303,8 +433,8 @@ class LogDetailWidget(QWidget):
             ctx.append("app.bootstrap()")
         return ctx[:3]
 
-    def _set_context(self, items: list[str]):
-        # 清空（立即移除，避免新旧重叠）
+    def _clear_ctx(self):
+        """清空上下文区（立即移除，避免新旧重叠）。"""
         while self._ctx_box.count():
             it = self._ctx_box.takeAt(0)
             w = it.widget()
@@ -312,6 +442,9 @@ class LogDetailWidget(QWidget):
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
+
+    def _set_context(self, items: list[str]):
+        self._clear_ctx()
         for i, txt in enumerate(items, 1):
             card = QFrame()
             card.setObjectName("debugContextCard")

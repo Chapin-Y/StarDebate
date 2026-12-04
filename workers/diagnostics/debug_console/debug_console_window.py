@@ -47,6 +47,7 @@ from .suggest_popup import SuggestPopup
 from .debug_monitor_manager import DebugMonitorManager, MONITOR_TYPES, MONITOR_LABELS
 from .debug_mode_dialog import DebugModeDialog
 from .watch_rule_registry import WatchRuleRegistry
+from .watch_event_bus import WatchEventBus
 from .ai_stats_collector import AIStatsCollector
 from .session_manager import SessionManager
 
@@ -55,7 +56,7 @@ from .widgets import (
     MonitoringView, AIDashboardWidget, CommandReferenceWidget,
 )
 from .widgets.debug_ui_kit import (
-    icon, StatusDot, LEVEL_COLOR_KEY,
+    icon, StatusDot, LEVEL_COLOR_KEY, sync_window_corners,
 )
 from .widgets.panels import (
     ExportPanel, SessionPanel, ThemePanel, CommandHistoryPanel,
@@ -81,6 +82,9 @@ def render_debug_console_qss(root: str, theme_dir: str) -> str:
             colors = json.load(f).get("colors", {})
     except Exception:
         pass
+    # QSS 里的图片资源（如复选框对勾）需要绝对路径，打包后 CWD 不可靠，
+    # 因此把 icon/common 目录注入为 @icon_dir@ 占位符。
+    icon_dir = os.path.join(root, "icon", "common").replace("\\", "/")
     chunks = []
     for name in _QSS_TEMPLATES:
         path = os.path.join(root, "style", "qss_templates", name)
@@ -93,6 +97,7 @@ def render_debug_console_qss(root: str, theme_dir: str) -> str:
             continue
         for key, val in colors.items():
             text = text.replace(f"@{key}@", val)
+        text = text.replace("@icon_dir@", icon_dir)
         chunks.append(text)
     return "\n".join(chunks)
 
@@ -115,11 +120,13 @@ class DebugConsoleWindow(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setObjectName("debugConsolePanel")
         self.setWindowTitle("调试台 - StarDebate")
         self.resize(M.WINDOW_W, M.WINDOW_H)
         self.setMinimumSize(M.WINDOW_MIN_W, M.WINDOW_MIN_H)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        # 透明背景：否则无边框窗口的四角会被窗口底色填成直角，
+        # QSS 的 #debugConsolePanel { border-radius } 形同虚设。
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
 
         if parent:
             pg = parent.geometry()
@@ -143,6 +150,10 @@ class DebugConsoleWindow(QDialog):
         self._monitor_mgr.config_changed.connect(self._on_monitor_config_changed)
 
         self._watch_registry = WatchRuleRegistry.instance()
+        # ★ 监视事件总线：主进程结构化镜像 + SQLite 跨会话历史
+        #   监视目标树的真实数据源（不再读没有写入方的 LogManager）
+        self._watch_bus = WatchEventBus.instance(project_root)
+        self._rule_hl_cache = None
         self._ai_collector = AIStatsCollector.instance()
         self._session_mgr = SessionManager.instance()
 
@@ -195,7 +206,17 @@ class DebugConsoleWindow(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _setup_ui(self):
-        root = QVBoxLayout(self)
+        # 顶层窗口在 WA_TranslucentBackground 下不会绘制 QSS 背景，
+        # 必须由内部容器承载 #debugConsolePanel 的底色与圆角。
+        self._panel = QWidget()
+        self._panel.setObjectName("debugConsolePanel")
+        self._panel.setAttribute(Qt.WA_StyledBackground, True)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._panel)
+
+        root = QVBoxLayout(self._panel)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
@@ -226,6 +247,9 @@ class DebugConsoleWindow(QDialog):
         self._stack.addWidget(self._log_stream)  # page 1 日志
 
         self._monitor_view = MonitoringView(self._watch_registry, self._log_mgr)
+        # Top 5 点击 / 首次自动选中：只更新右栏详情，中栏留在总览
+        self._monitor_view.target_activated.connect(self._on_top5_target_activated)
+        self._monitor_view.auto_target_selected.connect(self._on_top5_target_activated)
         self._stack.addWidget(self._monitor_view)
 
         self._cmd_ref = CommandReferenceWidget()
@@ -251,7 +275,9 @@ class DebugConsoleWindow(QDialog):
         self._toast_host.hide()
 
         root.addWidget(self._build_command_bar())
-        root.addWidget(self._build_statusbar())
+        # 状态栏贴窗口底边，需保留引用以便最大化时取消其底部圆角
+        self._status_bar = self._build_statusbar()
+        root.addWidget(self._status_bar)
 
         # 监视数据刷新防抖：日志涌入时只在静默后聚合一次
         self._monitor_debounce = QTimer(self)
@@ -262,7 +288,7 @@ class DebugConsoleWindow(QDialog):
     def _build_titlebar(self) -> QWidget:
         try:
             from components.resources.icon_loader import common_icon_path
-            dbg_icon_path = common_icon_path("debug_config.svg")
+            dbg_icon_path = common_icon_path("wrench.svg")
         except Exception:
             dbg_icon_path = ""
         self._title_bar = TitleBar(self, "调试台", "", icon_path=dbg_icon_path)
@@ -541,6 +567,7 @@ class DebugConsoleWindow(QDialog):
         qss = render_debug_console_qss(get_resource_root(), self._get_theme_dir())
         if qss:
             self.setStyleSheet(qss)
+            self._sync_corners()
         # 图标在主题切换后需重取
         self._btn_clear.setIcon(icon("debug_clear.svg", 14))
         self._btn_pause.setIcon(icon("debug_pause.svg", 14))
@@ -552,6 +579,16 @@ class DebugConsoleWindow(QDialog):
         # 补全浮层是独立顶层窗口，不会继承主窗口 QSS，需单独重渲染
         if hasattr(self, "_suggest_popup"):
             self._suggest_popup.refresh_theme()
+
+    def _sync_corners(self):
+        """按最大化状态切换圆角：最大化时归零，避免四角漏出桌面。"""
+        panel = getattr(self, "_panel", None)
+        if panel is None:
+            return
+        sync_window_corners(
+            panel, self.isMaximized(),
+            (getattr(self, "_title_bar", None), getattr(self, "_status_bar", None)),
+        )
 
     # ═══════════════════════════════════════════════════
     #  标签 / 栏切换
@@ -576,8 +613,7 @@ class DebugConsoleWindow(QDialog):
         elif idx == 2:
             self._monitor_view.show_overview()
             self._refresh_monitor_data()
-            self._log_detail.show_plain(
-                "监视详情", "点击左侧分类或目标查看该类别的最新值、命中次数与耗时")
+            self._sync_monitor_detail()
         elif idx == 3:
             self._cmd_ref.refresh()
             self._log_detail.show_plain("命令参考", "点击任意命令查看说明与用法")
@@ -613,11 +649,42 @@ class DebugConsoleWindow(QDialog):
                 f"点击左侧具体目标可查看最新值与耗时。")
 
     def _on_target_selected(self, cat: str, name: str):
+        """左侧树点击目标：切到监视页 → 回到监视总览 → 展示详情。
+
+        先点分类再点子节点时，原本会停留在该分类专属页；这里显式切回
+        总览，让 Top 5 高亮与右侧详情同时可见。
+        """
+        # 先设选中，避免 show_overview() 里的首次逻辑自动选中 Top 1
+        self._monitor_view.select_target(cat, name)
         if self._current_tab != 2:
             self._switch_tab(2)
-        agg = self._refresh_monitor_data()
+        else:
+            self._monitor_view.show_overview()
+        self._refresh_monitor_data()
+        self._show_target_detail(cat, name)
+
+    def _on_top5_target_activated(self, cat: str, name: str):
+        """总览页 Top 5 点击 / 首次自动选中：只更新右栏，不切页。"""
+        self._show_target_detail(cat, name)
+
+    def _sync_monitor_detail(self):
+        """按 Top 5 当前选中恢复右栏；无选中时显示引导提示。"""
+        sel = self._monitor_view.selected_target()
+        if sel:
+            self._show_target_detail(*sel)
+        else:
+            self._log_detail.show_plain(
+                "监视详情",
+                "点击左侧分类或目标查看该类别的最新值、命中次数与耗时")
+
+    def _show_target_detail(self, cat: str, name: str):
+        """把目标统计（当前会话）+ 跨会话历史填入右栏详情。"""
+        agg = self._monitor_view.aggregate()
         data = agg.get("categories", {}).get(cat, {}).get("targets", {}).get(name, {})
-        self._log_detail.show_monitor(cat, name, data)
+        history = self._watch_bus.history(cat, name, limit=8)
+        summary = self._watch_bus.summary(cat, name)
+        self._log_detail.show_monitor(
+            cat, name, data, history=history, summary=summary)
 
     def _on_command_ref_selected(self, cmd: str, desc: str):
         self._log_detail.show_plain(
@@ -1091,11 +1158,29 @@ class DebugConsoleWindow(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _refresh_monitor_data(self) -> dict:
-        agg = self._watch_registry.aggregate(self._log_mgr.structured_entries)
+        """刷新监视目标树 / 监视页 / 规则高亮。
+
+        数据源是主进程结构化事件镜像（DebugMonitorManager 投递队列时同步写入），
+        不再读没有写入方的 LogManager —— 这是面板长期为 0 的直接原因。
+        """
+        events = self._watch_bus.events()
+        agg = self._watch_registry.aggregate(events=events)
         self._monitor_tree.set_aggregate(agg)
-        self._monitor_view.refresh(self._log_mgr.structured_entries)
+        self._monitor_view.refresh(events=events)
+        self._sync_rule_highlights()
         self._update_statusbar()
         return agg
+
+    def _sync_rule_highlights(self):
+        """把启用中的监视规则名同步给日志列表做行内高亮（仅在变化时更新）。"""
+        try:
+            names = self._watch_registry.active_names()
+            if names == self._rule_hl_cache:
+                return
+            self._rule_hl_cache = names
+            self._log_output.set_rule_highlights(sorted(names))
+        except Exception:
+            pass
 
     def _on_monitor_config_changed(self, config: dict):
         self._refresh_monitor_data()
@@ -1244,6 +1329,7 @@ class DebugConsoleWindow(QDialog):
     def changeEvent(self, event):
         if event.type() == QEvent.WindowStateChange:
             self._title_bar.update_max_btn()
+            self._sync_corners()
         super().changeEvent(event)
 
     def nativeEvent(self, event_type, message):
@@ -1292,6 +1378,10 @@ class DebugConsoleWindow(QDialog):
     def closeEvent(self, event):
         self._stop_timer()
         self._ai_collector.flush()
+        try:
+            self._watch_bus.flush()  # 落盘未提交的监视事件
+        except Exception:
+            pass
         self._log_mgr.info("═══ 调试台界面已关闭（后台日志继续运行）═══")
         self.closed.emit()
         super().closeEvent(event)

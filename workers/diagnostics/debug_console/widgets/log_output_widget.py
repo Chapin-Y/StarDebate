@@ -36,7 +36,8 @@ class _LogDelegate(QStyledItemDelegate):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.highlight = ""  # 搜索关键词
+        self.highlight = ""    # 搜索关键词
+        self.rule_names = []   # 启用中的监视规则目标名（行内高亮）
 
     def sizeHint(self, option, index):
         return QSize(0, ROW_H)
@@ -90,8 +91,13 @@ class _LogDelegate(QStyledItemDelegate):
         painter.setFont(f_m)
         msg_x = rect.left() + TS_W + BADGE_W
         msg_rect = QRectF(msg_x, rect.top(), rect.right() - msg_x - 8, rect.height())
+        rule_hit = next((n for n in self.rule_names if n and n in msg), "")
         if self.highlight and self.highlight in msg:
             self._draw_highlighted(painter, msg_rect, msg, self.highlight)
+        elif rule_hit:
+            # 监视规则命中：黄色高亮（与搜索的蓝色区分）
+            self._draw_highlighted(
+                painter, msg_rect, msg, rule_hit, color_key="accent_yellow")
         elif any(e in msg for e in ("✅", "❌", "⚠", "⏱", "▶", "⏸", "✔", "✓", "✗")):
             # 含 emoji → 用主题色 SVG 图标替代
             draw_text_with_emoji(painter, msg_rect, msg, f_m, QColor(tc("text")), 12)
@@ -117,7 +123,7 @@ class _LogDelegate(QStyledItemDelegate):
                 break
         return body
 
-    def _draw_highlighted(self, painter, rect, msg, kw):
+    def _draw_highlighted(self, painter, rect, msg, kw, color_key="accent_blue"):
         """绘制带关键词高亮的消息（单行）。"""
         f_m = QFont("Consolas", 9)
         fm = QFontMetrics(f_m)
@@ -141,7 +147,7 @@ class _LogDelegate(QStyledItemDelegate):
                 painter.drawText(QRectF(x, rect.top(), rect.right() - x, rect.height()),
                                  Qt.AlignLeft | Qt.AlignVCenter, before)
                 x += fm.horizontalAdvance(before)
-            painter.setPen(QColor(tc("accent_blue")))
+            painter.setPen(QColor(tc(color_key)))
             painter.drawText(QRectF(x, rect.top(), rect.right() - x, rect.height()),
                              Qt.AlignLeft | Qt.AlignVCenter, kw)
             x += fm.horizontalAdvance(kw)
@@ -392,6 +398,11 @@ class LogOutputWidget(QWidget):
         return len(self._all_entries)
 
     # ── 搜索 ──────────────────────────────────────────────
+
+    def set_rule_highlights(self, names):
+        """设置启用中的监视规则目标名，命中行以黄色高亮该名称。"""
+        self._delegate.rule_names = list(names or [])
+        self._list.viewport().update()
 
     def set_search(self, kw: str) -> int:
         """设置搜索关键词，返回匹配数。"""

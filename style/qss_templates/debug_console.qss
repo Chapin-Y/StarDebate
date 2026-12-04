@@ -9,6 +9,25 @@
     border-radius: 8px;
 }
 
+/* ── 圆角窗口 ──
+   #debugConsolePanel 现为窗口内部的面板容器（顶层窗口自身不绘制 QSS 背景）。
+   面板画圆角还不够：贴边的不透明容器（标题栏 / 底部状态栏 / 按钮栏）会把
+   自己的直角盖在面板四角上，因此它们必须带同角度圆角。
+   最大化时窗口铺满屏幕（圆角会漏出桌面），由 winMaximized 属性统一归零。 */
+#debugConsolePanel #titleBar {
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+}
+
+#debugConsolePanel #titleBar[winMaximized="true"] {
+    border-top-left-radius: 0px;
+    border-top-right-radius: 0px;
+}
+
+#debugConsolePanel[winMaximized="true"] {
+    border-radius: 0px;
+}
+
 #debugConsolePanel QWidget {
     color: @text@;
 }
@@ -84,6 +103,88 @@
 #debugConsolePanel QCheckBox::indicator:checked {
     background-color: @accent_blue@;
     border-color: @accent_blue@;
+    /* 只设背景色会丢掉原生对勾，必须显式给图；@icon_dir@ 由
+       render_debug_console_qss() 注入为 icon/common 的绝对路径 */
+    image: url("@icon_dir@/check_mark.svg");
+}
+
+/* ── 标题栏「调试」下拉菜单 ──
+   QMenu 是独立弹出窗口，`#debugConsolePanel QMenu` 之类的后代选择器
+   不可靠，这里用无父前缀的 id 选择器保证命中。 */
+QMenu#debugMonitorMenu {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 4px;
+}
+
+QMenu#debugMonitorMenu::item {
+    background: transparent;
+    color: @text@;
+    padding: 6px 26px 6px 12px;
+    border-radius: 4px;
+}
+
+QMenu#debugMonitorMenu::item:selected {
+    background-color: @hover@;
+    color: @text@;
+}
+
+QMenu#debugMonitorMenu::item:disabled {
+    color: @muted@;
+}
+
+QMenu#debugMonitorMenu::separator {
+    height: 1px;
+    background-color: @border@;
+    margin: 4px 8px;
+}
+
+/* ── 调试模式设置弹窗（debug_mode_dialog）── */
+#debugConsolePanel #monitorScroll,
+#debugConsolePanel #monitorScroll > QWidget > QWidget,
+#debugConsolePanel #monitorContent {
+    background-color: @base@;
+    border: none;
+}
+
+#debugConsolePanel #monitorItemCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+}
+
+#debugConsolePanel #monitorCardTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #monitorStatus,
+#debugConsolePanel #monitorDesc {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #monitorWarn {
+    color: @accent_yellow@;
+    background: transparent;
+}
+
+#debugConsolePanel #monitorCheckbox {
+    color: @text@;
+    background: transparent;
+    spacing: 8px;
+}
+
+#debugConsolePanel #monitorBtnBar {
+    background-color: @base@;
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+#debugConsolePanel #monitorBtnBar[winMaximized="true"] {
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
 }
 
 /* ── 滚动条 ── */

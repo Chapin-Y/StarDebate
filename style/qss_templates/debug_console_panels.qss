@@ -142,13 +142,6 @@
     font-size: 8pt;
 }
 
-/* ── 对话框（添加监视目标） ── */
-#debugAddRuleDialog {
-    background-color: @surface@;
-    border: 1px solid @border@;
-    border-radius: 8px;
-}
-
 /* ── 暂停横幅（STATE 14）── */
 #debugConsolePanel #debugPauseBanner {
     background-color: @overlay@;
@@ -181,4 +174,31 @@
 #debugConsolePanel #debugMatchBtn:hover {
     color: @accent_blue@;
     border-color: @accent_blue@;
+}
+
+/* ── 监视总览：活跃目标 Top 5 ── */
+#debugConsolePanel #debugTop5List {
+    background-color: transparent;
+    border: none;
+    outline: none;
+    padding: 0;
+}
+
+#debugConsolePanel #debugTop5List::item {
+    border-radius: 4px;
+}
+
+/* ── 监视总览：Top 5 空状态 ── */
+#debugConsolePanel #debugEmptyIcon {
+    background: transparent;
+}
+
+#debugConsolePanel #debugEmptyTitle {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugEmptySub {
+    color: @muted@;
+    background: transparent;
 }
