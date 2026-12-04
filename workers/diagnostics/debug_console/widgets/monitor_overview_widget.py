@@ -1,0 +1,255 @@
+"""监视页视图 — MonitoringView
+
+参考设计稿：
+    - 默认「监视总览」：3 张指标卡（监视目标/目标类别/异常目标）+ 分类计数 + 提示
+    - 点击左侧分类后切到该类专属视图：标题 + 副标题 + 2 张指标卡 + 1 张详情卡 + 提示
+
+用 QStackedWidget 承载：page 0 = 总览，page 1..5 = 变量/函数/插件/API/AI。
+"""
+
+from __future__ import annotations
+
+from PyQt5.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGridLayout, QScrollArea,
+    QFrame, QStackedWidget,
+)
+from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtGui import QFont
+
+from components.theme.theme_colors import tc
+from ..watch_rule_registry import WatchRuleRegistry, CATEGORY_LABELS
+from .debug_ui_kit import StatCard, CardFrame, section_label, muted_label, hline
+
+_CATS = ["variable", "function", "plugin", "api", "ai"]
+
+_SUBTITLES = {
+    "variable": "VARIABLE WATCH",
+    "function": "FUNCTION WATCH",
+    "plugin": "PLUGIN WATCH",
+    "api": "API MONITOR · REQUEST / RESPONSE",
+    "ai": "AI MONITOR · CALL CHAIN",
+}
+
+_HINTS = {
+    "variable": "点击目标可查看变量历史值与变更来源",
+    "function": "耗时超过阈值的函数会在此汇总，点击可查看调用栈",
+    "plugin": "插件加载/启停事件在此汇总，点击可查看插件详情",
+    "api": "点击类别可查看请求头、响应体与耗时分解",
+    "ai": "已联动 AI 仪表盘 · 可展开查看完整输入输出",
+}
+
+
+class MonitoringView(QWidget):
+    """监视页（总览 + 五类专属视图）。"""
+
+    def __init__(self, registry: WatchRuleRegistry = None, log_mgr=None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("debugMonitoringView")
+        self._registry = registry or WatchRuleRegistry.instance()
+        self._log_mgr = log_mgr
+        self._agg = None
+        self._setup_ui()
+
+    def _setup_ui(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        self._stack = QStackedWidget()
+        self._stack.setObjectName("debugMonitorStack")
+        lay.addWidget(self._stack)
+
+        # page 0：总览
+        self._overview = self._build_overview()
+        self._stack.addWidget(self._overview)
+
+        # page 1..5：各类专属
+        self._cat_pages: dict[str, dict] = {}
+        for cat in _CATS:
+            if cat == "ai":
+                # AI 分类直接用仪表盘
+                from .ai_dashboard_widget import AIDashboardWidget
+                self._ai_dashboard = AIDashboardWidget()
+                self._stack.addWidget(self._ai_dashboard)
+                self._cat_pages[cat] = {"dashboard": self._ai_dashboard}
+                continue
+            page, refs = self._build_category_page(cat)
+            self._stack.addWidget(page)
+            self._cat_pages[cat] = refs
+
+    # ── 总览 ──────────────────────────────────────────────
+
+    def _build_overview(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
+
+        lay.addWidget(section_label("监视总览", 14))
+
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        self._ov_targets = StatCard("监视目标", "accent_blue", "0")
+        self._ov_cats = StatCard("目标类别", "accent_green", "0")
+        self._ov_anom = StatCard("异常目标", "accent_red", "0")
+        grid.addWidget(self._ov_targets, 0, 0)
+        grid.addWidget(self._ov_cats, 0, 1)
+        grid.addWidget(self._ov_anom, 0, 2)
+        lay.addLayout(grid)
+
+        # 分类计数卡
+        cnt_card = CardFrame()
+        cl = QVBoxLayout(cnt_card)
+        cl.setContentsMargins(14, 12, 14, 12)
+        cl.setSpacing(8)
+        cl.addWidget(section_label("分类计数", 10))
+        self._ov_cat_labels: dict[str, QLabel] = {}
+        for cat, label in CATEGORY_LABELS.items():
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            k = QLabel(label)
+            k.setObjectName("debugDetailFieldKey")
+            k.setFont(QFont("Microsoft YaHei", 9))
+            row.addWidget(k)
+            row.addStretch()
+            v = QLabel("0")
+            v.setObjectName("debugCatCount")
+            v.setFont(QFont("Consolas", 10, QFont.Bold))
+            v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            row.addWidget(v)
+            cl.addLayout(row)
+            self._ov_cat_labels[cat] = v
+        lay.addWidget(cnt_card)
+
+        hint = muted_label("点击左侧「监视目标」分类可切换专属视图 · API 与 AI 提供仪表盘")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        lay.addStretch()
+        return page
+
+    # ── 分类专属页 ────────────────────────────────────────
+
+    def _build_category_page(self, cat: str) -> tuple:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(8)
+
+        title = section_label(f"{CATEGORY_LABELS.get(cat, cat)}监视", 14)
+        lay.addWidget(title)
+        sub = muted_label(_SUBTITLES.get(cat, ""), mono=True)
+        lay.addWidget(sub)
+
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        card1 = StatCard("—", "accent_blue", "0")
+        card2 = StatCard("—", "accent_green", "0")
+        grid.addWidget(card1, 0, 0)
+        grid.addWidget(card2, 0, 1)
+        lay.addLayout(grid)
+
+        detail_card = CardFrame()
+        dl = QVBoxLayout(detail_card)
+        dl.setContentsMargins(14, 12, 14, 12)
+        dl.setSpacing(6)
+        detail_title = QLabel("—")
+        detail_title.setObjectName("debugCardTitle")
+        detail_title.setFont(QFont("Consolas", 9, QFont.Bold))
+        dl.addWidget(detail_title)
+        detail_sub = muted_label("—", mono=True)
+        detail_sub.setWordWrap(True)
+        dl.addWidget(detail_sub)
+        lay.addWidget(detail_card)
+
+        hint = muted_label(_HINTS.get(cat, ""))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        lay.addStretch()
+
+        return page, {
+            "title": title, "sub": sub,
+            "card1": card1, "card2": card2,
+            "detail_title": detail_title, "detail_sub": detail_sub,
+        }
+
+    # ── 对外 ──────────────────────────────────────────────
+
+    def show_overview(self):
+        self._stack.setCurrentIndex(0)
+        self.refresh()
+
+    def show_category(self, cat: str):
+        if cat not in _CATS:
+            self.show_overview()
+            return
+        self._stack.setCurrentIndex(_CATS.index(cat) + 1)
+        self.refresh()
+
+    def current_category(self) -> str:
+        idx = self._stack.currentIndex()
+        return _CATS[idx - 1] if 1 <= idx <= len(_CATS) else ""
+
+    def refresh(self, entries=None):
+        entries = entries if entries is not None else (
+            self._log_mgr.structured_entries if self._log_mgr else [])
+        self._agg = self._registry.aggregate(entries)
+        agg = self._agg
+        totals = agg["totals"]
+
+        # 总览
+        self._ov_targets.set_value(str(totals["targets"]))
+        self._ov_cats.set_value(str(totals["categories"]))
+        self._ov_anom.set_value(str(totals["anomalies"]))
+        for cat, lbl in self._ov_cat_labels.items():
+            lbl.setText(str(agg["categories"].get(cat, {}).get("count", 0)))
+
+        # 各类专属
+        for cat, refs in self._cat_pages.items():
+            if "dashboard" in refs:
+                refs["dashboard"].refresh()
+                continue
+            data = agg["categories"].get(cat, {})
+            count = data.get("count", 0)
+            targets = data.get("targets", {})
+            dur = sum(t.get("duration_ms", 0) for t in targets.values())
+            refs["title"].setText(
+                f"{CATEGORY_LABELS.get(cat, cat)} 监视 · {count} 条")
+
+            if cat == "function":
+                self._set_card(refs["card1"], "函数目标", str(len(targets)), "accent_blue")
+                self._set_card(refs["card2"], "累计耗时", f"{dur:.0f}ms", "accent_yellow")
+            elif cat == "variable":
+                self._set_card(refs["card1"], "监视变量", str(len(targets)), "accent_blue")
+                self._set_card(refs["card2"], "变更事件", str(count), "accent_green")
+            elif cat == "plugin":
+                self._set_card(refs["card1"], "插件目标", str(len(targets)), "accent_blue")
+                self._set_card(refs["card2"], "加载事件", str(count), "accent_green")
+            elif cat == "api":
+                avg = (dur / max(count, 1)) if count else 0
+                self._set_card(refs["card1"], "平均延迟", f"{avg:.0f}ms", "accent_yellow")
+                self._set_card(refs["card2"], "今日调用", str(count), "accent_blue")
+            elif cat == "ai":
+                self._set_card(refs["card1"], "今日调用", str(count), "accent_blue")
+                self._set_card(refs["card2"], "累计耗时", f"{dur / 1000:.1f}s", "accent_yellow")
+
+            # 详情卡
+            if targets:
+                first_name, first_data = next(iter(targets.items()))
+                refs["detail_title"].setText(first_name)
+                refs["detail_sub"].setText(
+                    f"命中 {first_data.get('count', 0)} 次 · "
+                    f"耗时 {first_data.get('duration_ms', 0):.0f}ms\n"
+                    f"{first_data.get('latest', '')}")
+            else:
+                refs["detail_title"].setText("暂无目标")
+                refs["detail_sub"].setText("开启对应监视后，目标会自动聚合到此处")
+
+    @staticmethod
+    def _set_card(card: StatCard, title: str, value: str, accent: str):
+        # 更新标题（StatCard 内部 title 标签）
+        card._title_lbl.setText(title)
+        card.set_value(value)
+        card.set_accent(accent)
+
+    def aggregate(self) -> dict:
+        return self._agg or {"categories": {}, "rules": {}, "totals": {}}

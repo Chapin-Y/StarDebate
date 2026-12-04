@@ -1,0 +1,483 @@
+"""调试台 V2 自绘 UI 组件库。
+
+提供参考设计稿所需的定制控件：
+    - icon() / group_icon()    SVG 图标加载（跟随主题，每次重渲染）
+    - LevelBadge               日志级别胶囊徽章
+    - StatusDot                状态圆点
+    - StarToggle               iOS 风格开关
+    - ToastBar                 顶部/内联提示条
+    - StatCard                 指标卡片（数值 + 标题）
+    - AnchorPanel              锚定在按钮下方的下拉面板基类
+    - CardFrame                圆角卡片容器
+    - section_label / field_row 小工具
+
+所有颜色取自 theme_colors.tc()，不硬编码 hex。
+"""
+
+from __future__ import annotations
+
+from PyQt5.QtWidgets import (
+    QWidget, QLabel, QFrame, QVBoxLayout, QHBoxLayout, QSizePolicy,
+)
+from PyQt5.QtCore import Qt, QRectF, QSize, QPropertyAnimation, QEasingCurve, pyqtSignal
+from PyQt5.QtGui import QFont, QPainter, QColor, QPainterPath, QIcon, QFontMetrics
+
+from components.theme.theme_colors import tc
+
+
+# ═══════════════════════════════════════════════════════════
+#  图标
+# ═══════════════════════════════════════════════════════════
+
+GROUP_ICON_SVG = {
+    "variable": "debug_var.svg",
+    "function": "debug_func.svg",
+    "plugin": "debug_plugin.svg",
+    "api": "api.svg",
+    "ai": "debug_ai.svg",
+}
+
+
+def icon(svg_name: str, size: int = 16) -> QIcon:
+    """加载 icon/common 下的 SVG 并渲染为主题色。
+
+    每次调用都重新渲染（不缓存 QIcon），确保主题切换后颜色正确。
+    """
+    try:
+        from components.resources.icon_loader import load_common_icon
+        ic = load_common_icon(svg_name, size=size)
+        return ic if ic is not None else QIcon()
+    except Exception:
+        return QIcon()
+
+
+def group_icon(category: str, size: int = 14) -> QIcon:
+    return icon(GROUP_ICON_SVG.get(category, "log.svg"), size=size)
+
+
+# ── emoji → SVG 映射（日志/命令输出文本里的 status 图标）──────────
+EMOJI_SVG = {
+    "✅": "check.svg",
+    "✔": "check.svg",
+    "✓": "check.svg",
+    "❌": "cross.svg",
+    "✗": "cross.svg",
+    "⚠": "warning.svg",
+    "⚠️": "warning.svg",
+    "⏱": "debug_play.svg",
+    "⏸": "debug_pause.svg",
+    "▶": "debug_play.svg",
+    "🌙": "appearance.svg",
+    "☀": "appearance.svg",
+    "🔧": "debug_config.svg",
+    "🟢": "check.svg",
+    "🔴": "cross.svg",
+}
+
+
+def emoji_svg_map() -> dict:
+    """返回 emoji → SVG 文件名的映射（供文本渲染替换）。"""
+    return dict(EMOJI_SVG)
+
+
+def strip_emoji(text: str) -> str:
+    """从文本中移除所有已映射的 emoji（用于纯文本导出/显示）。"""
+    for e in sorted(EMOJI_SVG, key=len, reverse=True):
+        text = text.replace(e, "")
+    return text.strip()
+
+
+def draw_text_with_emoji(painter: QPainter, rect: QRectF, text: str,
+                         font: QFont, color: QColor, icon_size: int = 12):
+    """绘制文本，遇到已映射 emoji 时用主题色 SVG 图标替代。
+
+    返回实际使用的文本（已剔除 emoji），图标按出现顺序在文本起点依次绘制。
+    注意：仅处理行首/词间 emoji，保持简单；复杂排版交给专用 widget。
+    """
+    painter.save()
+    painter.setFont(font)
+    painter.setPen(color)
+    fm = QFontMetrics(font)
+    x = rect.left()
+    y = rect.top()
+    fm_h = fm.height()
+    for token in text.split(" "):
+        svg = EMOJI_SVG.get(token)
+        if svg:
+            ic = icon(svg, icon_size)
+            pm = ic.pixmap(icon_size, icon_size)
+            if not pm.isNull():
+                iy = y + (rect.height() - icon_size) / 2
+                painter.drawPixmap(int(x), int(iy), pm)
+                x += icon_size + 2
+        else:
+            w = fm.horizontalAdvance(token)
+            painter.drawText(QRectF(x, y, w + 2, rect.height()),
+                             Qt.AlignLeft | Qt.AlignVCenter, token)
+            x += w + fm.horizontalAdvance(" ")
+    painter.restore()
+
+
+# 级别配色键
+LEVEL_COLOR_KEY = {
+    "DEBUG": "muted",
+    "INFO": "accent_blue",
+    "WARN": "accent_yellow",
+    "ERROR": "accent_red",
+}
+
+
+# ═══════════════════════════════════════════════════════════
+#  级别胶囊徽章
+# ═══════════════════════════════════════════════════════════
+
+class LevelBadge(QLabel):
+    """日志级别胶囊徽章：淡色底 + 同色文字。"""
+
+    def __init__(self, level: str = "INFO", parent=None):
+        super().__init__(parent)
+        self.setObjectName("debugLevelBadgeChip")
+        self.setAlignment(Qt.AlignCenter)
+        f = QFont("Consolas", 8)
+        f.setBold(True)
+        self.setFont(f)
+        self.setFixedHeight(18)
+        self.set_level(level)
+
+    def set_level(self, level: str):
+        level = (level or "INFO").upper()
+        key = LEVEL_COLOR_KEY.get(level, "accent_blue")
+        color = tc(key)
+        # 半透明底：用 rgba 合成
+        c = QColor(color)
+        bg = f"rgba({c.red()},{c.green()},{c.blue()},0.16)"
+        self.setText(level)
+        fm = QFontMetrics(self.font())
+        self.setFixedWidth(max(fm.horizontalAdvance(level) + 12, 40))
+        self.setStyleSheet(
+            f"QLabel {{ background-color: {bg}; color: {color}; "
+            f"border-radius: 3px; padding: 0 5px; }}"
+        )
+
+
+# ═══════════════════════════════════════════════════════════
+#  状态圆点
+# ═══════════════════════════════════════════════════════════
+
+class StatusDot(QWidget):
+    """纯色/描边小圆点。"""
+
+    def __init__(self, color_key: str = "accent_green", size: int = 7,
+                 filled: bool = True, parent=None):
+        super().__init__(parent)
+        self._key = color_key
+        self._size = size
+        self._filled = filled
+        self.setFixedSize(size, size)
+
+    def set_color(self, color_key: str):
+        self._key = color_key
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = QColor(tc(self._key))
+        r = QRectF(0.4, 0.4, self._size - 0.8, self._size - 0.8)
+        if self._filled:
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            p.drawEllipse(r)
+        else:
+            p.setPen(c)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(r)
+
+
+# ═══════════════════════════════════════════════════════════
+#  iOS 风格开关
+# ═══════════════════════════════════════════════════════════
+
+class StarToggle(QWidget):
+    """iOS 风格开关（蓝色圆点）。点击切换，发出 toggled(bool)。"""
+
+    toggled = pyqtSignal(bool)
+
+    W, H = 36, 20
+
+    def __init__(self, checked: bool = True, parent=None):
+        super().__init__(parent)
+        self._checked = bool(checked)
+        self._hovered = False
+        self.setFixedSize(self.W, self.H)
+        self.setCursor(Qt.PointingHandCursor)
+        self._knob = 16.0
+        self._knob_pos = (self.W - self._knob - 2) if self._checked else 2.0
+        self._anim = QPropertyAnimation(self, b"knob_pos", self)
+        self._anim.setDuration(140)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+
+    # 供动画驱动的属性
+    def _get_knob_pos(self):
+        return self._knob_pos
+
+    def _set_knob_pos(self, v):
+        self._knob_pos = v
+        self.update()
+
+    knob_pos = property(_get_knob_pos, _set_knob_pos)
+
+    def isChecked(self) -> bool:
+        return self._checked
+
+    def setChecked(self, checked: bool):
+        checked = bool(checked)
+        if checked == self._checked:
+            return
+        self._checked = checked
+        end = (self.W - self._knob - 2) if checked else 2.0
+        self._anim.stop()
+        self._anim.setStartValue(self._knob_pos)
+        self._anim.setEndValue(end)
+        self._anim.start()
+        self.toggled.emit(checked)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setChecked(not self._checked)
+
+    def enterEvent(self, event):
+        self._hovered = True
+        self.update()
+
+    def leaveEvent(self, event):
+        self._hovered = False
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(0.5, 0.5, self.W - 1, self.H - 1)
+        path = QPainterPath()
+        path.addRoundedRect(r, (self.H - 1) / 2, (self.H - 1) / 2)
+
+        if self._checked:
+            track = QColor(tc("accent_blue"))
+        else:
+            track = QColor(tc("toggle_off"))
+        p.fillPath(path, track)
+
+        # 圆点
+        knob_c = QColor("#FFFFFF") if self._checked else QColor(tc("subtext"))
+        kr = QRectF(self._knob_pos, (self.H - self._knob) / 2, self._knob, self._knob)
+        p.setPen(Qt.NoPen)
+        p.setBrush(knob_c)
+        p.drawEllipse(kr)
+
+
+# ═══════════════════════════════════════════════════════════
+#  提示条（toast）
+# ═══════════════════════════════════════════════════════════
+
+class ToastBar(QFrame):
+    """轻量提示条，可由外部定位。用于命令执行成功/失败提示。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("debugToast")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(8)
+        self._dot = StatusDot("accent_green", 7)
+        lay.addWidget(self._dot)
+        self._title = QLabel("")
+        self._title.setObjectName("debugToastTitle")
+        self._title.setFont(QFont("Microsoft YaHei", 10, QFont.Bold))
+        lay.addWidget(self._title)
+        self._sub = QLabel("")
+        self._sub.setObjectName("debugToastSub")
+        self._sub.setFont(QFont("Consolas", 9))
+        lay.addWidget(self._sub)
+        lay.addStretch()
+        self.hide()
+
+    def show_message(self, title: str, sub: str = "", ok: bool = True):
+        key = "accent_green" if ok else "accent_red"
+        self._dot.set_color(key)
+        self._title.setText(title)
+        self._sub.setText(sub)
+        c = QColor(tc(key))
+        bg = f"rgba({c.red()},{c.green()},{c.blue()},0.12)"
+        self.setStyleSheet(
+            f"QFrame#debugToast {{ background-color: {bg}; "
+            f"border: 1px solid rgba({c.red()},{c.green()},{c.blue()},0.35); "
+            f"border-radius: 6px; }}"
+        )
+        self._title.setStyleSheet(
+            f"QLabel {{ color: {tc(key)}; background: transparent; }}"
+        )
+        self._sub.setStyleSheet(
+            f"QLabel {{ color: {tc('subtext')}; background: transparent; }}"
+        )
+        self.show()
+        self.raise_()
+
+
+# ═══════════════════════════════════════════════════════════
+#  指标卡片
+# ═══════════════════════════════════════════════════════════
+
+class StatCard(QFrame):
+    """指标卡：大数字 + 标题，可带副标题。样式由 QSS 的 #debugStatCard 驱动。"""
+
+    def __init__(self, title: str, accent_key: str = "accent_blue",
+                 value: str = "0", sub: str = "", parent=None):
+        super().__init__(parent)
+        self.setObjectName("debugStatCard")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self._title = title
+        self._accent_key = accent_key
+        self._value = value
+        self._sub = sub
+        self.setMinimumHeight(80)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(3)
+
+        self._val_lbl = QLabel(value)
+        self._val_lbl.setObjectName("debugStatValue")
+        f = QFont("Microsoft YaHei", 18, QFont.Bold)
+        self._val_lbl.setFont(f)
+        self._val_lbl.setMinimumHeight(30)
+        lay.addWidget(self._val_lbl)
+
+        self._title_lbl = QLabel(title)
+        self._title_lbl.setObjectName("debugStatTitle")
+        self._title_lbl.setFont(QFont("Microsoft YaHei", 9))
+        self._title_lbl.setWordWrap(False)
+        lay.addWidget(self._title_lbl)
+
+        self._sub_lbl = QLabel(sub)
+        self._sub_lbl.setObjectName("debugStatSub")
+        self._sub_lbl.setFont(QFont("Consolas", 8))
+        self._sub_lbl.setVisible(bool(sub))
+        lay.addWidget(self._sub_lbl)
+
+        self._refresh_colors()
+
+    def _refresh_colors(self):
+        self._val_lbl.setStyleSheet(
+            f"QLabel {{ color: {tc(self._accent_key)}; background: transparent; }}"
+        )
+        self._title_lbl.setStyleSheet(
+            f"QLabel {{ color: {tc('subtext')}; background: transparent; }}"
+        )
+        self._sub_lbl.setStyleSheet(
+            f"QLabel {{ color: {tc('muted')}; background: transparent; }}"
+        )
+
+    def set_value(self, value: str):
+        self._value = str(value)
+        self._val_lbl.setText(self._value)
+
+    def set_sub(self, sub: str):
+        self._sub = sub
+        self._sub_lbl.setText(sub)
+        self._sub_lbl.setVisible(bool(sub))
+
+    def set_accent(self, key: str):
+        self._accent_key = key
+        self._refresh_colors()
+
+
+# ═══════════════════════════════════════════════════════════
+#  圆角卡片
+# ═══════════════════════════════════════════════════════════
+
+class CardFrame(QFrame):
+    """圆角卡片容器，样式由 QSS 的 #debugCardFrame 驱动。"""
+
+    def __init__(self, parent=None, radius: float = 8.0, bg_key: str = "surface"):
+        super().__init__(parent)
+        self.setObjectName("debugCardFrame")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self._radius = radius
+        self._bg_key = bg_key
+
+
+# ═══════════════════════════════════════════════════════════
+#  锚定下拉面板
+# ═══════════════════════════════════════════════════════════
+
+class AnchorPanel(QFrame):
+    """锚定在触发按钮下方的下拉面板。
+
+    - 作为主窗口子控件存在（不是独立窗口）
+    - show_at(anchor_widget) 自动定位到锚点下方并右对齐
+    - 点击外部区域自动隐藏（由主窗口 eventFilter 或 installEventFilter 处理）
+    """
+
+    def __init__(self, parent=None, width: int = 320):
+        super().__init__(parent)
+        self.setObjectName("debugAnchorPanel")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFixedWidth(width)
+        self.hide()
+
+    def show_at(self, anchor: QWidget, above: bool = False):
+        """锚定显示：默认在锚点下方，above=True 时在锚点上方（如命令栏按钮）。"""
+        if self.parent() is None:
+            return
+        parent = self.parentWidget()
+        self.adjustSize()
+        try:
+            if above:
+                pt = anchor.mapTo(parent, anchor.rect().topLeft())
+                x = pt.x()
+                y = pt.y() - self.height() - 4
+            else:
+                pt = anchor.mapTo(parent, anchor.rect().bottomLeft())
+                x = pt.x() + anchor.width() - self.width()
+                y = pt.y() + 4
+        except Exception:
+            return
+        # 边界钳制
+        x = max(4, min(x, parent.width() - self.width() - 4))
+        if y < 4:
+            y = 4
+        if y + self.height() > parent.height() - 4:
+            y = max(4, parent.height() - self.height() - 4)
+        self.move(x, y)
+        self.show()
+        self.raise_()
+
+
+# ═══════════════════════════════════════════════════════════
+#  小工具
+# ═══════════════════════════════════════════════════════════
+
+def section_label(text: str, size: int = 11, bold: bool = True) -> QLabel:
+    lbl = QLabel(text)
+    lbl.setObjectName("debugSectionLabel")
+    f = QFont("Microsoft YaHei", size)
+    f.setBold(bold)
+    lbl.setFont(f)
+    lbl.setStyleSheet(f"QLabel {{ color: {tc('text')}; background: transparent; }}")
+    return lbl
+
+
+def muted_label(text: str, mono: bool = False) -> QLabel:
+    lbl = QLabel(text)
+    lbl.setObjectName("debugMutedLabel")
+    lbl.setFont(QFont("Consolas" if mono else "Microsoft YaHei", 9))
+    lbl.setStyleSheet(f"QLabel {{ color: {tc('muted')}; background: transparent; }}")
+    return lbl
+
+
+def hline() -> QFrame:
+    line = QFrame()
+    line.setObjectName("debugHLine")
+    line.setFixedHeight(1)
+    line.setStyleSheet(f"QFrame#debugHLine {{ background-color: {tc('border')}; border: none; }}")
+    return line

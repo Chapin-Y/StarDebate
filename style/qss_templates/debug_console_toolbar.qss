@@ -1,0 +1,225 @@
+/* ============================================
+   调试控制台 V2 — 工具栏 / 命令栏 / 状态栏 / 按钮
+   ============================================ */
+
+/* ── 工具栏 ── */
+#debugConsolePanel #debugToolbar {
+    background-color: @mantle@;
+    border-bottom: 1px solid @border@;
+}
+
+#debugConsolePanel #debugToolbarSearch {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 14px;
+    padding: 2px 12px;
+    color: @text@;
+    font-size: 9pt;
+}
+
+#debugConsolePanel #debugToolbarSearch:focus {
+    border: 1px solid @accent_blue@;
+}
+
+#debugConsolePanel #debugToolText {
+    color: @subtext@;
+    background: transparent;
+    font-size: 9pt;
+}
+
+/* 工具图标按钮（清空/暂停/导出/配置） */
+#debugConsolePanel #debugToolIconBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: @subtext@;
+    font-size: 9pt;
+    padding: 0 10px;
+}
+
+#debugConsolePanel #debugToolIconBtn:hover {
+    background-color: @overlay@;
+    color: @text@;
+}
+
+#debugConsolePanel #debugToolIconBtn:checked {
+    background-color: @selected_bg@;
+    border: 1px solid @accent_blue@;
+    color: @accent_blue@;
+}
+
+/* 级别胶囊 */
+#debugConsolePanel #debugLevelPill {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 14px;
+    color: @subtext@;
+    font-size: 9pt;
+    padding: 0 12px;
+}
+
+#debugConsolePanel #debugLevelPill:hover {
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+/* 小图标按钮（+ / 折叠） */
+#debugConsolePanel #debugIconBtn {
+    background-color: transparent;
+    border: 1px solid @border@;
+    border-radius: 5px;
+    color: @subtext@;
+    font-size: 10pt;
+    padding: 0;
+}
+
+#debugConsolePanel #debugIconBtn:hover {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+/* ── 命令栏 ── */
+#debugConsolePanel #debugCmdBar {
+    background-color: @mantle@;
+    border-top: 1px solid @border@;
+}
+
+#debugConsolePanel #debugPrompt {
+    color: @accent_blue@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugExecuteBtn {
+    background-color: @accent_blue@;
+    border: none;
+    border-radius: 6px;
+    color: @white@;
+    font-size: 9pt;
+    font-weight: bold;
+    padding: 0 14px;
+}
+
+#debugConsolePanel #debugExecuteBtn:hover {
+    background-color: @accent_blue_hover@;
+}
+
+/* ── 状态栏 ── */
+#debugConsolePanel #debugStatusBar {
+    background-color: @mantle@;
+    border-top: 1px solid @border@;
+}
+
+#debugConsolePanel #debugStatusLbl {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugStatusAccent {
+    color: @accent_blue@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugStatusPath {
+    color: @muted@;
+    background: transparent;
+}
+
+/* ── 通用按钮 ── */
+#debugConsolePanel #debugPrimaryBtn {
+    background-color: @accent_blue@;
+    border: none;
+    border-radius: 6px;
+    color: @white@;
+    font-size: 9pt;
+    font-weight: bold;
+    padding: 0 12px;
+}
+
+#debugConsolePanel #debugPrimaryBtn:hover {
+    background-color: @accent_blue_hover@;
+}
+
+#debugConsolePanel #debugGhostBtn {
+    background-color: transparent;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    color: @subtext@;
+    font-size: 9pt;
+    padding: 0 10px;
+}
+
+#debugConsolePanel #debugGhostBtn:hover {
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+#debugConsolePanel #debugGhostBtn:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+#debugConsolePanel #debugDangerBtn {
+    background-color: transparent;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    color: @accent_red@;
+    font-size: 9pt;
+    padding: 0 10px;
+}
+
+#debugConsolePanel #debugDangerBtn:hover {
+    background-color: @accent_red@;
+    color: @white@;
+    border-color: @accent_red@;
+}
+
+/* 分段按钮（JSON | CSV） */
+#debugConsolePanel #debugSegBtn {
+    background-color: transparent;
+    border: 1px solid @border@;
+    border-radius: 5px;
+    color: @subtext@;
+    font-size: 9pt;
+    padding: 0 12px;
+}
+
+#debugConsolePanel #debugSegBtn:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+/* 主题单选卡 */
+#debugConsolePanel #debugThemeCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    color: @text@;
+    font-size: 9pt;
+    text-align: left;
+    padding: 0 12px;
+}
+
+#debugConsolePanel #debugThemeCard:hover {
+    border-color: @accent_blue@;
+}
+
+#debugConsolePanel #debugThemeCard:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+/* ── 命令执行进度条（STATE 20）── */
+#debugConsolePanel #debugCmdProgress {
+    background-color: transparent;
+    border: none;
+    margin: 0px;
+}
+
+#debugConsolePanel #debugCmdProgress::chunk {
+    background-color: @accent_blue@;
+    border-radius: 1px;
+}

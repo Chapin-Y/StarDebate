@@ -118,6 +118,33 @@ def _get_monitor_mgr():
         return None
 
 
+def _collect_ai_stats(data, model: str, elapsed_ms: float, success: bool) -> None:
+    """旁路采集 AI 调用统计（token 用量/耗时/成功与否），喂给调试台 AI 仪表盘。
+
+    解析 OpenAI Chat Completions 响应的 usage.prompt_tokens / completion_tokens。
+    采集失败静默降级，绝不影响主请求流程。
+    """
+    try:
+        from workers.diagnostics.debug_console.ai_stats_collector import AIStatsCollector
+        collector = AIStatsCollector.instance()
+        prompt_tokens = 0
+        completion_tokens = 0
+        if isinstance(data, dict):
+            usage = data.get("usage") or {}
+            prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+            completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+        collector.record_call(
+            model=model or "unknown",
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            duration_ms=elapsed_ms,
+            success=success,
+        )
+    except Exception:
+        # 统计采集失败不影响 AI 调用主流程
+        pass
+
+
 def monitored_api_post(
     api_config: dict,
     payload: dict,
@@ -285,6 +312,8 @@ def _api_post(
                     data = resp.json()
                     content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
                     resp_summary = f"响应长度:{len(content)}字符" if content else ""
+                    # ★ AI 统计采集：补采 usage token 供调试台 AI 仪表盘
+                    _collect_ai_stats(data, model, elapsed, success=True)
                 except Exception:
                     resp_summary = ""
                 mgr.log_api_result(
@@ -301,6 +330,7 @@ def _api_post(
                     err_text = str(resp.json())[:300]
                 except Exception:
                     err_text = resp.text[:300]
+                _collect_ai_stats(None, model, elapsed, success=False)
                 mgr.log_api_result(
                     endpoint=endpoint,
                     method="POST",

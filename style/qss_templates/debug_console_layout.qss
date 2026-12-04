@@ -1,0 +1,208 @@
+/* ============================================
+   调试控制台 V2 — 布局（标签栏 / 三栏 / 各面板容器 / 详情）
+   ============================================ */
+
+/* ── 标题栏内元素 ── */
+#debugConsolePanel #debugConsoleTag {
+    color: @muted@;
+    background: transparent;
+    padding-left: 10px;
+}
+
+#debugConsolePanel #debugTitleMenuBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: @text@;
+    font-size: 9pt;
+    padding: 2px 10px;
+}
+
+#debugConsolePanel #debugTitleMenuBtn:hover {
+    background-color: @overlay@;
+}
+
+/* ── 胶囊标签栏 ── */
+#debugConsolePanel #debugTabBar {
+    background-color: @base@;
+    border-bottom: 1px solid @border@;
+}
+
+#debugConsolePanel #debugTabBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: @subtext@;
+    font-size: 9pt;
+    padding: 0 14px;
+}
+
+#debugConsolePanel #debugTabBtn:hover {
+    background-color: @overlay@;
+    color: @text@;
+}
+
+#debugConsolePanel #debugTabBtn:checked {
+    background-color: @selected_bg@;
+    border: 1px solid @accent_blue@;
+    color: @accent_blue@;
+}
+
+/* ── 三栏 ── */
+#debugConsolePanel #debugMainSplitter::handle {
+    background-color: @border@;
+    width: 1px;
+}
+
+#debugConsolePanel #debugMainSplitter::handle:hover {
+    background-color: @accent_blue@;
+}
+
+#debugConsolePanel #debugMonitorTreePane,
+#debugConsolePanel #debugDetailPane {
+    background-color: @mantle@;
+}
+
+#debugConsolePanel #debugCenterStack {
+    background-color: @base@;
+}
+
+/* ── 面板标题行（各栏通用） ── */
+#debugConsolePanel #debugPanelHeader {
+    background-color: @mantle@;
+    border-bottom: 1px solid @border@;
+}
+
+#debugConsolePanel #debugPanelHeaderTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPanelHeaderSub {
+    color: @muted@;
+    background: transparent;
+}
+
+/* ── 监视树 ── */
+#debugConsolePanel #debugMonitorTree {
+    background-color: transparent;
+    border: none;
+    outline: none;
+    color: @text@;
+}
+
+#debugConsolePanel #debugMonitorTree::item {
+    padding: 2px 4px;
+    border-radius: 4px;
+}
+
+#debugConsolePanel #debugMonitorTree::item:hover {
+    background-color: @overlay@;
+}
+
+#debugConsolePanel #debugMonitorTree::item:selected {
+    background-color: @selected_bg@;
+    color: @accent_blue@;
+}
+
+/* ── 日志列表 ── */
+#debugConsolePanel #debugLogList {
+    background-color: @base@;
+    border: none;
+    outline: none;
+}
+
+#debugConsolePanel #debugLogList::item {
+    border: none;
+}
+
+/* ── LIVE ── */
+#debugConsolePanel #debugLiveLbl {
+    color: @accent_green@;
+    background: transparent;
+}
+
+/* ── 空状态 ── */
+#debugConsolePanel #debugEmptyTitle {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugEmptySub {
+    color: @muted@;
+    background: transparent;
+}
+
+/* ── 详情栏 ── */
+#debugConsolePanel #debugDetailBody {
+    background-color: transparent;
+}
+
+#debugConsolePanel #debugDetailScroll {
+    background-color: transparent;
+    border: none;
+}
+
+#debugConsolePanel #debugDetailLevel {
+    background: transparent;
+}
+
+#debugConsolePanel #debugDetailFieldKey {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugDetailFieldValue {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugDetailMsg {
+    color: @text@;
+    background-color: @surface@;
+    border-radius: 5px;
+    padding: 8px;
+}
+
+/* ── 调用上下文卡片 ── */
+#debugConsolePanel #debugContextCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 5px;
+}
+
+#debugConsolePanel #debugContextNum {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugContextName {
+    color: @subtext@;
+    background: transparent;
+}
+
+/* ── 折叠条 ── */
+#debugConsolePanel #debugCollapsedBar {
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid @border@;
+    color: @subtext@;
+    font-size: 9pt;
+}
+
+#debugConsolePanel #debugCollapsedBar:hover {
+    color: @accent_blue@;
+}
+
+/* ── 监视页 / 命令参考页 ── */
+#debugConsolePanel #debugMonitoringView,
+#debugConsolePanel #debugCommandReference,
+#debugConsolePanel #debugAIDashboard {
+    background-color: @base@;
+}
+
+#debugConsolePanel #debugDashboardScroll,
+#debugConsolePanel #debugDashboardBody {
+    background-color: transparent;
+    border: none;
+}

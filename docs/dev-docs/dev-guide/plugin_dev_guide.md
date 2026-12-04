@@ -3073,9 +3073,20 @@ def _on_analysis_finished(self, result: dict):
 2. 标题栏「调试 ▼」→ ⚙ **调试模式设置**
 3. 开启总开关 + 需要的监视项（5 项独立开关）
 4. 日志区中带 `[VAR]` / `[FUNC]` / `[PLUGIN]` / `[API]` / `[AI]` 标签的条目即为监视日志
-5. 工具栏下方显示蓝色监视指示条「🔍 监视中: ■变量 ■API ...」
+5. 调试台 V2 为三栏布局（监视目标树 / 日志输出 / 日志详情）+ 三标签页（日志 / 监视 / 命令参考），监视日志点击后右侧详情面板展示级别/时间/来源/消息
 
 > **快捷键**：调试台命令 `monitor:all` → 一键开启全部 5 项监视
+
+#### 4.17.5 调试台 V2 结构（v6.9.0+）
+
+调试台已升级为独立三栏控制台窗口，新增以下能力，插件开发者无需改动：
+
+- **全局三栏**：左侧监视目标树 + 中间内容区（日志 / 监视 / 命令参考 三标签切换）+ 右侧详情，左右栏恒定不随标签消失。
+- **结构化日志**：内部 `LogEntry`（time/level/source/target/raw），右侧详情面板与结构化导出（JSON/CSV）直接读取；`LogManager.log()` 新增可选 `source`/`target` 参数（向后兼容，插件侧无需感知）；消息形如 `[VAR] xxx` / `[API] /path` 时会自动解析来源与目标名。
+- **监视目标树**：按变量/函数/插件/API/AI 分类聚合监视日志，目标右侧显示最新值/耗时；用户可添加规则（过滤+高亮），持久化于 `config/debug_console.json`。点击分类切换中栏专属视图。
+- **AI 仪表盘**：AI 分类页提供调用次数 / Token 总量 / 平均延迟 / 成功率指标卡，以及 Token 构成甜甜圈图、耗时构成堆叠条、调用时间线与调用记录表；数据由 `monitored_api_post()` 自动旁路采集并落盘 `config/debug_ai_stats.json`。
+- **会话配置**：可保存/恢复/删除命名会话（UI 状态 + 监视规则，不含日志正文）。
+- **面板形态**：导出/配置/主题/历史/级别筛选/搜索/监视目标管理均为锚定在触发按钮下方的下拉浮层。
 
 ---
 
@@ -3091,10 +3102,10 @@ def _on_analysis_finished(self, result: dict):
 
 | 自动记录项 | 触发时机 | 日志示例 |
 |-----------|---------|---------|
-| 插件加载 | `PluginInfo.enable()` | `[CRON] ▶ plugin·my_timer → ok` |
-| 插件卸载 | `PluginInfo.disable()` | `[CRON] ▶ plugin·my_timer → disabled` |
-| API 调用 | `monitored_api_post()` | `[CRON] ✓ api·speech_writer → ok (567ms)` |
-| AI 调用 | `PluginSafeAPI.call_ai()` | `[CRON] ✅ ai·call_ai → ok (3456ms)` |
+| 插件加载 | `PluginInfo.enable()` | `[CRON] [ON] plugin·my_timer → ok` |
+| 插件卸载 | `PluginInfo.disable()` | `[CRON] [ON] plugin·my_timer → disabled` |
+| API 调用 | `monitored_api_post()` | `[CRON] [OK] api·speech_writer → ok (567ms)` |
+| AI 调用 | `PluginSafeAPI.call_ai()` | `[CRON] [OK] ai·call_ai → ok (3456ms)` |
 
 > **零改动**：以上四项全自动生效。`plugin_manager/__init__.py`、`api_helper.py`、`plugin_api.py` 源文件均未修改。
 
@@ -6152,10 +6163,10 @@ StarDebate v2.6.0 起内置**起居注 (ActivityChronicle)** 自动活动日志�
 
 1. 打开 `docs/log/debug_*.log` 日志文件
 2. 搜索 `[CRON]` 标签查看所有活动记录：
-   - `[CRON] ▶ plugin·xxx → ok` — 插件加载/卸载
-   - `[CRON] ✓ api·xxx → ok (ms)` — API 调用
-   - `[CRON] ✅ ai·xxx → ok (ms)` — AI 调用
-   - `[CRON] ❌ feature·xxx → failed (ms): detail` — 失败操作
+   - `[CRON] [ON] plugin·xxx → ok` — 插件加载/卸载
+   - `[CRON] [OK] api·xxx → ok (ms)` — API 调用
+   - `[CRON] [OK] ai·xxx → ok (ms)` — AI 调用
+   - `[CRON] [ERR] feature·xxx → failed (ms): detail` — 失败操作
 3. 起居注自动生效，**插件无需任何代码修改**
 4. 完整说明见 `docs/log/起居注说明.md`
 
