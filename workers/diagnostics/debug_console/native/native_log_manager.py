@@ -52,11 +52,19 @@ DEFAULT_CONFIG = {
         "unraisablehook": True,
         "audithook": True,
         "gc_callbacks": True,
-        "c_exception_profile": True,
+        "c_exception_profile": False,
     },
     "throttle": {
         "enable": True,
         "max_per_second_per_category": 50,
+    },
+    # 审计事件去重窗口（秒）：同一 (事件, 首参) 窗口内只记一条。
+    # 0 = 关闭去重。防止轮询式文件读取把 [NATIVE] [audit] 刷屏。
+    "audit_dedup_seconds": 10,
+    # 审计排除规则：events = 事件名列表，path_prefixes = 路径前缀列表（open 事件）
+    "audit_exclude": {
+        "events": [],
+        "path_prefixes": [],
     },
 }
 
@@ -210,7 +218,7 @@ class NativeEventManager:
             return dict(DEFAULT_CONFIG)
 
     def _merge_config(self, cfg: dict) -> dict:
-        """递归合并用户配置与默认配置。"""
+        """递归合并用户配置与默认配置（保留默认项中未登记的扩展键）。"""
         result = {}
         for key, default_val in DEFAULT_CONFIG.items():
             if key in cfg:
@@ -222,6 +230,11 @@ class NativeEventManager:
                     result[key] = cfg[key]
             else:
                 result[key] = default_val
+        # 用户配置里存在、但 DEFAULT_CONFIG 未登记的键：原样保留。
+        # 否则 audit_exclude 这类后加的键会被静默丢弃（曾导致 WebEngine 排除失效）。
+        for key, user_val in cfg.items():
+            if key not in result:
+                result[key] = user_val
         return result
 
     def _save_config(self, cfg: dict = None):

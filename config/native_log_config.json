@@ -19,6 +19,7 @@
         "enable": true,
         "max_per_second_per_category": 50
     },
+    "audit_dedup_seconds": 10,
     "audit_exclude": {
         "events": [],
         "path_prefixes": [
