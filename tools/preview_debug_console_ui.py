@@ -12,6 +12,12 @@ AI 仪表盘 / 命令参考 / 导出 / 级别筛选 / 历史 / toast）。
     - 窗口移到屏幕外 (-4000,-4000)，不干扰桌面。
 """
 
+TOOL_META = {
+    "cmd": "dcshot",
+    "desc": "调试台界面预览截图",
+    "timeout": 180,
+}
+
 import os
 import sys
 
@@ -33,6 +39,8 @@ os.makedirs(OUT, exist_ok=True)
 
 from workers.diagnostics.debug_console.debug_console_window import DebugConsoleWindow
 from workers.diagnostics.debug_console.ai_stats_collector import AIStatsCollector
+
+AIStatsCollector.use_ephemeral_instance()
 
 w = DebugConsoleWindow(None)
 w.resize(1180, 820)
@@ -68,7 +76,7 @@ app.processEvents()
 
 def shot(name: str, keep_toast: bool = False):
     if not keep_toast:
-        w._toast.hide()
+        w._hide_toast()
     for _ in range(3):
         app.processEvents()
     w.grab().save(os.path.join(OUT, name))

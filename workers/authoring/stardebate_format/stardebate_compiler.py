@@ -19,12 +19,67 @@ import uuid
 from typing import Optional
 
 # ── 加密库 ──────────────────────────────────────────────────────────────
+# AES-256-GCM 有两个等价入口：
+#   1. cryptography.hazmat.primitives.ciphers.aead.AESGCM（首选）
+#   2. Cipher(AES, GCM) 手工组装（兜底）
+# 兜底存在的原因：EXE 引导器把 workers/ 整目录排除在 PyInstaller 分析之外，
+# 只能靠 hiddenimports 白名单收录 cryptography 子模块；一旦漏收 ciphers.aead，
+# EXE 版就会出现 “编辑器管理器未初始化”（v6.8.0-beta.2 事故）。
+# Cipher + modes.GCM <-> AESGCM 密文完全一致（nonce + 密文 + tag16），文件格式不受影响。
 try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    _HAS_CRYPTO = True
 except ImportError:
-    _HAS_CRYPTO = False
     AESGCM = None
+
+try:
+    from cryptography.hazmat.primitives.ciphers import (
+        Cipher as _Cipher,
+        algorithms as _algorithms,
+        modes as _modes,
+    )
+    _HAS_FALLBACK = True
+except ImportError:
+    _Cipher = _algorithms = _modes = None
+    _HAS_FALLBACK = False
+
+_HAS_CRYPTO = AESGCM is not None or _HAS_FALLBACK
+
+
+class _CompatAESGCM:
+    """``AESGCM`` 的等价实现（Cipher + GCM 手工组装）。
+
+    仅在运行环境缺少 ``cryptography.hazmat.primitives.ciphers.aead``
+    子模块时启用，接口与 ``AESGCM`` 一致：调用方提供 nonce，
+    返回值的末尾 16 字节为认证标签。
+    """
+
+    def __init__(self, key: bytes):
+        self._key = key
+
+    def encrypt(self, nonce: bytes, data: bytes,
+                associated_data: Optional[bytes] = None) -> bytes:
+        if associated_data is not None:
+            raise NotImplementedError("兼容实现不支持 AAD（.stardebate 格式不使用）")
+        encryptor = _Cipher(_algorithms.AES(self._key), _modes.GCM(nonce)).encryptor()
+        return encryptor.update(data) + encryptor.finalize() + encryptor.tag
+
+    def decrypt(self, nonce: bytes, data: bytes,
+                associated_data: Optional[bytes] = None) -> bytes:
+        if associated_data is not None:
+            raise NotImplementedError("兼容实现不支持 AAD（.stardebate 格式不使用）")
+        if len(data) < 16:
+            raise ValueError("密文长度不足，缺少认证标签")
+        ciphertext, tag = data[:-16], data[-16:]
+        decryptor = _Cipher(_algorithms.AES(self._key),
+                            _modes.GCM(nonce, tag)).decryptor()
+        return decryptor.update(ciphertext) + decryptor.finalize()
+
+
+def _make_aesgcm(key: bytes):
+    """构造可用的 AES-256-GCM 实现（优先官方 ``AESGCM``）。"""
+    if AESGCM is not None:
+        return AESGCM(key)
+    return _CompatAESGCM(key)
 
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -113,9 +168,15 @@ class StardebateCompiler:
     def __init__(self):
         if not _HAS_CRYPTO:
             raise ImportError(
-                "加密库未安装。请运行: pip install cryptography\n"
-                ".stardebate 文件格式需要 cryptography 库支持 AES-256-GCM 加密。"
+                ".stardebate 需要 cryptography 的 AES-256-GCM 支持，以下两个入口都不可用：\n"
+                "  cryptography.hazmat.primitives.ciphers.aead.AESGCM\n"
+                "  cryptography.hazmat.primitives.ciphers（Cipher + GCM 兜底）\n"
+                "源码版请运行: pip install cryptography；\n"
+                "EXE 版请检查引导器的 hiddenimports 是否漏了 ciphers.aead。"
             )
+        if AESGCM is None and _HAS_FALLBACK:
+            _monitor('api_watch',
+                     'StardebateCompiler: aead 子模块缺失，改用 Cipher+GCM 兼容实现')
         self._builtin_key: Optional[bytes] = None
 
     # ── 密钥派生 ──────────────────────────────────────────────────────
@@ -142,7 +203,7 @@ class StardebateCompiler:
     @staticmethod
     def _aes_encrypt(key: bytes, plaintext: bytes) -> bytes:
         """AES-256-GCM 加密，返回 nonce(12) + ciphertext + tag(16)"""
-        aesgcm = AESGCM(key)
+        aesgcm = _make_aesgcm(key)
         nonce = os.urandom(12)
         ct = aesgcm.encrypt(nonce, plaintext, None)
         return nonce + ct  # ct 末尾 16 bytes 是 tag
@@ -156,7 +217,7 @@ class StardebateCompiler:
             return None
         nonce = data[:12]
         ct = data[12:]
-        aesgcm = AESGCM(key)
+        aesgcm = _make_aesgcm(key)
         try:
             return aesgcm.decrypt(nonce, ct, None)
         except Exception:

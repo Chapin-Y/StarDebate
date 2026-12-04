@@ -3,7 +3,8 @@
 调试台 V2 的 AI 监视仪表盘数据源：内存聚合 + 落盘保留。
 
 采集：在 api_helper 的 log_api_result 旁路补采响应 usage（prompt/completion tokens），
-     record_call() 实时聚合；定时 / 退出时 flush() 落盘 config/debug_ai_stats.json。
+     record_call() 实时聚合；退出时 flush() 落盘 config/debug_ai_stats.json。
+     UI 预览工具可通过 use_ephemeral_instance() 切换到纯内存实例，避免假数据落盘。
 
 落盘结构：
     {
@@ -33,9 +34,12 @@ class AIStatsCollector:
 
     _instance: Optional["AIStatsCollector"] = None
 
-    def __init__(self, stats_path: str = None):
-        self._stats_path = stats_path or os.path.join(
-            get_resource_root(), "config", "debug_ai_stats.json"
+    def __init__(self, stats_path: str = None, persistent: bool = True):
+        """persistent=False 创建纯内存实例：不读盘、不落盘，供 UI 预览工具隔离假数据。"""
+        self._persistent = persistent
+        self._stats_path = stats_path or (
+            os.path.join(get_resource_root(), "config", "debug_ai_stats.json")
+            if persistent else None
         )
         self._totals = {
             "calls": 0, "success": 0, "failed": 0,
@@ -44,12 +48,19 @@ class AIStatsCollector:
         self._by_model: dict[str, dict] = {}
         self._timeline: list[dict] = []
         self._dirty = False
-        self._load()
+        if self._persistent:
+            self._load()
 
     @classmethod
     def instance(cls) -> "AIStatsCollector":
         if cls._instance is None:
             cls._instance = cls()
+        return cls._instance
+
+    @classmethod
+    def use_ephemeral_instance(cls) -> "AIStatsCollector":
+        """替换为纯内存单例（不读盘、不落盘），供 UI 预览 / 假数据工具隔离使用。"""
+        cls._instance = cls(persistent=False)
         return cls._instance
 
     # ── 持久化 ──────────────────────────────────────────────
@@ -65,7 +76,9 @@ class AIStatsCollector:
             pass
 
     def flush(self) -> bool:
-        """落盘当前统计；返回是否成功。"""
+        """落盘当前统计；返回是否成功。纯内存实例直接返回 False。"""
+        if not self._persistent:
+            return False
         try:
             os.makedirs(os.path.dirname(self._stats_path), exist_ok=True)
             data = {
@@ -137,7 +150,7 @@ class AIStatsCollector:
         }
 
     def reset(self) -> None:
-        """清空统计（含落盘）。"""
+        """清空统计（持久化实例同步落盘，纯内存实例仅清内存）。"""
         self._totals = {
             "calls": 0, "success": 0, "failed": 0,
             "prompt_tokens": 0, "completion_tokens": 0, "duration_ms": 0.0,
@@ -145,4 +158,5 @@ class AIStatsCollector:
         self._by_model = {}
         self._timeline = []
         self._dirty = True
-        self.flush()
+        if self._persistent:
+            self.flush()

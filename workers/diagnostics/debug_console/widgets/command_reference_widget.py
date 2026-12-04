@@ -20,6 +20,7 @@ from PyQt5.QtGui import QFont, QColor, QPainter, QFontMetrics
 
 from components.theme.theme_colors import tc
 from ..command_handler import get_flat_help_list, get_command_tree
+from ..tool_registry import ToolRegistry
 from .debug_ui_kit import section_label, muted_label
 
 CMD_ROLE = Qt.UserRole + 1
@@ -94,6 +95,10 @@ class CommandReferenceWidget(QWidget):
         self.setObjectName("debugCommandReference")
         self._all: list[dict] = []
         self._setup_ui()
+        try:
+            ToolRegistry.instance().changed.connect(self.refresh)
+        except Exception:
+            pass
         self.refresh()
 
     def _setup_ui(self):
@@ -142,7 +147,15 @@ class CommandReferenceWidget(QWidget):
     def refresh(self):
         tree = get_command_tree()
         self._all = get_flat_help_list(tree)
-        self._render(self._all)
+        try:
+            self._all.extend(ToolRegistry.instance().help_entries())
+        except Exception:
+            pass
+        kw = self._search.text().strip() if hasattr(self, "_search") else ""
+        if kw:
+            self._on_filter(kw)
+        else:
+            self._render(self._all)
 
     @staticmethod
     def _infer_cat(entry: dict) -> str:

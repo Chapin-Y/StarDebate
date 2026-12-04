@@ -14,6 +14,12 @@ verify_qss_templates.py — 验证 QSS 模板与原始硬编码文件的一致�
     python tools/verify_qss_templates.py --verbose     # 显示详细 diff
 """
 
+TOOL_META = {
+    "cmd": "qss",
+    "desc": "校验 QSS 模板与硬编码文件一致性",
+    "timeout": 120,
+}
+
 import argparse
 import json
 import os

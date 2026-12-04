@@ -181,17 +181,39 @@
     background: transparent;
 }
 
-/* ── 折叠条 ── */
+/* ── 折叠条（32px 窄条：箭头 + 竖排文字）── */
 #debugConsolePanel #debugCollapsedBar {
     background-color: transparent;
     border: none;
     border-left: 1px solid @border@;
     color: @subtext@;
     font-size: 9pt;
+    padding: 2px 0;
+    text-align: center;
 }
 
 #debugConsolePanel #debugCollapsedBar:hover {
     color: @accent_blue@;
+}
+
+/* ── 日志流页 ── */
+#debugConsolePanel #debugLogStream {
+    background-color: @base@;
+}
+
+#debugConsolePanel #debugLogStreamFile {
+    color: @text@;
+    background-color: transparent;
+}
+
+#debugConsolePanel #debugLogStreamStatus {
+    color: @subtext@;
+    background-color: transparent;
+}
+
+#debugConsolePanel #debugLogStreamList {
+    background-color: transparent;
+    border: none;
 }
 
 /* ── 监视页 / 命令参考页 ── */

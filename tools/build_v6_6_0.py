@@ -1,4 +1,12 @@
 """StarDebate v6.6.0 安装包构建脚本 — Web AI 网页版 + 链式补丁更新器"""
+
+TOOL_META = {
+    "cmd": "build",
+    "desc": "PyInstaller 全量构建安装包",
+    "danger": True,
+    "timeout": 600,
+}
+
 import os, shutil, subprocess, sys, json
 
 ROOT = r"e:\StarDebate"
@@ -118,12 +126,23 @@ HIDDEN_IMPORTS = [
     'ssl', 'threading', 'concurrent', 'concurrent.futures',
     'functools', 'itertools', 'collections', 'uuid', 'socket', 'struct',
     'textwrap', 'sip', 'platform',
+    # 调试台 @工具 指令：tools/*.py 在 EXE 内由 runpy 执行，标准库需显式收集
+    'runpy', 'argparse', 'unittest', 'unittest.mock',
+    'http.server', 'socketserver', 'configparser', 'csv', 'shlex',
+    'ast', 'difflib', 'filecmp', 'statistics', 'tempfile',
+    'glob', 'fnmatch', 'webbrowser', 'pdb',
     'multiprocessing', 'multiprocessing.queues',
     'multiprocessing.synchronize', 'multiprocessing.managers',
     'xml', 'xml.parsers.expat',
     'cryptography', 'cryptography.fernet',
     'cryptography.hazmat', 'cryptography.hazmat.primitives',
     'cryptography.hazmat.primitives.kdf.pbkdf2',
+    # .stardebate AES-256-GCM；EXCLUDES 排掉了 workers/*，不显式声明就会被漏收，
+    # 导致 EXE 版 ".stardebate 编辑器管理器未初始化"
+    'cryptography.hazmat.primitives.ciphers',
+    'cryptography.hazmat.primitives.ciphers.aead',
+    'cryptography.hazmat.primitives.ciphers.algorithms',
+    'cryptography.hazmat.primitives.ciphers.modes',
     'cryptography.hazmat.backends',
     'cryptography.hazmat.backends.default_backend',
     'imghdr',

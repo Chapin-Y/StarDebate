@@ -30,6 +30,21 @@ import os
 import json
 import multiprocessing
 
+# ── ★ 调试台 tools 指令入口（必须早于 Qt / 日志服务 / 窗口初始化）─────
+#    源码版: python StarDebate.py --run-tool tools/xxx.py [args...]
+#    EXE 版: StarDebate.exe --run-tool tools\xxx.py [args...]
+#    boot.py 原样透传 sys.argv，因此旧引导器也能直接使用该入口。
+if "--run-tool" in sys.argv:
+    multiprocessing.freeze_support()
+    try:
+        from tool_runtime import run_tool_cli
+        sys.exit(run_tool_cli(sys.argv))
+    except SystemExit:
+        raise
+    except BaseException as _tool_boot_err:
+        sys.stderr.write(f"[tool] 启动失败: {_tool_boot_err}\n")
+        sys.exit(1)
+
 # ── ★ 定向屏蔽 libpng iCCP 控制台噪声 ───────────────────────────────
 # 现象：启动时约 30 行 "libpng warning: iCCP: known incorrect sRGB profile"。
 # 根因（已取证）：全部发生在启动横幅淡入的 processEvents 重绘期，由 Qt/Windows

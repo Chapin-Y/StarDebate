@@ -17,9 +17,11 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
+from qfluentwidgets import SwitchButton
+
 from components.theme.theme_colors import tc
 from ...session_manager import SessionManager
-from ..debug_ui_kit import AnchorPanel, StarToggle, section_label, muted_label, hline
+from ..debug_ui_kit import AnchorPanel, section_label, muted_label, hline
 
 
 class SessionPanel(AnchorPanel):
@@ -44,13 +46,16 @@ class SessionPanel(AnchorPanel):
         lay.addWidget(section_label("会话配置管理", 12))
         lay.addWidget(hline())
 
-        # 自动保存
+        # 自动保存（Fluent SwitchButton）
         auto_row = QHBoxLayout()
         auto_row.setSpacing(8)
         auto_row.addWidget(muted_label("自动保存"))
         auto_row.addStretch()
-        self._toggle = StarToggle(True)
-        self._toggle.toggled.connect(self.auto_save_changed.emit)
+        self._toggle = SwitchButton()
+        self._toggle.setOnText("自动保存")
+        self._toggle.setOffText("自动保存")
+        self._toggle.setChecked(True)
+        self._toggle.checkedChanged.connect(self.auto_save_changed.emit)
         auto_row.addWidget(self._toggle)
         lay.addLayout(auto_row)
 

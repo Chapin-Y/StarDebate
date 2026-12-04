@@ -267,8 +267,8 @@ class StarToggle(QWidget):
             track = QColor(tc("toggle_off"))
         p.fillPath(path, track)
 
-        # 圆点
-        knob_c = QColor("#FFFFFF") if self._checked else QColor(tc("subtext"))
+        # 圆点：两态均为白色（设计稿一致），仅轨道颜色区分开关
+        knob_c = QColor("#FFFFFF")
         kr = QRectF(self._knob_pos, (self.H - self._knob) / 2, self._knob, self._knob)
         p.setPen(Qt.NoPen)
         p.setBrush(knob_c)

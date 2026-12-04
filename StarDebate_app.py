@@ -1488,6 +1488,13 @@ class StarDebateApp(
         except Exception:
             pass
 
+        # ── 落盘 AI 调用统计（调试台未打开时也保留跨会话统计）──
+        try:
+            from workers.diagnostics.debug_console.ai_stats_collector import AIStatsCollector
+            AIStatsCollector.instance().flush()
+        except Exception:
+            pass
+
         # ── 13. 通知 LogService 正常退出 ──────────────────────
         try:
             if hasattr(self, '_log_client') and self._log_client:

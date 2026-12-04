@@ -11,6 +11,7 @@ build/
 .codebuddy/
 .codegraph/
 .qoder/
+.qoder-credits
 .reasonix/
 .idea/
 .vscode/
@@ -55,6 +56,12 @@ github_pages/
 docs/dev-docs/log/
 docs/dev-docs/Skill/
 docs/log/debug_*.log
+docs/log/native.db
+
+# ── Runtime data (PyQtWebEngine 等随机器安装，体积大) ──
+data/
+debug_ai_stats.json
+config/debug_ai_stats.json
 
 # ── HarmonyOS sub-project (separate repo) ────────
 HarmonyApp/

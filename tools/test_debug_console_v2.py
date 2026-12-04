@@ -10,6 +10,12 @@
     - AI 统计落盘回读
 """
 
+TOOL_META = {
+    "cmd": "dc",
+    "desc": "调试台 V2 冒烟测试",
+    "timeout": 120,
+}
+
 import os
 import sys
 import json

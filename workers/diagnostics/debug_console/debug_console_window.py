@@ -2,7 +2,7 @@
 
 参考设计稿结构：
     标题栏（图标 + 调试 ▼ | CONSOLE | 窗口按钮）
-    胶囊标签栏（日志 / 监视 / 命令参考 + 右侧 Ctrl+1/2/3）
+    胶囊标签栏（调试 / 日志 / 监视 / 命令参考 + 右侧 Ctrl+1/2/3/4）
     工具栏（清空 | 暂停 | 自动滚动 toggle | 级别 | 搜索框 | 导出 | 配置）
     ┌──────────────────────────────────────────────┐
     │ 监视目标树 │ 中栏内容(QStackedWidget) │ 日志详情 │   ← 全局恒定
@@ -30,6 +30,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QEvent
 from PyQt5.QtGui import QFont, QKeyEvent, QIcon
 
+from qfluentwidgets import InfoBar, InfoBarPosition, SwitchButton
+
 from components.theme.theme_colors import tc, refresh
 from components.widgets.title_bar import TitleBar
 from components.resources.res_path import get_resource_root
@@ -39,6 +41,8 @@ from . import ui_metrics as M
 from .log_manager import LogManager
 from .log_entry import LogEntry
 from .command_handler import CommandHandler
+from .tool_registry import ToolRegistry
+from .tool_runner import ToolRunner
 from .suggest_popup import SuggestPopup
 from .debug_monitor_manager import DebugMonitorManager, MONITOR_TYPES, MONITOR_LABELS
 from .debug_mode_dialog import DebugModeDialog
@@ -47,11 +51,11 @@ from .ai_stats_collector import AIStatsCollector
 from .session_manager import SessionManager
 
 from .widgets import (
-    MonitorTreeWidget, LogOutputWidget, LogDetailWidget,
+    MonitorTreeWidget, LogOutputWidget, LogStreamWidget, LogDetailWidget,
     MonitoringView, AIDashboardWidget, CommandReferenceWidget,
 )
 from .widgets.debug_ui_kit import (
-    icon, StarToggle, ToastBar, StatusDot, LEVEL_COLOR_KEY,
+    icon, StatusDot, LEVEL_COLOR_KEY,
 )
 from .widgets.panels import (
     ExportPanel, SessionPanel, ThemePanel, CommandHistoryPanel,
@@ -66,7 +70,7 @@ _QSS_TEMPLATES = (
     "title_bar.qss",
 )
 
-_TAB_NAMES = ["日志", "监视", "命令参考"]
+_TAB_NAMES = ["调试", "日志", "监视", "命令参考"]
 
 
 def render_debug_console_qss(root: str, theme_dir: str) -> str:
@@ -143,6 +147,15 @@ class DebugConsoleWindow(QDialog):
         self._session_mgr = SessionManager.instance()
 
         self._cmd_handler = CommandHandler()
+        self._tool_registry = ToolRegistry.instance()
+        self._tool_registry.reset()  # 每次打开调试台都需重新 @scan
+        self._tool_runner = ToolRunner(self)
+        self._cmd_handler.bind_tools(
+            self._tool_registry, self._tool_runner, self._confirm_tool_execution)
+        self._tool_runner.started.connect(self._on_tool_started)
+        self._tool_runner.output.connect(self._on_tool_output)
+        self._tool_runner.finished.connect(self._on_tool_finished)
+        self._tool_runner.failed.connect(self._on_tool_failed)
         self._refresh_plugin_commands()
 
         # ── 状态 ──
@@ -206,7 +219,11 @@ class DebugConsoleWindow(QDialog):
         self._log_output = LogOutputWidget(self._log_mgr)
         self._log_output.entry_selected.connect(self._on_log_selected)
         self._log_output.count_changed.connect(lambda _: self._update_statusbar())
-        self._stack.addWidget(self._log_output)
+        self._stack.addWidget(self._log_output)  # page 0 调试
+
+        self._log_stream = LogStreamWidget()
+        self._log_stream.count_changed.connect(lambda _: self._update_statusbar())
+        self._stack.addWidget(self._log_stream)  # page 1 日志
 
         self._monitor_view = MonitoringView(self._watch_registry, self._log_mgr)
         self._stack.addWidget(self._monitor_view)
@@ -226,15 +243,15 @@ class DebugConsoleWindow(QDialog):
         self._splitter.setSizes([M.LEFT_W, M.WINDOW_W - M.LEFT_W - M.RIGHT_W, M.RIGHT_W])
         root.addWidget(self._splitter, 1)
 
+        # InfoBar 覆盖层：独立于 splitter 的普通 QWidget，避免被当成第 4 个窗格
+        self._toast_host = QWidget(self)
+        self._toast_host.setObjectName("debugToastHost")
+        self._toast_host.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._toast_host.raise_()
+        self._toast_host.hide()
+
         root.addWidget(self._build_command_bar())
         root.addWidget(self._build_statusbar())
-
-        # toast（浮在窗口顶部中央）
-        self._toast = ToastBar(self)
-        self._toast.setFixedWidth(560)
-        self._toast_timer = QTimer(self)
-        self._toast_timer.setSingleShot(True)
-        self._toast_timer.timeout.connect(self._toast.hide)
 
         # 监视数据刷新防抖：日志涌入时只在静默后聚合一次
         self._monitor_debounce = QTimer(self)
@@ -275,7 +292,7 @@ class DebugConsoleWindow(QDialog):
         lay.setSpacing(6)
 
         self._tab_buttons: list[_TabButton] = []
-        prefixes = ["▤", "+", ">"]
+        prefixes = ["▤", "≡", "+", ">"]
         for i, name in enumerate(_TAB_NAMES):
             btn = _TabButton(f"{prefixes[i]}  {name}")
             btn.clicked.connect(lambda _=False, idx=i: self._switch_tab(idx))
@@ -284,7 +301,7 @@ class DebugConsoleWindow(QDialog):
         self._tab_buttons[0].setChecked(True)
 
         lay.addStretch()
-        hint = QLabel("Ctrl+1 / 2 / 3  切换")
+        hint = QLabel("Ctrl+1 / 2 / 3 / 4  切换")
         hint.setObjectName("debugMutedHint")
         hint.setFont(QFont("Consolas", 8))
         lay.addWidget(hint)
@@ -318,14 +335,13 @@ class DebugConsoleWindow(QDialog):
         lay.addWidget(self._btn_pause)
 
         lay.addSpacing(4)
-        # 自动滚动 toggle
-        self._toggle_auto = StarToggle(True)
-        self._toggle_auto.toggled.connect(self._on_auto_scroll)
+        # 自动滚动开关（Fluent SwitchButton，文字由控件自带）
+        self._toggle_auto = SwitchButton()
+        self._toggle_auto.setOnText("自动滚动")
+        self._toggle_auto.setOffText("自动滚动")
+        self._toggle_auto.setChecked(True)
+        self._toggle_auto.checkedChanged.connect(self._on_auto_scroll)
         lay.addWidget(self._toggle_auto)
-        auto_lbl = QLabel("自动滚动")
-        auto_lbl.setObjectName("debugToolText")
-        auto_lbl.setFont(QFont("Microsoft YaHei", 9))
-        lay.addWidget(auto_lbl)
 
         lay.addSpacing(8)
         # 级别下拉（胶囊）
@@ -407,7 +423,7 @@ class DebugConsoleWindow(QDialog):
 
         self._cmd_input = QLineEdit()
         self._cmd_input.setObjectName("debugConsoleInput")
-        self._cmd_input.setPlaceholderText("输入命令，Tab 补全 · ↑↓ 历史")
+        self._cmd_input.setPlaceholderText("输入命令，Tab 补全 · @ 工具 · ↑↓ 历史")
         self._cmd_input.setFont(QFont("Consolas", 10))
         self._cmd_input.setFixedHeight(M.CMD_INPUT_H)
         self._cmd_input.returnPressed.connect(self._on_execute_command)
@@ -424,7 +440,7 @@ class DebugConsoleWindow(QDialog):
         self._btn_execute.setIcon(icon("debug_play.svg", 12))
         self._btn_execute.setFixedHeight(M.CMD_BTN_H)
         self._btn_execute.setMinimumWidth(84)
-        self._btn_execute.clicked.connect(self._on_execute_command)
+        self._btn_execute.clicked.connect(self._on_execute_clicked)
         lay2.addWidget(self._btn_execute)
 
         return bar
@@ -516,6 +532,12 @@ class DebugConsoleWindow(QDialog):
 
     def _load_style(self):
         refresh()
+        # 同步 Fluent 主题，使 InfoBar 跟随项目明暗模式与强调色
+        try:
+            from workers.shell.settings.fluent.theme_bridge import apply_theme
+            apply_theme()
+        except Exception:
+            pass
         qss = render_debug_console_qss(get_resource_root(), self._get_theme_dir())
         if qss:
             self.setStyleSheet(qss)
@@ -525,7 +547,11 @@ class DebugConsoleWindow(QDialog):
         self._btn_export.setIcon(icon("export.svg", 14))
         self._btn_config.setIcon(icon("debug_config.svg", 14))
         self._btn_history.setIcon(icon("debug_history.svg", 13))
-        self._btn_execute.setIcon(icon("debug_play.svg", 12))
+        self._btn_execute.setIcon(icon(
+            "cross.svg" if self._tool_runner.is_running() else "debug_play.svg", 12))
+        # 补全浮层是独立顶层窗口，不会继承主窗口 QSS，需单独重渲染
+        if hasattr(self, "_suggest_popup"):
+            self._suggest_popup.refresh_theme()
 
     # ═══════════════════════════════════════════════════
     #  标签 / 栏切换
@@ -544,18 +570,28 @@ class DebugConsoleWindow(QDialog):
             else:
                 self._log_detail.show_plain("日志详情", "选中一条日志查看详情")
         elif idx == 1:
+            # 日志页：右栏显示文件信息，不占据调试页的日志详情
+            self._log_detail.show_plain(
+                "日志详情", "日志页实时尾随 .log 文件；点击「切换文件」选择其他日志")
+        elif idx == 2:
             self._monitor_view.show_overview()
             self._refresh_monitor_data()
             self._log_detail.show_plain(
                 "监视详情", "点击左侧分类或目标查看该类别的最新值、命中次数与耗时")
-        elif idx == 2:
+        elif idx == 3:
             self._cmd_ref.refresh()
             self._log_detail.show_plain("命令参考", "点击任意命令查看说明与用法")
+        # 调试页专属按钮：日志页（文件视图）下置灰
+        debug_only = idx != 1
+        self._btn_clear.setEnabled(debug_only)
+        self._btn_level.setEnabled(debug_only)
+        self._btn_export.setEnabled(debug_only)
+        self._update_statusbar()
 
     def _on_category_selected(self, cat: str):
         # 点击分类 → 切到「监视」标签并显示该类视图
-        if self._current_tab != 1:
-            self._switch_tab(1)
+        if self._current_tab != 2:
+            self._switch_tab(2)
         self._refresh_monitor_data()
         self._monitor_view.show_category(cat)
         label = MONITOR_LABELS.get(cat + "_watch", cat)
@@ -577,8 +613,8 @@ class DebugConsoleWindow(QDialog):
                 f"点击左侧具体目标可查看最新值与耗时。")
 
     def _on_target_selected(self, cat: str, name: str):
-        if self._current_tab != 1:
-            self._switch_tab(1)
+        if self._current_tab != 2:
+            self._switch_tab(2)
         agg = self._refresh_monitor_data()
         data = agg.get("categories", {}).get(cat, {}).get("targets", {}).get(name, {})
         self._log_detail.show_monitor(cat, name, data)
@@ -626,6 +662,8 @@ class DebugConsoleWindow(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _on_clear(self):
+        if self._current_tab == 1:
+            return  # 日志页是文件视图，不可清空
         self._log_output.clear()
         self._log_mgr.info("日志显示区已清空")
 
@@ -634,7 +672,10 @@ class DebugConsoleWindow(QDialog):
         self._btn_pause.setText("继续" if checked else "暂停")
         self._btn_pause.setIcon(
             icon("debug_play.svg" if checked else "debug_pause.svg", 14))
-        self._log_output.set_paused(checked)
+        if self._current_tab == 1:
+            self._log_stream.set_paused(checked)
+        else:
+            self._log_output.set_paused(checked)
         if checked:
             self._log_mgr.info("日志刷新已暂停")
             self._status_run.setText("已暂停")
@@ -646,7 +687,10 @@ class DebugConsoleWindow(QDialog):
             self._status_dot.set_color("accent_green")
 
     def _on_auto_scroll(self, on: bool):
-        self._log_output.set_auto_scroll(on)
+        if self._current_tab == 1:
+            self._log_stream.set_auto_scroll(on)
+        else:
+            self._log_output.set_auto_scroll(on)
         # ★ 自动滚动 toast（STATE 15）：复用顶部 toast
         self._show_toast(
             f"自动滚动已{'开启' if on else '关闭'}",
@@ -655,7 +699,10 @@ class DebugConsoleWindow(QDialog):
 
     def _on_search_text(self, text: str):
         kw = text.strip()
-        if self._current_tab == 0:
+        if self._current_tab == 1:
+            self._log_stream.set_search(kw)
+            self._status_saved.setText(f"日志流搜索 {kw}" if kw else "")
+        elif self._current_tab == 0:
             n = self._log_output.set_search(kw)
             if kw:
                 self._status_saved.setText(f"搜索 {kw} · {n} 处")
@@ -710,6 +757,7 @@ class DebugConsoleWindow(QDialog):
         self._panels["watch"].rules_changed.connect(self._refresh_monitor_data)
 
     def _show_panel(self, name: str, anchor: QWidget):
+        self._ensure_panels()
         for n, p in self._panels.items():
             if n != name:
                 p.hide()
@@ -809,10 +857,24 @@ class DebugConsoleWindow(QDialog):
     #  命令执行
     # ═══════════════════════════════════════════════════
 
+    def _on_execute_clicked(self):
+        """执行按钮：运行中变为取消。"""
+        if self._tool_runner.is_running():
+            name = self._tool_runner.current_name
+            self._tool_runner.cancel()
+            self._show_toast(f"正在取消 @{name}", "", ok=False)
+            return
+        self._on_execute_command()
+
     def _on_execute_command(self):
         self._suggest_popup.hide()
         cmd_line = self._cmd_input.text().strip()
         if not cmd_line:
+            return
+        is_tool_cmd = cmd_line.startswith("@")
+        if is_tool_cmd and self._tool_runner.is_running():
+            self._log_mgr.warn(
+                f"工具 @{self._tool_runner.current_name} 正在运行，先取消或等待完成")
             return
         self._cmd_input.clear()
         self._cmd_handler.add_history(cmd_line)
@@ -826,14 +888,35 @@ class DebugConsoleWindow(QDialog):
         success = self._cmd_handler.execute(
             cmd_line, log_fn=self._cmd_log_fn, mw=self._main_window)
         elapsed = (time.perf_counter() - t0) * 1000
+        # 异步工具已接管进度条 / 按钮状态，由 finished 信号恢复
+        if self._tool_runner.is_running():
+            return
         QTimer.singleShot(max(300 - int(elapsed), 0),
                           lambda: self._cmd_progress.setVisible(False))
+        # @ 指令的结果由 handler / runner 自己写入日志，不再重复 toast
+        if is_tool_cmd:
+            return
         if success:
             self._show_toast(f"{cmd_line} 执行完成", f"耗时 {elapsed:.0f}ms", ok=True)
         else:
             self._show_toast(f"{cmd_line} 执行失败", f"耗时 {elapsed:.0f}ms", ok=False)
 
     def _cmd_log_fn(self, level: str, message: str):
+        if message.startswith("[TOOL"):
+            lvl = level.upper()
+            target = ""
+            if message.startswith("[TOOL @"):
+                target = message[len("[TOOL "):].split("]", 1)[0]
+            if lvl == "ERROR":
+                self._log_mgr.error(message, source="TOOL", target=target)
+            elif lvl == "WARN":
+                self._log_mgr.warn(message, source="TOOL", target=target)
+            elif lvl == "DEBUG":
+                self._log_mgr.debug(message, source="TOOL", target=target)
+            else:
+                self._log_mgr.info(message, source="TOOL", target=target)
+            return
+
         if level == "__CLEAR__":
             self._log_output.clear()
         elif level == "__LEVEL__":
@@ -851,6 +934,80 @@ class DebugConsoleWindow(QDialog):
                 getattr(self._log_mgr, lvl.lower(), self._log_mgr.info)(message)
             else:
                 self._log_mgr.info(message)
+
+    # ── tools 执行回调 ────────────────────────────────────────
+
+    def _confirm_tool_execution(self, tool, args: str) -> bool:
+        """危险脚本二次确认。"""
+        message = (
+            f"脚本: {tool.path}\n"
+            f"参数: {args or '（无）'}\n\n"
+            f"{tool.desc}\n\n"
+            "该脚本可能改写工程文件或执行不可逆操作，确认执行？"
+        )
+        return CustomDialog.confirm(
+            self, "执行危险工具", message,
+            ok_text="确认执行", cancel_text="取消",
+        )
+
+    def _on_tool_started(self, name: str, cmdline: str):
+        self._set_tool_busy(True)
+        self._show_toast(f"已启动 @{name}", "输出将实时写入日志")
+
+    def _on_tool_output(self, level: str, text: str, name: str):
+        target = f"@{name}"
+        message = f"[TOOL {target}] {text}"
+        if level == "ERROR":
+            self._log_mgr.error(message, source="TOOL", target=target)
+        elif level == "WARN":
+            self._log_mgr.warn(message, source="TOOL", target=target)
+        else:
+            self._log_mgr.info(message, source="TOOL", target=target)
+
+    def _on_tool_finished(self, name: str, code: int, elapsed_ms: int,
+                          state: str):
+        self._set_tool_busy(False)
+        target = f"@{name}"
+        if state == "ok":
+            self._log_mgr.info(
+                f"[TOOL {target}] 执行完成 · 退出码 {code} · {elapsed_ms}ms",
+                source="TOOL", target=target)
+            self._show_toast(f"@{name} 执行完成", f"耗时 {elapsed_ms}ms", ok=True)
+        elif state == "timeout":
+            self._log_mgr.error(
+                f"[TOOL {target}] 执行超时，已自动终止 · {elapsed_ms}ms",
+                source="TOOL", target=target)
+            self._show_toast(f"@{name} 执行超时", "已自动终止", ok=False)
+        elif state == "cancelled":
+            self._log_mgr.warn(
+                f"[TOOL {target}] 已取消 · {elapsed_ms}ms",
+                source="TOOL", target=target)
+            self._show_toast(f"@{name} 已取消", "", ok=False)
+        else:
+            self._log_mgr.error(
+                f"[TOOL {target}] 执行失败 · 退出码 {code} · {elapsed_ms}ms",
+                source="TOOL", target=target)
+            self._show_toast(f"@{name} 执行失败", f"退出码 {code}", ok=False)
+
+    def _on_tool_failed(self, message: str):
+        # finished 信号随后会恢复按钮状态，这里只记录原因
+        self._log_mgr.error(f"[TOOL] {message}", source="TOOL")
+
+    def _set_tool_busy(self, busy: bool):
+        """切换命令栏的执行 / 取消态。"""
+        self._cmd_progress.setVisible(busy)
+        if busy:
+            self._cmd_progress.setRange(0, 0)
+        self._btn_execute.setText("取消" if busy else "执行")
+        self._btn_execute.setIcon(
+            icon("cross.svg" if busy else "debug_play.svg", 12))
+        if busy:
+            self._status_run.setText("工具运行中")
+            self._status_dot.set_color("accent_yellow")
+        else:
+            self._status_run.setText("已暂停" if self._paused else "调试运行中")
+            self._status_dot.set_color(
+                "accent_yellow" if self._paused else "accent_green")
 
     def _refresh_plugin_commands(self):
         try:
@@ -898,16 +1055,36 @@ class DebugConsoleWindow(QDialog):
             self._log_mgr.info(f"剩余: {mins:02d}:{secs:02d}")
 
     # ═══════════════════════════════════════════════════
-    #  toast
+    #  消息提示（InfoBar：内置滑入 + 淡出动画）
     # ═══════════════════════════════════════════════════
 
     def _show_toast(self, title: str, sub: str = "", ok: bool = True):
-        self._toast.adjustSize()
-        self._toast.setFixedWidth(min(560, self.width() - 80))
-        x = (self.width() - self._toast.width()) // 2
-        self._toast.move(x, 100)
-        self._toast.show_message(title, sub, ok)
-        self._toast_timer.start(3200)
+        """在日志区右上角显示 InfoBar，接口与旧 toast 保持一致。"""
+        content = sub or ""
+        try:
+            self._toast_host.setGeometry(self._splitter.geometry())
+            factory = InfoBar.success if ok else InfoBar.error
+            factory(
+                title, content,
+                orient=Qt.Horizontal, isClosable=True,
+                position=InfoBarPosition.TOP_RIGHT, duration=3200,
+                parent=self._toast_host,
+            )
+            self._toast_host.show()
+            self._toast_host.raise_()
+        except Exception:
+            # 提示失败不影响主流程，退回状态栏文本
+            self._status_saved.setText(f"{title} {content}".strip())
+
+    def _hide_toast(self):
+        """关闭当前所有 InfoBar（截图工具清理状态用）。"""
+        try:
+            from qfluentwidgets import InfoBar as _InfoBar
+            for bar in self._toast_host.findChildren(_InfoBar):
+                bar.close()
+            self._toast_host.hide()
+        except Exception:
+            pass
 
     # ═══════════════════════════════════════════════════
     #  监视数据
@@ -924,13 +1101,20 @@ class DebugConsoleWindow(QDialog):
         self._refresh_monitor_data()
 
     def _update_statusbar(self):
-        n = self._log_output.total_count()
-        self._status_count.setText(f"共 {n} 条日志")
+        if getattr(self, "_current_tab", 0) == 1:
+            n = self._log_stream._list.count()
+            self._status_count.setText(f"日志流 {n} 行")
+        else:
+            n = self._log_output.total_count()
+            self._status_count.setText(f"共 {n} 条日志")
         # 用监视页缓存的总数，避免每条日志都做全量聚合（性能）
         agg = self._monitor_view.aggregate() if hasattr(self, "_monitor_view") else {}
         total_targets = agg.get("totals", {}).get("targets", 0)
         self._status_monitor.setText(f"监视 {total_targets} 项")
-        log_path = self._log_mgr.log_path
+        if getattr(self, "_current_tab", 0) == 1:
+            log_path = self._log_stream._path
+        else:
+            log_path = self._log_mgr.log_path
         root = get_resource_root()
         rel = os.path.relpath(log_path, root) if log_path else ""
         self._status_path.setText(rel)
@@ -984,6 +1168,9 @@ class DebugConsoleWindow(QDialog):
             if event.key() == Qt.Key_3:
                 self._switch_tab(2)
                 return
+            if event.key() == Qt.Key_4:
+                self._switch_tab(3)
+                return
             if event.key() == Qt.Key_F:
                 self._ensure_panels()
                 self._show_panel("search", self._search)
@@ -994,6 +1181,11 @@ class DebugConsoleWindow(QDialog):
         if event.key() == Qt.Key_Escape:
             for p in self._panels.values():
                 p.hide()
+            # 补全浮层可见时，Esc 先关浮层；否则取消运行中的工具
+            if (not self._suggest_popup.isVisible()
+                    and self._tool_runner.is_running()):
+                self._tool_runner.cancel()
+                return
         if self._suggest_popup.isVisible():
             if event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab,
                                Qt.Key_Enter, Qt.Key_Return, Qt.Key_Escape):
@@ -1007,6 +1199,15 @@ class DebugConsoleWindow(QDialog):
                     self._on_execute_command()
             return
         super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        try:
+            if self._tool_runner.is_running():
+                self._tool_runner.cancel()
+            self._suggest_popup.hide()
+        except Exception:
+            pass
+        super().closeEvent(event)
 
     def eventFilter(self, obj, event):
         # 注意：工具栏搜索框在命令栏之前构造，early event 时 _cmd_input 尚未存在
@@ -1083,9 +1284,10 @@ class DebugConsoleWindow(QDialog):
         for p in getattr(self, "_panels", {}).values():
             if p.isVisible():
                 p.hide()
-        if hasattr(self, "_toast") and self._toast.isVisible():
-            self._toast.setFixedWidth(min(560, self.width() - 80))
-            self._toast.move((self.width() - self._toast.width()) // 2, 100)
+        # InfoBar 覆盖层跟随 splitter 几何
+        if hasattr(self, "_toast_host"):
+            self._toast_host.setGeometry(self._splitter.geometry())
+            self._toast_host.raise_()
 
     def closeEvent(self, event):
         self._stop_timer()
