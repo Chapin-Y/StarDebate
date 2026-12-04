@@ -11,6 +11,8 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 
+from .log_entry import LogEntry
+
 
 class LogManager:
     """调试台日志管理器"""
@@ -25,6 +27,7 @@ class LogManager:
         self._log_dir = os.path.join(project_root, self.LOG_DIR)
         self._log_path: Optional[str] = None
         self._entries: list[str] = []
+        self._structured_entries: list[LogEntry] = []
         self._log_callback: Optional[Callable[[str], None]] = None
 
         # 确保日志目录存在
@@ -50,24 +53,40 @@ class LogManager:
     def entries(self) -> list[str]:
         return self._entries
 
+    @property
+    def structured_entries(self) -> list[LogEntry]:
+        """结构化日志条目只读视图（供详情面板与导出使用）。"""
+        return self._structured_entries
+
     def set_log_callback(self, callback: Callable[[str], None]):
         """设置日志追加回调（用于 UI 实时刷新）。"""
         self._log_callback = callback
 
     # ── 日志写入 ──────────────────────────────────────────────
 
-    def log(self, level: str, message: str):
+    def log(self, level: str, message: str, source: str = "", target: str = ""):
         """记录一条日志。
 
         Args:
             level: 日志级别 (INFO/WARN/ERROR/DEBUG)
             message: 日志内容
+            source: 来源（模块名或监视标签，可选，供结构化详情展示）
+            target: 关联监视目标名（可选）
         """
         now = datetime.now()
         timestamp = now.strftime("%H:%M:%S") + f".{now.microsecond // 1000:03d}"
         entry = f"[{timestamp}] [{level}] {message}"
 
+        # 自动解析监视标签与目标名（调用方未显式传入时）
+        if not source or not target:
+            src, tgt = self._parse_tag(message)
+            source = source or src
+            target = target or tgt
+
         self._entries.append(entry)
+        self._structured_entries.append(
+            LogEntry(time=timestamp, level=level, source=source, target=target, raw=entry)
+        )
 
         # 写入文件
         if self._log_path:
@@ -81,17 +100,38 @@ class LogManager:
         if self._log_callback:
             self._log_callback(entry)
 
-    def info(self, message: str):
-        self.log("INFO", message)
+    @staticmethod
+    def _parse_tag(message: str) -> tuple:
+        """从 "[TAG] rest" 形式的消息中解析 (标签, 目标名)。
 
-    def warn(self, message: str):
-        self.log("WARN", message)
+        目标名取标签之后的第一个 token（如 PluginManager.load / auth.login）。
+        """
+        import re
+        m = re.match(r"\[(VAR|FUNC|PLUGIN|API|AI)\]\s*(.*)", message)
+        if not m:
+            return "", ""
+        tag = m.group(1)
+        rest = m.group(2).lstrip()
+        name = ""
+        nm = re.match(r"([\w\.\:\/\-\u4e00-\u9fa5]+)", rest)
+        if nm:
+            name = nm.group(1)
+        # 跳过纯状态词作为目标名
+        if name.lower() in ("ok", "fail", "success", "error"):
+            name = ""
+        return tag, name
 
-    def error(self, message: str):
-        self.log("ERROR", message)
+    def info(self, message: str, source: str = "", target: str = ""):
+        self.log("INFO", message, source=source, target=target)
 
-    def debug(self, message: str):
-        self.log("DEBUG", message)
+    def warn(self, message: str, source: str = "", target: str = ""):
+        self.log("WARN", message, source=source, target=target)
+
+    def error(self, message: str, source: str = "", target: str = ""):
+        self.log("ERROR", message, source=source, target=target)
+
+    def debug(self, message: str, source: str = "", target: str = ""):
+        self.log("DEBUG", message, source=source, target=target)
 
     # ── 日志导出 ──────────────────────────────────────────────
 
@@ -169,3 +209,17 @@ class LogManager:
 
     def get_entry_count(self) -> int:
         return len(self._entries)
+
+    def get_structured_entries(self, level: str = None, source: str = None) -> list[LogEntry]:
+        """按结构化字段筛选日志条目（供详情面板与结构化导出使用）。
+
+        Args:
+            level: 可选，仅返回该级别的条目
+            source: 可选，仅返回该来源（监视标签）的条目
+        """
+        result = self._structured_entries
+        if level:
+            result = [e for e in result if e.level == level]
+        if source:
+            result = [e for e in result if e.source == source]
+        return result

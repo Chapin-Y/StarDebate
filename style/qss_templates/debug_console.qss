@@ -1,19 +1,14 @@
 /* ============================================
-   调试控制台 — 跟随主题（模板占位符）
-   ────────────────────────────────────────────
-   调试台是独立顶层窗口，主窗口全局样式表不作用于它，
-   因此本文件需要覆盖窗口内所有自建控件的基础配色，
-   不能只写少数几个 id（否则未覆盖控件回落到 Qt 默认浅色）。
+   调试控制台 V2 — 基础样式（窗口 / 通用控件 / 滚动条）
+   调试台是独立顶层窗口，主窗口样式不传播，须覆盖全部自建控件。
    ============================================ */
 
-#debugConsolePanel,
-#debugConsole {
+#debugConsolePanel {
     background-color: @base@;
     color: @text@;
-    border-radius: 6px;
+    border-radius: 8px;
 }
 
-/* 子控件文字色统一继承，避免深底黑字 */
 #debugConsolePanel QWidget {
     color: @text@;
 }
@@ -26,44 +21,40 @@
     background-color: transparent;
 }
 
-/* ── 日志输出区 ── */
-#debugConsolePanel #debugConsoleOutput {
+/* ── 输入框 / 下拉 / 复选 ── */
+#debugConsolePanel QLineEdit,
+#debugConsolePanel #debugLineEdit,
+#debugConsolePanel #debugConsoleInput {
     background-color: @surface@;
-    border: none;
-    border-radius: 6px;
-    padding: 8px;
+    border: 1px solid @border@;
+    border-radius: 5px;
+    padding: 3px 9px;
     color: @text@;
-    font-family: "Courier New", monospace;
     selection-background-color: @selected_bg@;
 }
 
-/* ── 命令输入区 ── */
-#debugConsolePanel #debugConsoleInput {
-    background-color: transparent;
-    border: none;
-    border-bottom: 1px solid @border@;
-    border-radius: 0px;
-    padding: 6px 4px;
-    color: @text@;
-}
-
+#debugConsolePanel QLineEdit:focus,
+#debugConsolePanel #debugLineEdit:focus,
 #debugConsolePanel #debugConsoleInput:focus {
-    border-bottom: 2px solid @accent_blue@;
+    border: 1px solid @accent_blue@;
 }
 
-/* 其余输入框 / 下拉框（独立窗口无全局 QSS，必须显式给底色） */
-#debugConsolePanel QLineEdit,
-#debugConsolePanel QComboBox {
+#debugConsolePanel QComboBox,
+#debugConsolePanel #debugComboBox {
     background-color: @surface@;
     border: 1px solid @border@;
-    border-radius: 4px;
-    padding: 4px 8px;
+    border-radius: 5px;
+    padding: 3px 9px;
     color: @text@;
 }
 
-#debugConsolePanel QLineEdit:focus,
 #debugConsolePanel QComboBox:focus {
-    border: 1px solid @accent_blue@;
+    border-color: @accent_blue@;
+}
+
+#debugConsolePanel QComboBox::drop-down {
+    border: none;
+    width: 16px;
 }
 
 #debugConsolePanel QComboBox QAbstractItemView {
@@ -71,15 +62,20 @@
     color: @text@;
     border: 1px solid @border@;
     selection-background-color: @selected_bg@;
+    outline: none;
 }
 
-#debugConsolePanel QCheckBox {
-    color: @text@;
+#debugConsolePanel QCheckBox,
+#debugConsolePanel #debugCheckBox {
+    color: @subtext@;
+    font-size: 9pt;
+    background: transparent;
+    spacing: 6px;
 }
 
 #debugConsolePanel QCheckBox::indicator {
-    width: 14px;
-    height: 14px;
+    width: 13px;
+    height: 13px;
     border: 1px solid @border@;
     border-radius: 3px;
     background-color: @surface@;
@@ -90,52 +86,66 @@
     border-color: @accent_blue@;
 }
 
-#debugConsolePanel QPushButton {
-    background-color: transparent;
-    border: none;
-    border-radius: 4px;
-    padding: 4px 10px;
-    color: @text@;
-}
-
-#debugConsolePanel QPushButton:hover {
-    background-color: @overlay@;
-}
-
-/* 滚动条 */
+/* ── 滚动条 ── */
 #debugConsolePanel QScrollBar:vertical {
     background: transparent;
-    width: 4px;
+    width: 8px;
     margin: 0;
 }
 
 #debugConsolePanel QScrollBar::handle:vertical {
     background: @toggle_off@;
-    border-radius: 2px;
-    min-height: 20px;
+    border-radius: 4px;
+    min-height: 24px;
 }
 
 #debugConsolePanel QScrollBar::handle:vertical:hover {
     background: @subtext@;
-    width: 6px;
+}
+
+#debugConsolePanel QScrollBar::add-line:vertical,
+#debugConsolePanel QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+#debugConsolePanel QScrollBar::add-page:vertical,
+#debugConsolePanel QScrollBar::sub-page:vertical {
+    background: transparent;
 }
 
 #debugConsolePanel QScrollBar:horizontal {
     background: transparent;
-    height: 4px;
-    margin: 0;
+    height: 8px;
 }
 
 #debugConsolePanel QScrollBar::handle:horizontal {
     background: @toggle_off@;
-    border-radius: 2px;
-    min-width: 20px;
+    border-radius: 4px;
+    min-width: 24px;
 }
 
-#debugConsolePanel QScrollBar::add-line:vertical,
-#debugConsolePanel QScrollBar::sub-line:vertical,
 #debugConsolePanel QScrollBar::add-line:horizontal,
 #debugConsolePanel QScrollBar::sub-line:horizontal {
     width: 0px;
-    height: 0px;
+}
+
+/* ── 提示/说明文字 ── */
+#debugConsolePanel #debugMutedHint {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugMutedLabel {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugSectionLabel {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugHLine {
+    background-color: @border@;
+    border: none;
 }

@@ -245,9 +245,9 @@ class DebugMonitorManager(QObject):
 
         if success:
             result_str = self._format_value(result, 150) if result is not None else "None"
-            msg = f"{module_name}:{func_name} → ✅ 返回({duration_ms:.0f}ms): {result_str}"
+            msg = f"{module_name}:{func_name} → 返回({duration_ms:.0f}ms): {result_str}"
         else:
-            msg = f"{module_name}:{func_name} → ❌ 异常({duration_ms:.0f}ms): {error}"
+            msg = f"{module_name}:{func_name} → 异常({duration_ms:.0f}ms): {error}"
         self._emit_monitor_log("function_watch", msg)
 
     def log_plugin_status(self, plugin_name: str, status: str, detail: str = ""):
@@ -260,8 +260,8 @@ class DebugMonitorManager(QObject):
         """
         if not self.is_monitor_enabled("plugin_watch"):
             return
-        icons = {"success": "✅", "fail": "❌", "enabled": "▶", "disabled": "⏸"}
-        icon = icons.get(status, "•")
+        icons = {"success": "[OK]", "fail": "[ERR]", "enabled": "[ON]", "disabled": "[OFF]"}
+        icon = icons.get(status, "-")
         status_cn = {"success": "加载成功", "fail": "加载失败", "enabled": "已启用",
                      "disabled": "已禁用"}
         msg = f"{icon} {plugin_name} {status_cn.get(status, status)}"
@@ -288,15 +288,15 @@ class DebugMonitorManager(QObject):
             return
 
         if status_code == 0 and error:
-            msg = f"✗ {method} {endpoint} → 网络错误 | {error}"
+            msg = f"[ERR] {method} {endpoint} → 网络错误 | {error}"
         elif 200 <= status_code < 300:
             trim_len = self.options.get("api_trim_body_length", 500)
             resp = response_summary[:trim_len] if response_summary else ""
-            msg = f"✓ {method} {endpoint} → {status_code} | {duration_ms:.0f}ms"
+            msg = f"[OK] {method} {endpoint} → {status_code} | {duration_ms:.0f}ms"
             if resp:
                 msg += f" | {resp}"
         else:
-            msg = f"✗ {method} {endpoint} → {status_code} | {duration_ms:.0f}ms"
+            msg = f"[ERR] {method} {endpoint} → {status_code} | {duration_ms:.0f}ms"
             if error:
                 msg += f" | {error}"
         self._emit_monitor_log("api_watch", msg)
@@ -316,11 +316,11 @@ class DebugMonitorManager(QObject):
         if not self.is_monitor_enabled("ai_watch"):
             return
         if success:
-            msg = f"✅ {feature_name} → 成功 | {duration_ms:.0f}ms"
+            msg = f"{feature_name} → 成功 | {duration_ms:.0f}ms"
             if result_summary:
                 msg += f" | {result_summary[:200]}"
         else:
-            msg = f"❌ {feature_name} → 失败 | {duration_ms:.0f}ms"
+            msg = f"{feature_name} → 失败 | {duration_ms:.0f}ms"
             if error:
                 msg += f" | {error[:200]}"
         self._emit_monitor_log("ai_watch", msg)

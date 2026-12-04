@@ -111,7 +111,7 @@ class ActivityChronicle:
     在操作完成时自动判定成功/失败并写入日志。
 
     类别图标:
-        feature → ✅    plugin → ▶    api → ✓    ai → ✅
+        feature → [OK]    plugin → [ON]    api → [OK]    ai → [OK]
 
     ★ v2.0.0 崩溃定位增强:
       - 完整 traceback 记录
@@ -122,10 +122,10 @@ class ActivityChronicle:
     """
 
     CATEGORY_ICONS = {
-        "feature": "✅",
-        "plugin": "▶",
-        "api": "✓",
-        "ai": "✅",
+        "feature": "[OK]",
+        "plugin": "[ON]",
+        "api": "[OK]",
+        "ai": "[OK]",
     }
 
     DEFAULT_CONFIG = {
@@ -439,7 +439,7 @@ class ActivityChronicle:
         max_dur = max_dur_map.get(ctx.category, 0) if isinstance(max_dur_map, dict) else 0
         slow_flag = ""
         if max_dur > 0 and duration_ms > max_dur:
-            slow_flag = f" ⚠ SLOW (>{max_dur}ms)"
+            slow_flag = f" [SLOW] (>{max_dur}ms)"
 
         if not ctx.has_error:
             self._log.info(
@@ -453,7 +453,7 @@ class ActivityChronicle:
             detail = error_msgs[0] if error_msgs else "unknown"
 
             self._log.info(
-                f"{indent}[CRON] ❌ {ctx.category}·{ctx.name}"
+                f"{indent}[CRON] [ERR] {ctx.category}·{ctx.name}"
                 f" → failed ({duration_ms:.0f}ms): {detail}{slow_flag}"
             )
 

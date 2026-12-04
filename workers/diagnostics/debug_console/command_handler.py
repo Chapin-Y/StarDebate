@@ -577,7 +577,7 @@ class CommandHandler:
                 cfg.setdefault("log_service", {})["keep_normal_exit_log"] = True
                 with open(log_cfg_path, "w", encoding="utf-8") as f:
                     json.dump(cfg, f, ensure_ascii=False, indent=2)
-                log_fn("INFO", "✓ 已标记保留，此次退出时日志不会被删除")
+                log_fn("INFO", "已标记保留，此次退出时日志不会被删除")
         except Exception as e:
             log_fn("ERROR", f"标记保留日志失败: {e}")
 
@@ -683,7 +683,7 @@ class CommandHandler:
                             with open(os.path.join(themes_dir, t, "theme.json"),
                                       "r", encoding="utf-8") as f:
                                 meta = json.load(f)
-                            tp = {"dark": "🌙 深色", "light": "☀ 浅色"}.get(meta.get("type", ""), "未知")
+                            tp = {"dark": "深色", "light": "浅色"}.get(meta.get("type", ""), "未知")
                             log_fn("INFO", f"  {tp}  {t} — {meta.get('name', t)}")
                         except Exception:
                             log_fn("INFO", f"  {t}")
@@ -711,13 +711,13 @@ class CommandHandler:
                     resp = requests.get(api_url.rstrip("/") + "/models",
                                         headers=headers, timeout=10)
                     if resp.status_code == 200:
-                        log_fn("INFO", "✅ API 连接正常")
+                        log_fn("INFO", "API 连接正常")
                     else:
-                        log_fn("WARN", f"⚠  API 返回状态码: {resp.status_code}")
+                        log_fn("WARN", f"API 返回状态码: {resp.status_code}")
                 except ImportError:
                     log_fn("WARN", "未安装 requests 库，跳过 API 测试")
                 except Exception as e:
-                    log_fn("ERROR", f"❌ API 连接失败: {e}")
+                    log_fn("ERROR", f"API 连接失败: {e}")
             except Exception as e:
                 log_fn("ERROR", f"加载 API 配置失败: {e}")
         else:
@@ -729,14 +729,14 @@ class CommandHandler:
             if seconds <= 0:
                 log_fn("WARN", "秒数必须为正整数")
                 return
-            log_fn("INFO", f"⏱ 计时器已启动: {seconds} 秒")
+            log_fn("INFO", f"计时器已启动: {seconds} 秒")
             log_fn("__TIMER_START__", str(seconds))
         except ValueError:
             log_fn("WARN", f"无效秒数: {args}  （示例: timer start 300）")
 
     def _cmd_timer_stop(self, log_fn):
         log_fn("__TIMER_STOP__", "")
-        log_fn("INFO", "⏱ 计时器已停止")
+        log_fn("INFO", "计时器已停止")
 
     # ═══════════════════════════════════════════════════
     #  插件管理增强
@@ -850,7 +850,7 @@ class CommandHandler:
                 log_fn("INFO", f"  Model: {cfg.get('model', '未设置')}")
                 log_fn("INFO", f"  Token: {cfg.get('max_tokens', '未设置')}")
                 has_key = bool(cfg.get("api_key"))
-                log_fn("INFO", f"  Key:   {'✅ 已配置' if has_key else '❌ 未配置'}")
+                log_fn("INFO", f"  Key:   {'已配置' if has_key else '未配置'}")
             except Exception as e:
                 log_fn("ERROR", f"读取 API 配置失败: {e}")
         else:
@@ -1079,7 +1079,7 @@ class CommandHandler:
             ok = self._check_attr(mw, attr, label)
             if ok:
                 ok_count += 1
-            symbol = "✅" if ok else "❌"
+            symbol = "[OK]" if ok else "[--]"
             log_fn("INFO", f"  {symbol} {label}")
         log_fn("INFO", f"结果: {ok_count}/{total} 个管理器加载成功")
 
@@ -1091,7 +1091,7 @@ class CommandHandler:
                 total = len(all_plugins)
                 enabled = sum(1 for p in all_plugins if p.enabled)
                 for p in all_plugins:
-                    symbol = "✅" if p.enabled else "⏸"
+                    symbol = "[ON]" if p.enabled else "[OFF]"
                     log_fn("INFO", f"  {symbol} {p.plugin_id} v{p.version}")
                 log_fn("INFO", f"结果: {enabled}/{total} 个插件已启用")
             except Exception as e:
@@ -1107,7 +1107,7 @@ class CommandHandler:
             ok = self._check_attr(mw, attr, label)
             if ok:
                 ok_count += 1
-            symbol = "✅" if ok else "❌"
+            symbol = "[OK]" if ok else "[--]"
             log_fn("INFO", f"  {symbol} {label}")
         log_fn("INFO", f"结果: {ok_count}/{total} 个面板已加载")
 

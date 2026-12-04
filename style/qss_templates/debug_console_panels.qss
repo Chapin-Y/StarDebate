@@ -1,0 +1,184 @@
+/* ============================================
+   调试控制台 V2 — 锚定下拉面板 / 卡片 / 列表 / toast / 表格
+   ============================================ */
+
+/* ── 锚定下拉面板 ── */
+#debugConsolePanel #debugAnchorPanel {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+}
+
+/* ── 卡片 ── */
+#debugConsolePanel #debugStatCard,
+#debugConsolePanel #debugCardFrame {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+}
+
+#debugConsolePanel #debugStatValue {
+    background: transparent;
+}
+
+#debugConsolePanel #debugStatTitle,
+#debugConsolePanel #debugStatSub {
+    background: transparent;
+}
+
+#debugConsolePanel #debugCardTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugCatCount {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugLegendValue {
+    color: @subtext@;
+    background: transparent;
+}
+
+/* ── 列表 ── */
+#debugConsolePanel #debugSessionList,
+#debugConsolePanel #debugHistoryList,
+#debugConsolePanel #debugCmdRefList,
+#debugConsolePanel #debugSearchResultList,
+#debugConsolePanel #debugWatchList {
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 5px;
+    color: @text@;
+    outline: none;
+    padding: 2px;
+}
+
+#debugConsolePanel #debugSessionList::item,
+#debugConsolePanel #debugHistoryList::item,
+#debugConsolePanel #debugCmdRefList::item,
+#debugConsolePanel #debugSearchResultList::item,
+#debugConsolePanel #debugWatchList::item {
+    padding: 4px 6px;
+    border-radius: 4px;
+}
+
+#debugConsolePanel #debugSessionList::item:hover,
+#debugConsolePanel #debugHistoryList::item:hover,
+#debugConsolePanel #debugCmdRefList::item:hover,
+#debugConsolePanel #debugSearchResultList::item:hover,
+#debugConsolePanel #debugWatchList::item:hover {
+    background-color: @overlay@;
+}
+
+#debugConsolePanel #debugSessionList::item:selected,
+#debugConsolePanel #debugHistoryList::item:selected,
+#debugConsolePanel #debugCmdRefList::item:selected,
+#debugConsolePanel #debugSearchResultList::item:selected,
+#debugConsolePanel #debugWatchList::item:selected {
+    background-color: @selected_bg@;
+    color: @accent_blue@;
+}
+
+/* ── 级别筛选行 ── */
+#debugConsolePanel #debugLevelRow {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: @text@;
+    font-size: 9pt;
+    text-align: left;
+    padding: 0;
+}
+
+#debugConsolePanel #debugLevelRow:hover {
+    background-color: @overlay@;
+}
+
+#debugConsolePanel #debugLevelRow:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+}
+
+/* ── toast ── */
+#debugConsolePanel #debugToast {
+    border-radius: 6px;
+}
+
+#debugConsolePanel #debugToastTitle {
+    background: transparent;
+}
+
+#debugConsolePanel #debugToastSub {
+    background: transparent;
+}
+
+/* ── 调用记录表 ── */
+#debugConsolePanel #debugCallTable {
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    color: @text@;
+    gridline-color: transparent;
+    outline: none;
+}
+
+#debugConsolePanel #debugCallTable::item {
+    padding: 3px 6px;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugCallTable::item:selected {
+    background-color: @selected_bg@;
+}
+
+#debugConsolePanel #debugCallTable QHeaderView::section {
+    background-color: @mantle@;
+    color: @muted@;
+    border: none;
+    border-bottom: 1px solid @border@;
+    padding: 4px 6px;
+    font-size: 8pt;
+}
+
+/* ── 对话框（添加监视目标） ── */
+#debugAddRuleDialog {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+}
+
+/* ── 暂停横幅（STATE 14）── */
+#debugConsolePanel #debugPauseBanner {
+    background-color: @overlay@;
+    color: @accent_yellow@;
+    border-bottom: 1px solid @border@;
+    padding: 4px 12px;
+    font-size: 10pt;
+}
+
+/* ── 搜索结果条（STATE 13）── */
+#debugConsolePanel #debugSearchResultBar {
+    background-color: @overlay@;
+    border-bottom: 1px solid @border@;
+}
+
+#debugConsolePanel #debugSearchResultLbl {
+    color: @accent_blue@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugMatchBtn {
+    background-color: transparent;
+    color: @subtext@;
+    border: 1px solid @border@;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 9pt;
+}
+
+#debugConsolePanel #debugMatchBtn:hover {
+    color: @accent_blue@;
+    border-color: @accent_blue@;
+}

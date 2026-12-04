@@ -27,14 +27,14 @@ from .debug_monitor_manager import (
 MONITOR_DESCRIPTIONS = {
     "variable_watch": "记录所有变量赋值操作，捕获变量名和新值。\n输出格式: [VAR] 文件:行号 → name = value",
     "function_watch": "记录所有def函数的调用、返回值和异常信息。\n输出格式: [FUNC] 模块:函数名 → 结果/异常",
-    "plugin_watch": "记录插件和功能模块的加载成功/失败状态。\n输出格式: [PLUGIN] ✅/❌ 插件名 → 状态",
-    "api_watch": "记录所有HTTP API请求的端点、参数、响应状态码、\n耗时和网络错误信息。输出格式: [API] ▶请求/✓成功/✗错误",
+    "plugin_watch": "记录插件和功能模块的加载成功/失败状态。\n输出格式: [PLUGIN] 成功/失败 插件名 → 状态",
+    "api_watch": "记录所有HTTP API请求的端点、参数、响应状态码、\n耗时和网络错误信息。输出格式: [API] 请求/成功/错误",
     "ai_watch": "记录AI功能的业务逻辑调用、返回内容和错误信息。\n输出格式: [AI] 功能名 → 耗时 | 结果/错误",
 }
 
 MONITOR_WARNINGS = {
-    "variable_watch": "⚠ 高频变量变化可能产生大量日志，谨慎开启。",
-    "function_watch": "⚠ 大量函数调用可能影响运行性能。",
+    "variable_watch": "高频变量变化可能产生大量日志，谨慎开启。",
+    "function_watch": "大量函数调用可能影响运行性能。",
     "plugin_watch": "",
     "api_watch": "",
     "ai_watch": "",
@@ -79,7 +79,12 @@ class DebugModeDialog(QDialog):
         main_layout.setSpacing(0)
 
         # ── 标题栏 ──
-        self._title_bar = TitleBar(self, "调试模式设置", "🔧")
+        try:
+            from components.resources.icon_loader import common_icon_path
+            _icon_path = common_icon_path("debug_config.svg")
+        except Exception:
+            _icon_path = ""
+        self._title_bar = TitleBar(self, "调试模式设置", "", icon_path=_icon_path)
         main_layout.addWidget(self._title_bar)
 
         # ── 内容区 ──
