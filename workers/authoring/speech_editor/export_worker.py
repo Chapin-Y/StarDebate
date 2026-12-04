@@ -153,12 +153,15 @@ def generate_preview_html(
     line_spacing: float = 1.5,
     page_size: str = "A4",
     orientation: str = "纵向",
+    body_bg: str = "#e8eaed",
 ) -> str:
     """生成用于 QWebEngineView 预览的完整 HTML 文档。
 
     Args:
         content: 一辩稿正文
         side_label: 辩论立场文本（如"支持人工智能发展"），为空时不显示标题头
+        body_bg: 纸张外围背景色。弹窗传主题深色，避免依赖透明背景合成
+            （QtWebEngine 的透明背景会走 GPU 合成，部分环境会挂起）。
     """
     paragraphs = _split_paragraphs(content)
     css_align = ALIGN_MAP_CSS.get(align, "justify")
@@ -186,7 +189,7 @@ def generate_preview_html(
 <style>
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 body {{
-    background: #e8eaed;
+    background: {body_bg};
     display: flex;
     justify-content: center;
     padding: 30px 0;

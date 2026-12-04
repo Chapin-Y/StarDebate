@@ -3977,9 +3977,11 @@ context = _build_project_context(api)
 
 ---
 
-### 4.25 一辩稿导出预览 API (v6.3.0 新增)
+### 4.25 一辩稿导出预览 API (v6.3.0 新增 / v6.8.x 五态重做)
 
 > **v6.3.0 新增**：一辩稿编辑器新增「预览导出」功能，支持 HTML 实时预览 + .docx/.pdf 导出，可通过 Ribbon 工具栏调整字体、字号、对齐、首行缩进、行距、纸张大小和方向。
+>
+> **v6.8.x 五态重做**：弹窗改为 1100×720 五态界面（预览就绪 / 等待安装 / 安装中 / 安装成功 / 安装失败）。缺少 PyQtWebEngine 时，弹窗直接提供「点击安装 PyQtWebEngine」：按运行时 PyQt 版本从 PyPI 选匹配 wheel，下载到 `data/runtime/webengine/`，解压后注入 `sys.path` 并尝试热加载；失败时展示原因与「重试 / 手动下载 / 取消」。插件代码无需改动即可沿用旧调用方式。
 
 #### 4.25.1 打开预览导出弹窗
 
@@ -3997,9 +3999,14 @@ mgr._on_open_export_preview()          # 打开弹窗
 from workers.authoring.speech_editor.export_preview_dialog import ExportPreviewDialog
 
 content = api.get_speech_content("pro")  # 获取一辩稿内容
-dlg = ExportPreviewDialog(content, parent_widget)
+dlg = ExportPreviewDialog(content, side_label="支持人工智能发展", parent=parent_widget)
 dlg.exec_()
 ```
+
+> **签名（v6.8.x）**：`ExportPreviewDialog(content, side_label="", parent=None)`。
+> `side_label` 为辩论立场文本，用于标题副标题与导出文件名；旧写法
+> `ExportPreviewDialog(content, parent_widget)` 会把 `parent_widget` 误当立场文本，
+> 请改用关键字参数 `parent=`。
 
 #### 4.25.2 编程式导出
 
@@ -4042,22 +4049,54 @@ html = generate_preview_html(content, font_name="宋体", font_size=12, ...)
 | `page_size` | `str` | `"A4"` | A4, A5, B5, Letter |
 | `orientation` | `str` | `"纵向"` | 纵向, 横向 |
 
-#### 4.25.4 新文件清单
+#### 4.25.4 WebEngine 安装器 API（v6.8.x 新增）
+
+插件可直接调用安装器检测 / 触发预览组件安装（一般无需手动调用，弹窗自动处理）：
+
+```python
+from workers.authoring.speech_editor.webengine_installer import WebEngineInstaller
+
+# 检测当前进程是否已能导入 QWebEngineView
+if not WebEngineInstaller.is_available():
+    info = WebEngineInstaller.runtime_info()   # {"pyqt": ..., "qt": ..., "platform": ...}
+
+    installer = WebEngineInstaller(parent_widget)
+    installer.progressChanged.connect(lambda pct, msg: print(pct, msg))  # 真实下载进度
+    installer.stageChanged.connect(print)                                # 阶段文案
+    installer.succeeded.connect(lambda msg: print("完成", msg))
+    installer.failed.connect(lambda reason: print("失败", reason))
+    installer.start()      # 异步：PyPI 元数据 → wheel 下载 → 解压 → 热加载
+    # installer.cancel()   # 可随时取消
+```
+
+- wheel 与解压目录：`WebEngineInstaller.runtime_dir()` → `data/runtime/webengine/`
+- **配对下载两个 wheel**（缺一不可）：`PyQtWebEngine`（bindings，约 180KB，含 .pyd）+ `PyQtWebEngine-Qt5`（Qt5WebEngine*.dll 与资源，Windows 约 60MB）。只装 bindings 会在导入时报 `DLL load failed: 找不到指定的模块`。
+- 版本匹配：读取 `PyQt5.QtCore.PYQT_VERSION_STR`，请求项目级 PyPI JSON，按**主次版本**（如 5.15.x）选 releases 中可用的最高版本。不能按精确版本拼 URL：PyPI 上 PyQtWebEngine 常落后于 PyQt5（如 5.15.11 vs 5.15.7）。Windows 上 Qt 运行库包可能只有 5.15.2 有 win_amd64 wheel，安装器会回退到该版本（5.15.x 内 ABI 兼容）。
+- **必须差分复制进 PyQt5 同目录**：把 wheel 解压到 `data/runtime/webengine` 后再注入 `PyQt5.__path__` 会导致 `QtWebEngineWidgets.pyd`（5.15.7）与主环境 `QtWebChannel.pyd`（5.15.11）跨目录混用；`QWebEngineView()` 构造能过，但 `page()` / `setHtml()` 触发渲染时主线程静默死锁。`install_payload()` 会把 `QtWebEngine*.pyd`、`Qt5WebEngine*.dll`、`QtWebEngineProcess.exe`、`qt.conf`、`Qt5/resources`、`Qt5/translations/qtwebengine_locales` 复制进当前 PyQt5 目录（源码版 = `site-packages/PyQt5`；EXE 版 = `sys._MEIPASS/PyQt5`），并写 `data/runtime/webengine/installed.json` 支持卸载/回滚。
+- 不要调用 `page().setBackgroundColor(Qt.transparent)`：透明背景走 GPU 合成，部分环境会挂起；深色外围改用 `generate_preview_html(body_bg=tc("crust"))`。
+- 安装完成后仍提示重启（`_needs_restart`）；重启后 `bootstrap_installed()` 检测到主环境已装即直接 `import`。
+- **国内镜像源**：wheel 下载默认走阿里云（`config.json` 的 `pypi_mirror`，默认 `"aliyun"`，可选 `"tsinghua"` / `"tencent"` / `"official"` 或自定义镜像前缀）；单个镜像失败自动依次回退清华 → 腾讯云 → 官方。元数据查询仍走 PyPI 官方 JSON API（国内镜像无 JSON 接口），仅下载直链做前缀替换。
+- 所有关键 def 均接入调试台监视钩子（`function_watch` / `api_watch` / `variable_watch`）
+
+#### 4.25.5 新文件清单
 
 | 文件 | 说明 |
 |------|------|
 | `workers/authoring/speech_editor/export_worker.py` | 导出工作器（docx/pdf 生成 + HTML 预览渲染） |
-| `workers/authoring/speech_editor/export_preview_dialog.py` | 导出预览弹窗（TitleBar + Ribbon + QWebEngineView） |
-| `style/qss_templates/export_preview.qss` | 弹窗 QSS 模板 |
+| `workers/authoring/speech_editor/export_preview_dialog.py` | 导出预览弹窗（五态：就绪/等待/安装中/成功/失败） |
+| `workers/authoring/speech_editor/webengine_installer.py` | PyQtWebEngine 安装器（PyPI 选版 / 下载 / 解压 / 热加载） |
+| `style/qss_templates/export_preview.qss` | 弹窗 QSS 模板（全部使用 theme.json 已有 @key@） |
 | `icon/common/export.svg` | 导出功能 SVG 图标 |
+| `icon/common/info.svg` | 等待/安装中信息卡 info 图标 |
+| `icon/common/alert.svg` | 失败态警示三角图标 |
 
-#### 4.25.5 依赖
+#### 4.25.6 依赖
 
 | 库 | 用途 | 安装 |
 |----|------|------|
 | `python-docx` | .docx 导出 | `pip install python-docx` |
 | `reportlab` | .pdf 导出 | `pip install reportlab` |
-| `PyQtWebEngine` | HTML 预览 | `pip install PyQtWebEngine` |
+| `PyQtWebEngine` | HTML 预览 | 在弹窗内点击「安装 PyQtWebEngine」自动安装，或 `pip install PyQtWebEngine` |
 
 ---
 

@@ -13,10 +13,17 @@
         "unraisablehook": true,
         "audithook": true,
         "gc_callbacks": true,
-        "c_exception_profile": true
+        "c_exception_profile": false
     },
     "throttle": {
         "enable": true,
         "max_per_second_per_category": 50
+    },
+    "audit_exclude": {
+        "events": [],
+        "path_prefixes": [
+            "e:\\stardebate\\data\\runtime\\webengine",
+            "data\\runtime\\webengine"
+        ]
     }
 }
