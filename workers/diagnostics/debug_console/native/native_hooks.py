@@ -28,6 +28,7 @@ import sys
 import gc
 import time
 import json
+import threading
 import traceback as tb_module
 
 
@@ -483,6 +484,36 @@ def _match_audit_event(event: str) -> bool:
     return False
 
 
+# ── 审计事件去重（防刷屏）─────────────────────────────────
+# 同一 (事件, 首个参数) 在窗口期内只记录一次：高频 open/import（如日志尾随、
+# 轮询式文件探测）不会把审计日志灌满，窗口结束时在首条上标注被合并的次数。
+_AUDIT_DEDUP_STATE: dict = {}
+_AUDIT_DEDUP_LOCK = threading.Lock()
+_AUDIT_DEDUP_MAX_KEYS = 512
+
+
+def _audit_dedup_gate(event: str, args, window: float):
+    """返回 (是否立即记录, 窗口内被合并的次数)。"""
+    try:
+        head = str(args[0])[:200] if args else ""
+    except Exception:
+        head = ""
+    key = (event, head)
+    now = time.time()
+    with _AUDIT_DEDUP_LOCK:
+        entry = _AUDIT_DEDUP_STATE.get(key)
+        if entry is not None and now - entry[1] < window:
+            entry[0] += 1
+            return False, 0
+        suppressed = entry[0] if entry else 0
+        if len(_AUDIT_DEDUP_STATE) > _AUDIT_DEDUP_MAX_KEYS:
+            for k, v in list(_AUDIT_DEDUP_STATE.items()):
+                if now - v[1] >= window:
+                    _AUDIT_DEDUP_STATE.pop(k, None)
+        _AUDIT_DEDUP_STATE[key] = [0, now]
+        return True, suppressed
+
+
 def _install_audithook(manager, saved: dict):
     """安装 audithook — 记录 import/open/socket/ctypes 等安全敏感操作。
 
@@ -529,6 +560,16 @@ def _install_audithook(manager, saved: dict):
                 if path.startswith(str(prefix).replace("/", "\\").lower()):
                     return
 
+        # 去重窗口：同一 (事件, 首参) 在窗口内只记录一次。
+        # 否则任何轮询式文件读取（如调试台日志流 5 次/秒 open 同一个 .log）
+        # 都会持续产生审计条目，而这些条目又会立刻被读到，形成刷屏自激。
+        window = float(manager._config.get("audit_dedup_seconds", 10) or 0)
+        suppressed = 0
+        if window > 0:
+            keep, suppressed = _audit_dedup_gate(event, args, window)
+            if not keep:
+                return
+
         try:
             manager._hook_active.audit = True
 
@@ -567,6 +608,8 @@ def _install_audithook(manager, saved: dict):
             message = event
             if arg_summary:
                 message += f" ({arg_summary[:200]})"
+            if suppressed:
+                message += f" [同类事件已合并 {suppressed} 次]"
 
             manager.write_event(
                 "native_events",
