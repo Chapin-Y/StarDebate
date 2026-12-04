@@ -5,8 +5,11 @@
 
 机制：
 - 200ms QTimer 轮询 + seek 增量读取（复用 tool_runner 的 UTF-8 增量解码模式）
+- **句柄常驻**：只在打开/轮转时 open 一次，轮询走 os.stat + seek/read 增量读取。
+  不能每轮 open 一次 —— 底层 audithook 会为每次 open 记一条 [NATIVE] [audit]，
+  5 次/秒的 open 会把审计日志刷屏，且这些新日志又立刻被本控件读到（自激循环）。
 - 首次打开回读尾部约 256KB、最多 MAX_LINES 行
-- 检测 inode / size 变小 → 判定轮转或截断，清空后重新加载尾部
+- 检测 inode / size 变小 → 判定轮转或截断，关闭旧句柄后重新加载尾部
 - 行渲染复用 LogOutputWidget 的 _LogDelegate（时间戳/级别徽章/消息三段式）
 
 暂停 / 自动滚动 / 搜索由窗口工具栏按当前页调用对应 setter。
@@ -48,6 +51,7 @@ class LogStreamWidget(QWidget):
         self._inode = None
         self._decoder = "utf-8"
         self._pending_bytes = b""
+        self._fh = None
         self._paused = False
         self._auto_scroll = True
         self._search_kw = ""
@@ -122,6 +126,7 @@ class LogStreamWidget(QWidget):
 
     def open_file(self, path: str):
         if not path or not os.path.isfile(path):
+            self._close_handle()
             self._path = ""
             self._timer.stop()
             self._file_label.setText("未选择日志文件（文件不存在）")
@@ -129,6 +134,7 @@ class LogStreamWidget(QWidget):
             self._list.hide()
             self._empty.show()
             return
+        self._close_handle()
         self._path = path
         self._pos = 0
         self._inode = None
@@ -146,19 +152,44 @@ class LogStreamWidget(QWidget):
         if path:
             self.open_file(path)
 
+    def _close_handle(self):
+        """关闭常驻读句柄（切换文件 / 隐藏 / 轮转时调用）。"""
+        fh, self._fh = getattr(self, "_fh", None), None
+        if fh is not None:
+            try:
+                fh.close()
+            except Exception:
+                pass
+
+    def _ensure_handle(self) -> bool:
+        """确保读句柄可用；仅在缺失时 open 一次。"""
+        if getattr(self, "_fh", None) is not None:
+            return True
+        if not self._path:
+            return False
+        try:
+            self._fh = open(self._path, "rb")
+        except OSError:
+            self._fh = None
+            return False
+        return True
+
     def _load_tail(self):
         """回读尾部 TAIL_BYTES / MAX_LINES 行，并把 _pos 设为 EOF。"""
         self._list.clear()
         try:
             st = os.stat(self._path)
             self._inode = st.st_ino
-            with open(self._path, "rb") as f:
-                f.seek(0, os.SEEK_END)
-                size = f.tell()
-                f.seek(max(0, size - TAIL_BYTES))
-                chunk = f.read()
-                self._pos = f.tell()
-        except OSError:
+            if not self._ensure_handle():
+                return
+            f = self._fh
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - TAIL_BYTES))
+            chunk = f.read()
+            self._pos = f.tell()
+        except (OSError, ValueError):
+            self._close_handle()
             return
         text = chunk.decode("utf-8", errors="replace")
         lines = text.split("\n")
@@ -182,6 +213,7 @@ class LogStreamWidget(QWidget):
         try:
             st = os.stat(self._path)
         except OSError:
+            self._close_handle()
             self._timer.stop()
             self._status.setText("文件已移除")
             return
@@ -192,13 +224,18 @@ class LogStreamWidget(QWidget):
             self._status.setText("检测到文件更新，已重新加载")
             return
 
+        if st.st_size <= self._pos:
+            return  # 无新内容：不读文件、不打开句柄
+
+        if not self._ensure_handle():
+            return
         chunk = b""
         try:
-            with open(self._path, "rb") as f:
-                f.seek(self._pos)
-                chunk = f.read()
-                self._pos = f.tell()
-        except OSError:
+            self._fh.seek(self._pos)
+            chunk = self._fh.read()
+            self._pos = self._fh.tell()
+        except (OSError, ValueError):
+            self._close_handle()
             return
         if not chunk:
             return
@@ -237,6 +274,11 @@ class LogStreamWidget(QWidget):
     def _update_status(self):
         self._status.setText("实时尾随中" if self._timer.isActive() else "已停止")
 
+    def closeEvent(self, event):
+        self._timer.stop()
+        self._close_handle()
+        super().closeEvent(event)
+
     # ── 工具栏 setter（按页调用）──────────────────────────
 
     def set_paused(self, paused: bool):
@@ -270,3 +312,4 @@ class LogStreamWidget(QWidget):
     def hideEvent(self, event):
         super().hideEvent(event)
         self._timer.stop()
+        self._close_handle()  # 释放句柄，避免长时间占用日志文件
