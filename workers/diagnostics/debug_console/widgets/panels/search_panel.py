@@ -16,7 +16,9 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
-from ..debug_ui_kit import AnchorPanel, StarToggle, section_label, muted_label, hline
+from qfluentwidgets import SwitchButton
+
+from ..debug_ui_kit import AnchorPanel, section_label, muted_label, hline
 
 
 class SearchPanel(AnchorPanel):
@@ -48,8 +50,11 @@ class SearchPanel(AnchorPanel):
         case_row = QHBoxLayout()
         case_row.addWidget(muted_label("大小写敏感"))
         case_row.addStretch()
-        self._case = StarToggle(False)
-        self._case.toggled.connect(lambda _: self._emit_search())
+        self._case = SwitchButton()
+        self._case.setOnText("大小写敏感")
+        self._case.setOffText("大小写敏感")
+        self._case.setChecked(False)
+        self._case.checkedChanged.connect(lambda _: self._emit_search())
         case_row.addWidget(self._case)
         lay.addLayout(case_row)
 

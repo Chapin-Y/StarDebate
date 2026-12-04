@@ -1,5 +1,5 @@
 /* ============================================
-   建议弹窗 — Notion 深色主题
+   Text editing suggestions popup — theme template
    ============================================ */
 
 #suggestPopup {
@@ -9,7 +9,13 @@
     padding: 4px;
 }
 
-#suggestPopupItem {
+#suggestList {
+    background-color: transparent;
+    border: none;
+    outline: 0;
+}
+
+#suggestList::item {
     background-color: transparent;
     border: none;
     border-radius: 4px;
@@ -18,11 +24,11 @@
     font-size: 11pt;
 }
 
-#suggestPopupItem:hover {
+#suggestList::item:hover {
     background-color: @hover@;
 }
 
-#suggestPopupItem:selected {
+#suggestList::item:selected {
     background-color: @selected_bg@;
     color: @accent_blue@;
 }

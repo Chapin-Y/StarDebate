@@ -28,6 +28,13 @@
   - Inno Setup 6（--iss 时）：ISCC.exe 默认查找 %ProgramFiles(x86)%\\Inno Setup 6
 """
 
+TOOL_META = {
+    "cmd": "release",
+    "desc": "生成全量发布包与 manifest",
+    "danger": True,
+    "timeout": 600,
+}
+
 import os
 import sys
 import json

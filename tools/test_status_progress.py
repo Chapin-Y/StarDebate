@@ -17,6 +17,12 @@ _show_status_progress，不复制 UI 构建/更新逻辑，保证测的就是线
 退出码: 0 = 全部通过, 1 = 有失败项
 """
 
+TOOL_META = {
+    "cmd": "prog",
+    "desc": "状态栏下载进度回归测试",
+    "timeout": 180,
+}
+
 import json
 import os
 import sys

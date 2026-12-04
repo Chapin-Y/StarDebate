@@ -19,6 +19,13 @@
     python tools/gen_patch.py --since "2 days ago"     # 按时间范围检测
 """
 
+TOOL_META = {
+    "cmd": "patch",
+    "desc": "生成增量更新补丁 ZIP",
+    "danger": True,
+    "timeout": 300,
+}
+
 import os
 import sys
 import json

@@ -7,13 +7,16 @@
 
 import os
 import json
+import re
 
 from PyQt5.QtWidgets import (
     QFrame, QListWidget, QListWidgetItem, QVBoxLayout,
-    QStyledItemDelegate, QStyle,
+    QStyledItemDelegate, QStyle, QAbstractItemView, QApplication,
 )
 from PyQt5.QtCore import Qt, QEvent, QPoint, QSize
 from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter
+
+from components.theme.theme_colors import tc, refresh as refresh_theme_cache
 
 from .command_handler import (
     get_command_tree, walk_tree, get_node_completions, get_node_meta
@@ -27,10 +30,9 @@ ITEM_TYPE_ROLE = Qt.UserRole + 2
 
 class HintDelegate(QStyledItemDelegate):
     """带双色提示文字的列表项绘制器。
-    
-    命令名用主色（#cdd6f4），说明文字用灰色（#6c7086），
-    选中时命令名变为蓝色（#89b4fa）。
-    所有提示文字首字对齐于同一竖线。
+
+    命令名用主题主色，说明文字用次要色，选中时命令名变为强调蓝。
+    颜色全部取自 theme.json，随主题切换实时生效。
     """
 
     def __init__(self, parent=None):
@@ -50,28 +52,30 @@ class HintDelegate(QStyledItemDelegate):
         is_selected = bool(option.state & QStyle.State_Selected)
         is_hover = bool(option.state & QStyle.State_MouseOver)
         if is_selected:
-            painter.fillRect(rect, QColor("#585b70"))
+            painter.fillRect(rect, QColor(tc("selected_bg")))
         elif is_hover:
-            painter.fillRect(rect, QColor("#45475a"))
+            painter.fillRect(rect, QColor(tc("hover")))
+
+        main_color = tc("accent_blue") if is_selected else tc("text")
 
         if desc:
             # 命令名
-            painter.setPen(QColor("#89b4fa" if is_selected else "#cdd6f4"))
+            painter.setPen(QColor(main_color))
             painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter, text)
-            # 提示文字从 max_label_width 右侧 28px 处开始（白色）
+            # 提示文字从 max_label_width 右侧 28px 处开始
             desc_x = 28 + self.max_label_width
-            painter.setPen(QColor("#cdd6f4"))
+            painter.setPen(QColor(tc("subtext")))
             desc_rect = rect.adjusted(desc_x, 0, -8, 0)
             painter.drawText(desc_rect, Qt.AlignVCenter | Qt.AlignLeft, desc)
         elif itype == "placeholder":
-            # 占位符：灰色斜体
-            painter.setPen(QColor("#6c7086"))
+            # 占位符：弱化色斜体
+            painter.setPen(QColor(tc("muted")))
             font = painter.font()
             font.setItalic(True)
             painter.setFont(font)
             painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter, text)
         else:
-            painter.setPen(QColor("#89b4fa" if is_selected else "#cdd6f4"))
+            painter.setPen(QColor(main_color))
             painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter, text)
 
         painter.restore()
@@ -87,7 +91,7 @@ class SuggestPopup(QFrame):
 
     MAX_VISIBLE = 10  # 基础值，_resize_to_content 中会根据匹配数动态提升
 
-    QSS_PATH = "style/themes/{theme}/suggest_popup.qss"
+    QSS_TEMPLATE = "style/qss_templates/suggest_popup.qss"
 
     def __init__(self, dialog_parent, cmd_input):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint |
@@ -95,6 +99,7 @@ class SuggestPopup(QFrame):
         self.setObjectName("suggestPopup")
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._cmd_input = cmd_input
         self._dialog_parent = dialog_parent
         from components.resources.res_path import get_resource_root
@@ -130,30 +135,43 @@ class SuggestPopup(QFrame):
         config_path = os.path.join(self._project_root, "config", "config.json")
         try:
             with open(config_path, "r", encoding="utf-8") as f:
-                return json.load(f).get("theme", "catppuccin_mocha")
+                return json.load(f).get("theme", "notion_dark")
         except Exception:
-            return "catppuccin_mocha"
+            return "notion_dark"
 
     def _load_qss(self):
-        theme = self._get_theme_name()
-        qss_path = os.path.join(
-            self._project_root, self.QSS_PATH.format(theme=theme)
-        )
-        if os.path.exists(qss_path):
-            try:
-                with open(qss_path, "r", encoding="utf-8") as f:
-                    self.setStyleSheet(f.read())
-            except Exception:
-                pass
+        """渲染模板 QSS：模板占位符用当前 theme.json 颜色替换。"""
+        template = os.path.join(self._project_root, self.QSS_TEMPLATE)
+        if not os.path.exists(template):
+            return
+        try:
+            with open(template, "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            return
 
-    @staticmethod
-    def _get_plugin_accent_color(theme: str) -> str:
-        colors = {
-            "catppuccin_mocha": "#2E6DDE",
-            "catppuccin_macchiato": "#c6a0f6",
-            "catppuccin_latte": "#8839ef",
-        }
-        return colors.get(theme, "#2E6DDE")
+        colors = {}
+        theme_dir = os.path.join(
+            self._project_root, "style", "themes", self._get_theme_name())
+        try:
+            with open(os.path.join(theme_dir, "theme.json"),
+                      "r", encoding="utf-8") as f:
+                colors = json.load(f).get("colors", {})
+        except Exception:
+            colors = {}
+
+        for key, val in colors.items():
+            text = text.replace(f"@{key}@", val)
+        # theme.json 缺键时用 tc() 兜底，避免残留 @key@
+        text = re.sub(r"@(\w+)@", lambda m: tc(m.group(1)), text)
+        self.setStyleSheet(text)
+        self._list.viewport().update()
+
+    def refresh_theme(self):
+        """主题切换后重新渲染 QSS 与列表颜色。"""
+        refresh_theme_cache()
+        self._load_qss()
+        self.update()
 
     def refresh_tree(self):
         """重新加载命令树（插件变动时调用）。"""
@@ -343,6 +361,11 @@ class SuggestPopup(QFrame):
             self.hide()
             return
 
+        # ── tools 指令：@短名 / @短名 参数 ──
+        if text.startswith("@"):
+            self._show_tool_suggestions(partial)
+            return
+
         has_trailing_space = partial.endswith(" ") and len(partial.strip()) > 0
 
         if has_trailing_space:
@@ -384,6 +407,87 @@ class SuggestPopup(QFrame):
             self._current_completions = comps
             self._display_completions(comps, text)
 
+    # ── tools 指令补全 ──────────────────────────────────────
+
+    def _get_registry(self):
+        return getattr(self._dialog_parent, "_tool_registry", None)
+
+    def _show_tool_suggestions(self, partial: str):
+        """`@` 短名补全 + 空格后的 argparse 参数补全。"""
+        registry = self._get_registry()
+        if registry is None:
+            self.hide()
+            return
+
+        body = partial.lstrip()
+        if " " in body:
+            head, _, rest = body.partition(" ")
+            name = head[1:].strip().lower()
+            tool = registry.get(name)
+            if tool is None or not tool.args:
+                self.hide()
+                return
+
+            rest_tokens = rest.split()
+            partial_last = "" if body.endswith(" ") else (
+                rest_tokens[-1] if rest_tokens else "")
+            base_tokens = rest_tokens
+            if partial_last and rest_tokens and rest_tokens[-1] == partial_last:
+                base_tokens = rest_tokens[:-1]
+            already = set()
+            if not partial_last:
+                already = {tok for tok in base_tokens if tok.startswith("-")}
+
+            comps = []
+            for arg in tool.args:
+                flags = arg.all_flags()
+                if any(f in already for f in flags):
+                    continue
+                if partial_last and not any(
+                        f.lower().startswith(partial_last.lower()) for f in flags):
+                    continue
+                label = arg.label()
+                desc = arg.desc or ("需要参数" if arg.takes_value else "")
+                pieces = [f"@{tool.name}"] + base_tokens + [arg.flag]
+                path = " ".join(pieces) + (" " if arg.takes_value else "")
+                comps.append({
+                    "label": label, "path": path, "type": "child", "desc": desc,
+                })
+
+            if not comps:
+                self.hide()
+                return
+            self._current_path = []
+            self._is_root_mode = False
+            self._current_completions = comps
+            self._display_completions(comps, partial_last)
+            return
+
+        prefix = body[1:].strip().lower()
+        comps = []
+        if not prefix or "scan".startswith(prefix):
+            comps.append({
+                "label": "@scan",
+                "path": "@scan",
+                "type": "child",
+                "desc": "重新扫描 tools 目录" if registry.scanned else "先扫描 tools 目录",
+            })
+        for tool in registry.tools:
+            if prefix and not tool.name.lower().startswith(prefix):
+                continue
+            desc = ("[危险] " if tool.danger else "") + tool.desc
+            comps.append({
+                "label": f"@{tool.name}",
+                "path": f"@{tool.name}",
+                "type": "child",
+                "desc": desc,
+            })
+
+        self._current_path = []
+        self._is_root_mode = True
+        self._current_completions = comps
+        self._display_completions(comps, prefix)
+
     def _display_completions(self, completions: list[dict], partial: str):
         """在列表中显示补全项（使用 HintDelegate 双色绘制）。"""
         self._list.clear()
@@ -417,8 +521,7 @@ class SuggestPopup(QFrame):
             if ctype == "placeholder":
                 item.setFlags(item.flags() & ~Qt.ItemIsSelectable)
             elif ctype == "dynamic":
-                accent = self._get_plugin_accent_color(self._get_theme_name())
-                item.setForeground(QColor(accent))
+                item.setForeground(QColor(tc("accent_blue")))
 
             self._list.addItem(item)
 
@@ -430,9 +533,10 @@ class SuggestPopup(QFrame):
         return False  # 动态项已在 _build... 中过滤
 
     def _show_popup(self):
-        """调整尺寸、定位并显示。"""
-        self._resize_to_content()
-        self._position_below_cursor()
+        """按屏幕可用空间调整尺寸、定位并显示。"""
+        max_items, above = self._fit_plan()
+        self._resize_to_content(max_items)
+        self._position_popup(above)
         if self.isVisible():
             self.hide()
         self.show()
@@ -440,12 +544,46 @@ class SuggestPopup(QFrame):
         if self._dialog_parent:
             self._dialog_parent.installEventFilter(self)
 
-    def _resize_to_content(self):
+    # 浮层总高度中除列表行以外的开销：布局 4 + 列表内边距 6
+    _FRAME_OVERHEAD = 10
+
+    def _fit_plan(self) -> tuple[int, bool]:
+        """计算可见行数与弹出方向（下方优先，放不下则翻到上方）。"""
+        fm = QFontMetrics(self._list.font())
+        item_h = fm.height() + 6
+        count = self._list.count()
+        desired = max(1, min(count, 14))
+
+        input_global = self._cmd_input.mapToGlobal(QPoint(0, 0))
+        cursor_rect = self._cmd_input.cursorRect()
+        anchor_y = input_global.y() + cursor_rect.bottom() + 2
+
+        screen = QApplication.screenAt(input_global) or QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else None
+        if avail is None:
+            return desired, False
+
+        needed = desired * item_h + self._FRAME_OVERHEAD
+        below_space = avail.bottom() - anchor_y + 1
+        above_space = input_global.y() - avail.top()
+
+        if below_space >= needed:
+            return desired, False
+        if above_space >= needed:
+            return desired, True
+
+        # 两侧都放不下：选空间更大的一侧并压缩行数
+        above = above_space > below_space
+        space = max(below_space, above_space)
+        max_items = max(1, (space - self._FRAME_OVERHEAD) // item_h)
+        return min(desired, max_items), above
+
+    def _resize_to_content(self, max_items: int = 14):
         fm = QFontMetrics(self._list.font())
         item_h = fm.height() + 6
         count = self._list.count()
         # 匹配项数与可见项数相同，上限 14 项
-        n_visible = min(count, 14)
+        n_visible = min(count, 14, max(1, max_items))
         n_visible = max(1, n_visible)
         list_h = n_visible * item_h + 6
 
@@ -471,32 +609,48 @@ class SuggestPopup(QFrame):
         self._list.setFixedSize(lw, list_h)
         self.updateGeometry()
 
-    def _position_below_cursor(self):
+    def _position_popup(self, above: bool):
+        """在输入框上方或下方定位，并钳制到屏幕可用区域。"""
         input_global = self._cmd_input.mapToGlobal(QPoint(0, 0))
         cursor_rect = self._cmd_input.cursorRect()
-        cursor_bottom_y = input_global.y() + cursor_rect.bottom() + 2
         cursor_right_x = input_global.x() + cursor_rect.right()
         popup_x = cursor_right_x - self.width()
-        popup_y = cursor_bottom_y
         if popup_x < input_global.x():
             popup_x = input_global.x()
+
+        if above:
+            popup_y = input_global.y() - self.height() - 2
+        else:
+            popup_y = input_global.y() + cursor_rect.bottom() + 2
+
+        screen = QApplication.screenAt(input_global) or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            popup_x = max(avail.left(), min(popup_x, avail.right() - self.width() + 1))
+            popup_y = max(avail.top(), min(popup_y, avail.bottom() - self.height() + 1))
+
         self.move(popup_x, popup_y)
 
     # ── 选择操作 ────────────────────────────────────────────
 
+    def _select_row(self, row: int):
+        """选中行并保证其滚动到可见区域（浮层被压缩时需要）。"""
+        if self._list.count() == 0:
+            return
+        self._list.setCurrentRow(row)
+        item = self._list.currentItem()
+        if item is not None:
+            self._list.scrollToItem(item, QAbstractItemView.EnsureVisible)
+
     def select_next(self):
-        scroll_pos = self._list.verticalScrollBar().value()
         row = self._list.currentRow()
         nxt = row + 1 if row < self._list.count() - 1 else 0
-        self._list.setCurrentRow(nxt)
-        self._list.verticalScrollBar().setValue(scroll_pos)
+        self._select_row(nxt)
 
     def select_prev(self):
-        scroll_pos = self._list.verticalScrollBar().value()
         row = self._list.currentRow()
         prv = row - 1 if row > 0 else self._list.count() - 1
-        self._list.setCurrentRow(prv)
-        self._list.verticalScrollBar().setValue(scroll_pos)
+        self._select_row(prv)
 
     def get_selected_cmd(self) -> str:
         item = self._list.currentItem()

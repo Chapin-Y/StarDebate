@@ -14,6 +14,12 @@ qss_color_reference.py — 颜色键引用地图工具
     python tools/qss_color_reference.py --json
 """
 
+TOOL_META = {
+    "cmd": "qref",
+    "desc": "生成 QSS 颜色键引用地图",
+    "timeout": 120,
+}
+
 import argparse
 import json
 import os

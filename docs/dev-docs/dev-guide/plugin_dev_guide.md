@@ -1859,6 +1859,7 @@ def check_system_ready():
 > - 命令定义以 `config/command_defs.json` 为权威来源（树形结构），新增命令时优先更新此文件。
 > - 当前运行时支持 17 条 `:` 格式的基础命令（如 `log:level`），其余命令（`monitor` / `panel` / `project` / `check` / `alias` 等）的 handler 已在 `command_handler.py` 中实现，但尚未全部接入执行分派。文档中的空格格式（如 `log level`）是标准输入格式，代码内部自动转换为 `:` 格式匹配。
 > - 插件可通过 `api.execute_command()` 执行当前可用的任意命令。
+> - **`@` 开头的 tools 工具指令（`@scan` / `@<短名>`）不支持通过 `api.execute_command()` 调用**：该 API 创建的是临时 `CommandHandler`，没有绑定调试台的 tools 注册表与执行器，会返回「tools 注册表不可用」。tools 指令需要在调试台窗口中由用户执行。
 
 ---
 
@@ -3084,7 +3085,7 @@ def _on_analysis_finished(self, result: dict):
 - **全局三栏**：左侧监视目标树 + 中间内容区（日志 / 监视 / 命令参考 三标签切换）+ 右侧详情，左右栏恒定不随标签消失。
 - **结构化日志**：内部 `LogEntry`（time/level/source/target/raw），右侧详情面板与结构化导出（JSON/CSV）直接读取；`LogManager.log()` 新增可选 `source`/`target` 参数（向后兼容，插件侧无需感知）；消息形如 `[VAR] xxx` / `[API] /path` 时会自动解析来源与目标名。
 - **监视目标树**：按变量/函数/插件/API/AI 分类聚合监视日志，目标右侧显示最新值/耗时；用户可添加规则（过滤+高亮），持久化于 `config/debug_console.json`。点击分类切换中栏专属视图。
-- **AI 仪表盘**：AI 分类页提供调用次数 / Token 总量 / 平均延迟 / 成功率指标卡，以及 Token 构成甜甜圈图、耗时构成堆叠条、调用时间线与调用记录表；数据由 `monitored_api_post()` 自动旁路采集并落盘 `config/debug_ai_stats.json`。
+- **AI 仪表盘**：AI 分类页提供调用次数 / Token 总量 / 平均延迟 / 成功率指标卡，以及 Token 构成甜甜圈图、耗时构成堆叠条、调用时间线与调用记录表；数据由 `monitored_api_post()` 自动旁路采集，落盘于 `config/debug_ai_stats.json`（调试台关窗或应用退出时 flush）。UI 预览 / 假数据工具使用隔离的纯内存统计实例，不会污染该文件。
 - **会话配置**：可保存/恢复/删除命名会话（UI 状态 + 监视规则，不含日志正文）。
 - **面板形态**：导出/配置/主题/历史/级别筛选/搜索/监视目标管理均为锚定在触发按钮下方的下拉浮层。
 

@@ -24,6 +24,13 @@
 目录键整体平移，其下每个 ``.py`` 都会展开成独立映射；同时该目录作为包被
 ``import`` 的写法也会改写。默认 dry-run。
 """
+TOOL_META = {
+    "cmd": "mv",
+    "desc": "目录/模块迁移并改写引用",
+    "danger": True,
+    "timeout": 300,
+}
+
 import argparse
 import ast
 import json

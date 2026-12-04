@@ -9,6 +9,7 @@
 
 import os
 import json
+import shlex
 from typing import Optional, Callable
 
 
@@ -155,6 +156,17 @@ class CommandHandler:
         self._aliases: dict[str, str] = {}
         self._load_aliases()
 
+        # ── tools 指令（由调试台窗口注入）──
+        self._tool_registry = None
+        self._tool_runner = None
+        self._confirm_tool_cb = None
+
+    def bind_tools(self, registry, runner, confirm_cb=None):
+        """注入 tools 注册表、执行器与危险脚本确认回调。"""
+        self._tool_registry = registry
+        self._tool_runner = runner
+        self._confirm_tool_cb = confirm_cb
+
     def get_tree(self) -> dict:
         """返回当前命令树。"""
         return self._tree
@@ -291,6 +303,10 @@ class CommandHandler:
             log_fn("INFO", f"展开别名: {cmd_line} → {expanded}")
             cmd_line = expanded
 
+        # ── tools 指令：@scan / @短名 ──
+        if cmd_line.startswith("@"):
+            return self._execute_tool_command(cmd_line, log_fn)
+
         tokens = cmd_line.split()
 
         # 优先匹配插件命令
@@ -317,6 +333,98 @@ class CommandHandler:
 
         log_fn("ERROR", f"未知命令: {cmd_line}  （输入 help 查看可用命令）")
         return False
+
+    # ── tools 指令 ────────────────────────────────────────────
+
+    @staticmethod
+    def _split_tool_args(raw: str) -> list[str]:
+        """拆分工具参数：保留引号内空格，去掉外层引号。"""
+        raw = (raw or "").strip()
+        if not raw:
+            return []
+        try:
+            parts = shlex.split(raw, posix=False)
+        except ValueError:
+            parts = raw.split()
+        return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p
+                for p in parts]
+
+    def _execute_tool_command(self, cmd_line: str, log_fn: Callable) -> bool:
+        """处理 ``@scan`` 与 ``@短名 [参数]``。"""
+        head, _, raw_args = cmd_line.partition(" ")
+        name = head[1:].strip().lower()
+        args = raw_args.strip()
+
+        if not name:
+            log_fn("WARN", "用法: @scan 或 @<工具短名> [参数]")
+            return False
+
+        registry = self._tool_registry
+        if registry is None:
+            log_fn("WARN", "[TOOL] tools 注册表不可用（调试台未完成初始化）")
+            return False
+
+        # ── @scan ──
+        if name == "scan":
+            result = registry.scan()
+            count = result.get("count", 0)
+            root = result.get("root", "")
+            log_fn("INFO", f"[TOOL] 已扫描 tools 目录: {count} 个脚本 · {root}")
+            for filename, err in result.get("errors", []):
+                log_fn("WARN", f"[TOOL] 跳过 {filename}: {err}")
+            if count == 0:
+                log_fn(
+                    "WARN",
+                    f"[TOOL] 未发现可注册脚本，请将 tools\\*.py 放到: {root}",
+                )
+            return True
+
+        # ── 未扫描 ──
+        if not registry.scanned:
+            log_fn("WARN", "[TOOL] 尚未扫描 tools 目录，请先执行 @scan")
+            return False
+
+        tool = registry.get(name)
+        if tool is None:
+            matches = registry.prefix_matches(name)
+            if len(matches) == 1:
+                tool = registry.get(matches[0])
+            elif matches:
+                log_fn(
+                    "WARN",
+                    f"[TOOL] 未找到 @{name}，相近短名: "
+                    + ", ".join("@" + m for m in matches[:8]),
+                )
+                return False
+            else:
+                log_fn("WARN", f"[TOOL] 未注册的工具: @{name}（执行 @scan 刷新）")
+                return False
+
+        runner = self._tool_runner
+        if runner is None:
+            log_fn("WARN", "[TOOL] 工具执行器不可用")
+            return False
+        if runner.is_running():
+            log_fn("WARN", f"[TOOL] 已有工具在运行: @{runner.current_name}")
+            return False
+
+        # ── 危险脚本二次确认 ──
+        if tool.danger and self._confirm_tool_cb is not None:
+            if not self._confirm_tool_cb(tool, args):
+                log_fn("WARN", f"[TOOL @{tool.name}] 已取消执行")
+                return True
+
+        ok, error = runner.start(tool, self._split_tool_args(args))
+        if not ok:
+            log_fn("ERROR", f"[TOOL @{tool.name}] 启动失败: {error}")
+            return False
+
+        log_fn(
+            "INFO",
+            f"[TOOL @{tool.name}] 开始执行 · {tool.path}"
+            + (f" {args}" if args else ""),
+        )
+        return True
 
     def _dispatch_command(self, path_tokens: list[str], args: str,
                           log_fn: Callable, mw) -> bool:
@@ -489,6 +597,9 @@ class CommandHandler:
         for pname in self._plugin_handlers:
             flat.append({"cmd": pname, "args": "", "desc": "插件自定义命令",
                          "cat": "插件命令"})
+        # 添加 tools 指令（@scan 始终可见）
+        if self._tool_registry is not None:
+            flat.extend(self._tool_registry.help_entries())
         log_fn("INFO", "═══ 可用命令列表 ═══")
         current_cat = ""
         for entry in sorted(flat, key=lambda x: (x.get("cat", ""), x["cmd"])):

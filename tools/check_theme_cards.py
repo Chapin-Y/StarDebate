@@ -18,6 +18,12 @@ offscreen 平台在本机 Qt 下 drawText 不出字形，只适合做纯色断�
 
 from __future__ import annotations
 
+TOOL_META = {
+    "cmd": "theme",
+    "desc": "主题预览卡片颜色回归检查",
+    "timeout": 180,
+}
+
 import json
 import os
 import sys

@@ -85,3 +85,39 @@ def test_unpack_rejects_non_stardebate_bytes():
     result = compiler.unpack(b"not-a-stardebate-file")
     assert result["success"] is False
     assert "不是有效的 .stardebate 文件" in result["error"]
+
+
+def test_fallback_gcm_matches_aead(monkeypatch):
+    """aead 子模块缺失时的 Cipher+GCM 兜底，必须与官方 AESGCM 双向互通。
+
+    复现 v6.8.0-beta.2 EXE 事故：引导器 hiddenimports 漏收
+    ``cryptography.hazmat.primitives.ciphers.aead``，EXE 版只能拿到
+    Cipher + modes.GCM。兜底实现写出的文件必须能被源码版（官方 AESGCM）读出，
+    反之亦然——即文件格式不受加密入口影响。
+    """
+    pytest.importorskip("cryptography")
+    from workers.authoring.stardebate_format import stardebate_compiler as sc
+
+    real_aead = sc.AESGCM
+    assert real_aead is not None
+    modules = _payload()
+
+    # ① EXE 环境：aead 不可用 → 兜底实现打包
+    monkeypatch.setattr(sc, "AESGCM", None)
+    fallback_bytes = sc.StardebateCompiler().pack(
+        modules, password="debate-2026", app_version="6.8.0-beta.2")
+
+    # ② 源码环境：官方 AESGCM 必须能解开兜底写出的文件
+    monkeypatch.setattr(sc, "AESGCM", real_aead)
+    official = sc.StardebateCompiler()
+    opened = official.unpack(fallback_bytes, password="debate-2026")
+    assert opened["success"] is True, opened["error"]
+    assert opened["modules"] == modules
+
+    # ③ 反向：官方写出的文件，兜底实现也能读
+    official_bytes = official.pack(modules, password="debate-2026",
+                                  app_version="6.8.0-beta.2")
+    monkeypatch.setattr(sc, "AESGCM", None)
+    back = sc.StardebateCompiler().unpack(official_bytes, password="debate-2026")
+    assert back["success"] is True, back["error"]
+    assert back["modules"] == modules

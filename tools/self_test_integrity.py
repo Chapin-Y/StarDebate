@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+TOOL_META = {
+    "cmd": "integ",
+    "desc": "文件完整性注入式自检",
+    "timeout": 120,
+}
+
 import hashlib
 import json
 import os

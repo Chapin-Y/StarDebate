@@ -18,6 +18,12 @@
 
 from __future__ import annotations
 
+TOOL_META = {
+    "cmd": "fake",
+    "desc": "调试台假数据 22 态截图",
+    "timeout": 300,
+}
+
 import argparse
 import os
 import random
@@ -27,6 +33,9 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT))
+
+from workers.diagnostics.debug_console.ai_stats_collector import AIStatsCollector
+AIStatsCollector.use_ephemeral_instance()
 
 STATE_NAMES = {
     1: "日志默认", 2: "监视总览", 3: "命令参考", 4: "监视API", 5: "监视AI",
@@ -150,7 +159,7 @@ class StateRunner:
         name = STATE_NAMES[state_id]
         path = self.out / f"state_{state_id:02d}_{name}.png"
         if not keep_toast:
-            self.w._toast.hide()
+            self.w._hide_toast()
         self._pump(4)
         self.w.grab().save(str(path))
         print(f"  [OK] state {state_id:02d} {name} -> {path.name}", flush=True)
@@ -165,7 +174,7 @@ class StateRunner:
         w._switch_tab(0)
         for p in w._panels.values():
             p.hide()
-        w._toast.hide()
+        w._hide_toast()
         w._cmd_progress.setVisible(False)
         self._pump(2)
 
