@@ -1,4 +1,3 @@
-from components.theme.theme_colors import tc, refresh
 """调试模式设置弹窗 — DebugModeDialog
 
 独立弹出窗口，用于配置 5 项监视开关。
@@ -11,7 +10,7 @@ import os
 import json
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel,
-    QCheckBox, QFrame, QSizePolicy,
+    QCheckBox, QFrame, QSizePolicy, QScrollArea,
 )
 from PyQt5.QtCore import Qt, QEvent
 from PyQt5.QtGui import QFont
@@ -21,6 +20,7 @@ from components.widgets.star_button import StarButton
 from .debug_monitor_manager import (
     DebugMonitorManager, MONITOR_TYPES, MONITOR_LABELS,
 )
+from .widgets.debug_ui_kit import sync_window_corners
 
 # ── 监视项描述 ──────────────────────────────────────
 
@@ -49,15 +49,21 @@ class DebugModeDialog(QDialog):
     def __init__(self, parent=None, monitor_mgr: DebugMonitorManager = None):
         super().__init__(parent)
         self.setWindowTitle("调试模式设置")
-        self.resize(540, 620)
-        self.setMinimumSize(460, 480)
+        self.setMinimumSize(460, 420)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        # 透明背景：无边框窗口否则会用窗口底色把 QSS 圆角四角填成直角
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
 
         self._monitor_mgr = monitor_mgr or DebugMonitorManager.instance()
         self._checkboxes: dict[str, QCheckBox] = {}
         self._status_label: QLabel = None
 
-        # 居中
+        self._setup_ui()
+        self._load_style()
+        self._load_current_config()
+
+        # 尺寸由内容自动计算（替代写死的 540x620），算完再居中
+        self._apply_auto_size()
         if parent:
             pg = parent.geometry()
             self.move(
@@ -65,23 +71,29 @@ class DebugModeDialog(QDialog):
                 pg.y() + (pg.height() - self.height()) // 2,
             )
 
-        self._setup_ui()
-        self._load_style()
-        self._load_current_config()
-
     # ═══════════════════════════════════════════════════
     #  UI 构建
     # ═══════════════════════════════════════════════════
 
     def _setup_ui(self):
-        main_layout = QVBoxLayout(self)
+        # 顶层窗口在 WA_TranslucentBackground 下不会绘制 QSS 背景，
+        # 由内部容器承载 #debugConsolePanel 的底色与圆角。
+        self._panel = QWidget()
+        self._panel.setObjectName("debugConsolePanel")
+        self._panel.setAttribute(Qt.WA_StyledBackground, True)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._panel)
+
+        main_layout = QVBoxLayout(self._panel)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
         # ── 标题栏 ──
         try:
             from components.resources.icon_loader import common_icon_path
-            _icon_path = common_icon_path("debug_config.svg")
+            _icon_path = common_icon_path("wrench.svg")
         except Exception:
             _icon_path = ""
         self._title_bar = TitleBar(self, "调试模式设置", "", icon_path=_icon_path)
@@ -91,54 +103,6 @@ class DebugModeDialog(QDialog):
         content = QVBoxLayout()
         content.setContentsMargins(20, 16, 20, 16)
         content.setSpacing(10)
-
-        # ★ 总开关卡片
-        master_card = self._create_card(content)
-        master_card.setObjectName("monitorMasterCard")
-        master_layout = QVBoxLayout(master_card)
-        master_layout.setContentsMargins(14, 12, 14, 12)
-        master_layout.setSpacing(10)
-
-        master_title = QLabel("调试模式总开关")
-        master_title.setObjectName("monitorCardTitle")
-        master_title.setFont(QFont("Microsoft YaHei", 12, QFont.Bold))
-        master_layout.addWidget(master_title)
-
-        # 总开关按钮
-        toggle_row = QHBoxLayout()
-        toggle_row.setSpacing(12)
-
-        lbl_off = QLabel("⬤ 已关闭")
-        lbl_off.setObjectName("monitorToggleOff")
-        lbl_off.setFont(QFont("Microsoft YaHei", 11))
-        toggle_row.addWidget(lbl_off)
-
-        self._btn_master = StarButton("○", self, layout_mode="text_only", ratio_h=0.7, checkable=True, auto_size=False)
-        self._btn_master.setObjectName("monitorMasterToggle")
-        self._btn_master.setFixedSize(56, 28)
-        self._btn_master.clicked.connect(self._on_master_toggled)
-        toggle_row.addWidget(self._btn_master)
-
-        lbl_on = QLabel("已开启 ⬤")
-        lbl_on.setObjectName("monitorToggleOn")
-        lbl_on.setFont(QFont("Microsoft YaHei", 11))
-        toggle_row.addWidget(lbl_on)
-
-        toggle_row.addStretch()
-        master_layout.addLayout(toggle_row)
-
-        # 状态文字
-        self._status_label = QLabel("状态: ● 调试模式未开启 | 已选中 0/5 项监视")
-        self._status_label.setObjectName("monitorStatus")
-        self._status_label.setFont(QFont("Microsoft YaHei", 10))
-        master_layout.addWidget(self._status_label)
-
-        # ★ 分隔线
-        sep = QFrame()
-        sep.setObjectName("monitorSep")
-        sep.setFrameShape(QFrame.HLine)
-        sep.setFixedHeight(1)
-        content.addWidget(sep)
 
         # ★ 5 项监视复选框
         for i, mtype in enumerate(MONITOR_ORDER):
@@ -151,6 +115,12 @@ class DebugModeDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.setContentsMargins(20, 8, 20, 12)
         btn_layout.setSpacing(10)
+
+        # 已选中计数（原总开关卡片的状态行迁移到这里）
+        self._status_label = QLabel("已选中 0/5 项监视")
+        self._status_label.setObjectName("monitorStatus")
+        self._status_label.setFont(QFont("Microsoft YaHei", 9))
+        btn_layout.addWidget(self._status_label)
 
         btn_layout.addStretch()
 
@@ -169,20 +139,38 @@ class DebugModeDialog(QDialog):
         btn_save.clicked.connect(self._on_save)
         btn_layout.addWidget(btn_save)
 
-        content_widget = QWidget()
-        content_widget.setObjectName("monitorContent")
-        content_widget.setLayout(content)
-        main_layout.addWidget(content_widget, 1)
+        # 内容区可滚动：5 张卡片在小窗口里放不下，直接铺布局会互相挤压
+        self._content_widget = QWidget()
+        self._content_widget.setObjectName("monitorContent")
+        self._content_widget.setLayout(content)
+        self._scroll = QScrollArea()
+        self._scroll.setObjectName("monitorScroll")
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setWidget(self._content_widget)
+        main_layout.addWidget(self._scroll, 1)
 
-        btn_widget = QWidget()
-        btn_widget.setObjectName("monitorBtnBar")
-        btn_widget.setLayout(btn_layout)
-        main_layout.addWidget(btn_widget)
+        self._btn_widget = QWidget()
+        self._btn_widget.setObjectName("monitorBtnBar")
+        # 按钮栏贴窗口底边，显式声明样式背景才能让 QSS 圆角裁剪它的底色
+        self._btn_widget.setAttribute(Qt.WA_StyledBackground, True)
+        self._btn_widget.setLayout(btn_layout)
+        # 按钮栏固定高度：否则窗口空间不足时会被 QScrollArea 挤压导致文字被裁
+        self._btn_widget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        main_layout.addWidget(self._btn_widget)
 
-    def _create_card(self, parent_layout) -> QFrame:
-        """创建统一样式的卡片容器。"""
+    def _create_card(self, parent_layout=None) -> QFrame:
+        """创建统一样式的卡片容器，并加入给定布局。
+
+        必须真正 addWidget：卡片是局部变量，若不进布局，构造函数返回后
+        会被 GC 销毁，连带删除卡内的 StarButton（表现为
+        ``RuntimeError: wrapped C/C++ object of type StarButton has been deleted``）。
+        """
         card = QFrame()
         card.setObjectName("monitorCard")
+        if parent_layout is not None:
+            parent_layout.addWidget(card)
         return card
 
     def _create_monitor_card(self, mtype: str, num: int) -> QFrame:
@@ -229,94 +217,126 @@ class DebugModeDialog(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _load_style(self):
-        """加载当前主题样式。"""
+        """渲染调试台 QSS 模板并上色。
+
+        QSS 已模板化（style/qss_templates + theme.json），主题目录下没有
+        .qss 缓存文件；旧实现读 ``<主题>/debug_console.qss`` 恒不存在，
+        导致弹窗完全没有样式（深色主题下白底浅字）。
+        """
         from components.resources.res_path import get_resource_root
         from workers.platform.app_config.config_paths import get_config_path
+        from .debug_console_window import render_debug_console_qss
+
         project_root = get_resource_root()
-        config_path = get_config_path("config/config.json")
-        theme_name = "catppuccin_mocha"
+        theme_name = "notion_dark"
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                config = json.load(f)
-            theme_name = config.get("theme", "catppuccin_mocha")
+            with open(get_config_path("config/config.json"), "r", encoding="utf-8") as f:
+                theme_name = json.load(f).get("theme", "notion_dark")
         except Exception:
             pass
 
         theme_dir = os.path.join(project_root, "style", "themes", theme_name)
+        qss = render_debug_console_qss(project_root, theme_dir)
+        if qss:
+            self.setStyleSheet(qss)
+            self._sync_corners()
 
-        # 加载 debug_console.qss（包含监视弹窗样式）
-        qss_path = os.path.join(theme_dir, "debug_console.qss")
-        if os.path.exists(qss_path):
-            try:
-                with open(qss_path, "r", encoding="utf-8") as f:
-                    self.setStyleSheet(f.read())
-            except Exception:
-                pass
+    def _sync_corners(self):
+        """按最大化状态切换圆角：最大化时归零，避免四角漏出桌面。"""
+        panel = getattr(self, "_panel", None)
+        if panel is None:
+            return
+        sync_window_corners(
+            panel, self.isMaximized(),
+            (getattr(self, "_title_bar", None), getattr(self, "_btn_widget", None)),
+        )
 
-        # 合并标题栏样式
-        titlebar_qss = os.path.join(theme_dir, "title_bar.qss")
-        if os.path.exists(titlebar_qss):
-            try:
-                with open(titlebar_qss, "r", encoding="utf-8") as f:
-                    current = self.styleSheet()
-                    self.setStyleSheet(current + "\n" + f.read())
-            except Exception:
-                pass
+    # ═══════════════════════════════════════════════════
+    #  尺寸自适应
+    # ═══════════════════════════════════════════════════
+
+    def _apply_auto_size(self):
+        """按内容自动计算窗口宽高。
+
+        宽度：卡片正文最长一行（9pt 等宽测量）+ 卡片内边距 + 内容区边距；
+        高度：该宽度下内容的自然高度 + 标题栏 + 按钮栏，夹在屏幕可用范围内。
+        这样窗口变宽后描述文字不必挤成多行，也不会出现按钮被裁。
+        """
+        from PyQt5.QtWidgets import QApplication
+        from PyQt5.QtGui import QFontMetrics
+
+        fm = QFontMetrics(QFont("Microsoft YaHei", 9))
+        lines = []
+        for mtype in MONITOR_ORDER:
+            lines.append(MONITOR_LABELS.get(mtype, mtype))
+            lines.extend(MONITOR_DESCRIPTIONS.get(mtype, "").splitlines())
+            lines.extend(MONITOR_WARNINGS.get(mtype, "").splitlines())
+        max_text_w = max((fm.horizontalAdvance(t) for t in lines if t), default=480)
+
+        # 卡片内边距 14*2 + 内容区边距 20*2 + 滚动条/边框余量
+        want_w = max_text_w + 14 * 2 + 20 * 2 + 36
+        want_w = max(560, min(want_w, 820))
+
+        # 按钮栏不得被压缩：状态文字 + 三按钮自然宽度 + spacing + 左右边距。
+        # 否则布局会把按钮压到小于文字宽度，文字被裁掉。
+        btn_need = self._status_label.sizeHint().width()
+        for btn in self._btn_widget.findChildren(StarButton):
+            btn_need += btn.sizeHint().width()
+        btn_need += 10 * 4 + 20 * 2
+        want_w = max(want_w, btn_need)
+
+        title_h = self._title_bar.sizeHint().height()
+        btn_h = self._btn_widget.sizeHint().height()
+
+        inner_w = want_w - 40  # 内容区左右边距
+        content_h = 0
+        lay = self._content_widget.layout()
+        if lay is not None and lay.hasHeightForWidth():
+            content_h = lay.heightForWidth(inner_w)
+        if content_h <= 0:
+            self._content_widget.setFixedWidth(inner_w)
+            content_h = self._content_widget.sizeHint().height()
+            self._content_widget.setMinimumWidth(0)
+            self._content_widget.setMaximumWidth(16777215)
+
+        want_h = content_h + title_h + btn_h + 8
+
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            want_w = min(want_w, int(avail.width() * 0.9))
+            want_h = min(want_h, int(avail.height() * 0.85))
+        want_h = max(420, want_h)
+
+        # 按钮栏固定高度，避免空间不足时被滚动区挤压
+        self._btn_widget.setFixedHeight(max(btn_h, 48))
+        self.resize(want_w, want_h)
 
     # ═══════════════════════════════════════════════════
     #  数据加载/保存
     # ═══════════════════════════════════════════════════
 
     def _load_current_config(self):
-        """从 manager 加载当前配置到 UI。"""
-        config = self._monitor_mgr.config
-        self._btn_master.setChecked(config.get("debug_mode_enabled", False))
-        monitors = config.get("monitors", {})
+        """从 manager 加载当前配置到 UI（只加载 5 项细分监视）。"""
+        monitors = self._monitor_mgr.config.get("monitors", {})
         for mtype in MONITOR_TYPES:
             cb = self._checkboxes.get(mtype)
             if cb:
                 cb.setChecked(monitors.get(mtype, False))
         self._update_status_label()
 
-    def _on_master_toggled(self, checked: bool):
-        """总开关切换。"""
-        # 总开关联动所有子项
-        for cb in self._checkboxes.values():
-            cb.setChecked(checked)
-        self._update_status_label()
-
     def _on_monitor_toggled(self, mtype: str, checked: bool):
-        """单项监视切换。"""
-        # 如果所有子项都关了，总开关也关
-        if not checked:
-            all_off = all(not cb.isChecked() for cb in self._checkboxes.values())
-            if all_off:
-                self._btn_master.setChecked(False)
-        else:
-            # 如果开了任一项，总开关也开
-            self._btn_master.setChecked(True)
+        """单项监视切换：仅刷新计数。"""
         self._update_status_label()
 
     def _update_status_label(self):
-        """更新状态文字。"""
-        enabled = self._btn_master.isChecked()
+        """更新「已选中 N/5 项监视」计数。"""
         active_count = sum(1 for cb in self._checkboxes.values() if cb.isChecked())
         total = len(self._checkboxes)
-
-        if enabled:
-            self._status_label.setText(
-                f"状态: ● 调试模式已开启 | 已选中 {active_count}/{total} 项监视"
-            )
-            self._status_label.setStyleSheet(f"color: {tc("accent_green")}; font-size: 10px;")
-        else:
-            self._status_label.setText(
-                f"状态: ● 调试模式未开启 | 已选中 {active_count}/{total} 项监视"
-            )
-            self._status_label.setStyleSheet(f"color: {tc("subtext")}; font-size: 10px;")
+        self._status_label.setText(f"已选中 {active_count}/{total} 项监视")
 
     def _on_save(self):
-        """保存配置到 manager。"""
-        self._monitor_mgr.enabled = self._btn_master.isChecked()
+        """保存 5 项监视配置（总开关由设置页控制，这里不改）。"""
         for mtype in MONITOR_TYPES:
             cb = self._checkboxes.get(mtype)
             if cb:
@@ -324,9 +344,10 @@ class DebugModeDialog(QDialog):
         self.accept()
 
     def _on_reset_default(self):
-        """恢复默认配置。"""
-        self._monitor_mgr.reset_to_default()
-        self._load_current_config()
+        """恢复 5 项监视的默认值（全部关闭），不动总开关。"""
+        for cb in self._checkboxes.values():
+            cb.setChecked(False)
+        self._update_status_label()
 
     # ═══════════════════════════════════════════════════
     #  窗口事件
@@ -335,6 +356,7 @@ class DebugModeDialog(QDialog):
     def changeEvent(self, event):
         if event.type() == QEvent.WindowStateChange:
             self._title_bar.update_max_btn()
+            self._sync_corners()
         super().changeEvent(event)
 
     def nativeEvent(self, event_type, message):

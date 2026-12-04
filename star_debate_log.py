@@ -304,6 +304,21 @@ class LogClient:
         except Exception:
             pass
 
+    def heartbeat(self):
+        """轻量心跳：只刷新 LogService 的健康监视时间戳，不写日志。
+
+        由主窗口定时器调用（间隔须明显小于 SystemHealthMonitor.HEARTBEAT_TIMEOUT）。
+        该信号只有在主事件循环正常运转时才会发出，因此它同时也是
+        「主线程是否卡死」的真实存活信号 —— 空闲待机不再被误判为心跳超时。
+        """
+        try:
+            self._queue.put_nowait({
+                "type": "heartbeat",
+                "timestamp": time.time(),
+            })
+        except Exception:
+            pass
+
     def set_emergency_info(self, emergency_count: int, last_heartbeat: float,
                            chronicle_snapshot: dict = None,
                            ring_buffer_data: list = None):
@@ -491,7 +506,9 @@ class SystemHealthMonitor(threading.Thread):
     """
 
     CHECK_INTERVAL = 3.0  # 检测间隔（秒）
-    HEARTBEAT_TIMEOUT = 15.0  # 心跳超时（秒）
+    # 心跳超时（秒）：心跳来源 = LogClient.heartbeat()（主窗口定时器，默认 5s 一次）。
+    # 只要主事件循环在转就会持续 ping，待机空闲不应触发；真超时说明主线程卡死。
+    HEARTBEAT_TIMEOUT = 15.0
     QUEUE_BACKPRESSURE_THRESHOLD = 500  # 队列积压阈值
     MAX_CONSECUTIVE_MISSES = 3  # 连续不可达次数才判定崩溃
 
@@ -514,7 +531,7 @@ class SystemHealthMonitor(threading.Thread):
         self._running = False
 
     def update_heartbeat(self, timestamp: float):
-        """更新主进程监视心跳时间（由收到的监视条目触发）。"""
+        """更新主进程心跳时间（heartbeat 指令或监视条目均可刷新）。"""
         if timestamp > self._last_heartbeat:
             self._last_heartbeat = timestamp
 
@@ -567,12 +584,15 @@ class SystemHealthMonitor(threading.Thread):
                 except NotImplementedError:
                     pass
 
-                # ── ③ 监视心跳超时检测 ────────────────────
+                # ── ③ 心跳超时检测（主窗口 QTimer 定时 ping）─────
+                # 心跳由 LogClient.heartbeat() 提供，与日志量无关：
+                # 空闲待机也会持续 ping，只有主事件循环卡死/进程异常才会中断。
                 elapsed = time.time() - self._last_heartbeat
                 if elapsed > self.HEARTBEAT_TIMEOUT and self._last_heartbeat > 0:
                     self._log_mgr.warn(
-                        f"[SYS] 监视心跳超时: {elapsed:.0f}秒无新数据 "
+                        f"[SYS] 主进程心跳中断: {elapsed:.0f}秒未收到心跳 "
                         f"(最后心跳: {datetime.fromtimestamp(self._last_heartbeat).strftime('%H:%M:%S')})"
+                        f" — 主事件循环可能被阻塞"
                     )
                     self._last_heartbeat = time.time()
 
@@ -1090,6 +1110,7 @@ class LogService(multiprocessing.Process):
         {"type": "monitor", "level": "INFO", "message": "[TAG] ...", "timestamp": 1234567890.0}
         {"type": "emergency_info", "emergency_count": 5, "last_heartbeat": 1234567890.0,
          "chronicle_snapshot": {...}, "ring_buffer_data": [...]}  ★ v2.1.0
+        {"type": "heartbeat", "timestamp": 1234567890.0}  ★ 只刷新心跳，不写日志
         {"type": "shutdown"}
     """
 
@@ -1168,6 +1189,13 @@ class LogService(multiprocessing.Process):
                         # 更新健康监视心跳
                         if health_monitor:
                             health_monitor.update_heartbeat(timestamp)
+
+                    elif cmd_type == "heartbeat":
+                        # 轻量心跳：不写日志，只刷新健康监视时间戳
+                        if health_monitor:
+                            health_monitor.update_heartbeat(
+                                cmd.get("timestamp", time.time())
+                            )
 
                     elif cmd_type == "emergency_info":
                         emergency_count = cmd.get("emergency_count", 0)

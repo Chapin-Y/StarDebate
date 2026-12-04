@@ -146,8 +146,11 @@ class PluginPanelManager:
         self._plugin_empty_hint.setFont(QFont("Microsoft YaHei", 11))
         self._plugin_empty_hint.setAlignment(Qt.AlignCenter)
         self._plugin_empty_hint.setWordWrap(True)
-        self._plugin_empty_hint.setVisible(True)
+        # 必须先入布局（拿到父级）再切可见性：
+        # 无父 QLabel 调 setVisible(True) 会立刻把自己显示成一个独立顶层窗口
+        # （原生标题栏 + 180x33 的空状态文字），启动时闪一下。
         self._plugin_list_layout.insertWidget(0, self._plugin_empty_hint)
+        self._plugin_empty_hint.setVisible(True)
 
         # ── 底部状态栏 ──
         footer = QHBoxLayout()

@@ -221,8 +221,15 @@ class DebugMonitorManager(QObject):
         if not self.is_monitor_enabled("variable_watch"):
             return
         value_str = self._format_value(new_value, 200)
-        msg = f"{os.path.basename(file_path)}:{line_no} → {var_name} = {value_str}"
-        self._emit_monitor_log("variable_watch", msg)
+        # 变量目标名 = 变量名（旧实现把「文件名:行号」当成目标，导致识别不到）。
+        # 位置信息只作展示后缀，line_no <= 0 时省略行号（现有埋点多数传 0）。
+        where = os.path.basename(file_path or "")
+        if where and line_no and line_no > 0:
+            where = f"{where}:{line_no}"
+        msg = f"{var_name} = {value_str}" + (f"  ({where})" if where else "")
+        self._emit_monitor_log(
+            "variable_watch", msg,
+            target=var_name, value=value_str)
 
     def log_function_call(self, module_name: str, func_name: str,
                           success: bool, result=None, error: str = "",
@@ -246,9 +253,14 @@ class DebugMonitorManager(QObject):
         if success:
             result_str = self._format_value(result, 150) if result is not None else "None"
             msg = f"{module_name}:{func_name} → 返回({duration_ms:.0f}ms): {result_str}"
+            value = result_str
         else:
             msg = f"{module_name}:{func_name} → 异常({duration_ms:.0f}ms): {error}"
-        self._emit_monitor_log("function_watch", msg)
+            value = error
+        self._emit_monitor_log(
+            "function_watch", msg,
+            target=f"{module_name}:{func_name}", value=value,
+            duration_ms=duration_ms, success=success)
 
     def log_plugin_status(self, plugin_name: str, status: str, detail: str = ""):
         """记录插件加载状态。
@@ -267,7 +279,10 @@ class DebugMonitorManager(QObject):
         msg = f"{icon} {plugin_name} {status_cn.get(status, status)}"
         if detail:
             msg += f" | {detail}"
-        self._emit_monitor_log("plugin_watch", msg)
+        self._emit_monitor_log(
+            "plugin_watch", msg,
+            target=plugin_name, value=status_cn.get(status, status),
+            success=(status != "fail"))
 
     def log_api_result(self, endpoint: str, method: str = "POST",
                        status_code: int = 0, duration_ms: float = 0,
@@ -287,19 +302,27 @@ class DebugMonitorManager(QObject):
         if not self.is_monitor_enabled("api_watch"):
             return
 
+        ok = 200 <= status_code < 300
         if status_code == 0 and error:
             msg = f"[ERR] {method} {endpoint} → 网络错误 | {error}"
-        elif 200 <= status_code < 300:
+            value = error or "网络错误"
+        elif ok:
             trim_len = self.options.get("api_trim_body_length", 500)
             resp = response_summary[:trim_len] if response_summary else ""
             msg = f"[OK] {method} {endpoint} → {status_code} | {duration_ms:.0f}ms"
             if resp:
                 msg += f" | {resp}"
+            value = f"{status_code}"
         else:
             msg = f"[ERR] {method} {endpoint} → {status_code} | {duration_ms:.0f}ms"
             if error:
                 msg += f" | {error}"
-        self._emit_monitor_log("api_watch", msg)
+            value = f"{status_code}" + (f" {error}" if error else "")
+        # API 目标名 = endpoint（方法/状态码进 value 与原文，不进目标名）
+        self._emit_monitor_log(
+            "api_watch", msg,
+            target=endpoint or method, value=value,
+            duration_ms=duration_ms, success=ok)
 
     def log_ai_result(self, feature_name: str, success: bool,
                       duration_ms: float = 0, result_summary: str = "",
@@ -319,26 +342,41 @@ class DebugMonitorManager(QObject):
             msg = f"{feature_name} → 成功 | {duration_ms:.0f}ms"
             if result_summary:
                 msg += f" | {result_summary[:200]}"
+            value = result_summary[:200]
         else:
             msg = f"{feature_name} → 失败 | {duration_ms:.0f}ms"
             if error:
                 msg += f" | {error[:200]}"
-        self._emit_monitor_log("ai_watch", msg)
+            value = error[:200]
+        self._emit_monitor_log(
+            "ai_watch", msg,
+            target=feature_name, value=value,
+            duration_ms=duration_ms, success=success)
 
     # ═══════════════════════════════════════════════════
     #  内部方法
     # ═══════════════════════════════════════════════════
 
-    def _emit_monitor_log(self, monitor_type: str, message: str):
-        """发射监视日志。
+    def _emit_monitor_log(self, monitor_type: str, message: str, *,
+                          target: str = "", value: str = "",
+                          duration_ms: float = 0.0, success: bool = True):
+        """发射监视日志（文本走队列 + 结构化走事件总线）。
 
-        优先级：
+        文本通道优先级：
           1. 新版架构：通过 log_queue 投递到 LogService 独立进程
           2. 降级应急：队列满/断时直写日志文件
           3. 旧版兼容：无队列时回退到 LogManager 引用
+
+        结构化通道（``WatchEventBus``）：
+          与文本投递并行，把 target/value/duration_ms/success 写进主进程
+          deque 与 SQLite，供调试台「监视目标」实时聚合和跨会话历史查询。
+          任何异常都被吞掉 —— 监视功能绝不影响主流程。
         """
         tag = MONITOR_TAGS.get(monitor_type, "MON")
         entry = f"[{tag}] {message}"
+
+        self._emit_watch_event(
+            monitor_type, target, value, duration_ms, success, entry)
 
         # ── Layer 1: 队列投递（优先）─────────────────
         if self._log_queue is not None:
@@ -363,6 +401,22 @@ class DebugMonitorManager(QObject):
         # ── Layer 3: 旧版兼容（LogManager 引用）─────
         if self._log_mgr:
             self._log_mgr.info(entry)
+
+    def _emit_watch_event(self, monitor_type: str, target: str, value: str,
+                          duration_ms: float, success: bool, raw: str):
+        """把结构化监视事件写入主进程事件总线（永不抛异常）。"""
+        if not target:
+            return
+        try:
+            from .watch_event_bus import WatchEventBus, CATEGORY_BY_MONITOR_TYPE
+            category = CATEGORY_BY_MONITOR_TYPE.get(monitor_type, "")
+            if not category:
+                return
+            bus = WatchEventBus.instance(self._project_root)
+            bus.emit_event(
+                category, target, value, duration_ms, success, raw)
+        except Exception:
+            pass
 
     def _emergency_write(self, entry: str):
         """应急降级：直接写日志文件（绕过队列，确保落盘）。

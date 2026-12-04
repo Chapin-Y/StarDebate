@@ -37,6 +37,15 @@ GROUP_ICON_SVG = {
     "ai": "debug_ai.svg",
 }
 
+# 监视分类 → 主题色 key（总览页圆点、详情栏状态点共用，避免多处硬编码）
+CATEGORY_ACCENT = {
+    "variable": "accent_blue",
+    "function": "accent_purple",
+    "plugin": "accent_green",
+    "api": "accent_yellow",
+    "ai": "accent_red",
+}
+
 
 def icon(svg_name: str, size: int = 16) -> QIcon:
     """加载 icon/common 下的 SVG 并渲染为主题色。
@@ -69,7 +78,7 @@ EMOJI_SVG = {
     "▶": "debug_play.svg",
     "🌙": "appearance.svg",
     "☀": "appearance.svg",
-    "🔧": "debug_config.svg",
+    "🔧": "wrench.svg",
     "🟢": "check.svg",
     "🔴": "cross.svg",
 }
@@ -361,8 +370,11 @@ class StatCard(QFrame):
         self._sub_lbl = QLabel(sub)
         self._sub_lbl.setObjectName("debugStatSub")
         self._sub_lbl.setFont(QFont("Consolas", 8))
-        self._sub_lbl.setVisible(bool(sub))
+        # 必须先入布局（重挂父级）再切可见性：
+        # 无父 QLabel 调 setVisible(True) 会立刻把自己显示成一个独立顶层窗口，
+        # 于是打开调试台时会先闪出几个只有一行字的游离小窗口。
         lay.addWidget(self._sub_lbl)
+        self._sub_lbl.setVisible(bool(sub))
 
         self._refresh_colors()
 
@@ -481,3 +493,27 @@ def hline() -> QFrame:
     line.setFixedHeight(1)
     line.setStyleSheet(f"QFrame#debugHLine {{ background-color: {tc('border')}; border: none; }}")
     return line
+
+
+# ═══════════════════════════════════════════════════════════
+#  圆角窗口
+# ═══════════════════════════════════════════════════════════
+
+def sync_window_corners(window, maximized: bool, widgets=()):
+    """切换调试台窗口的最大化圆角状态。
+
+    窗口开了 WA_TranslucentBackground 后，QSS 的 border-radius 才真正生效；
+    贴边的不透明容器（标题栏/状态栏/按钮栏）必须各自带同角度圆角，否则会把
+    窗口四角盖成直角。最大化时窗口铺满屏幕，圆角会漏出桌面，需统一归零。
+
+    QSS 用 ``[winMaximized="true"]`` 属性选择器区分两种状态，这里给窗口与
+    贴边容器同步属性并重算样式（动态属性变化不会自动触发重新匹配）。
+    """
+    state = "true" if maximized else "false"
+    for w in (window, *widgets):
+        if w is None or w.property("winMaximized") == state:
+            continue
+        w.setProperty("winMaximized", state)
+        w.style().unpolish(w)
+        w.style().polish(w)
+        w.update()

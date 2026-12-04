@@ -228,3 +228,50 @@
     background-color: transparent;
     border: none;
 }
+
+/* 监视总览滚动容器（viewport 必须单独声明，否则深色主题出现白块） */
+#debugConsolePanel #debugMonitorOverviewScroll,
+#debugConsolePanel #debugMonitorOverviewScroll > QWidget > QWidget,
+#debugConsolePanel #debugMonitorOverviewBody {
+    background-color: transparent;
+    border: none;
+}
+
+/* ── 监视详情：历史耗时提示行（仅 duration > 0 时显示）── */
+#debugConsolePanel #debugDurChip {
+    background-color: @surface@;
+    color: @accent_yellow@;
+    border: 1px solid @border@;
+    border-left: 2px solid @accent_yellow@;
+    border-radius: 4px;
+    padding: 3px 8px;
+}
+
+/* ── 监视详情：最近记录 ── */
+#debugConsolePanel #debugRecordsList {
+    color: @subtext@;
+    background: transparent;
+}
+
+/* ── 监视详情：调用上下文 chip（模块 / 函数 分色）── */
+#debugConsolePanel #debugContextChip {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+}
+
+#debugConsolePanel #debugContextChip QLabel {
+    background: transparent;
+}
+
+#debugConsolePanel #debugChipMod {
+    color: @text@;
+}
+
+#debugConsolePanel #debugChipSep {
+    color: @muted@;
+}
+
+#debugConsolePanel #debugChipFunc {
+    color: @accent_blue@;
+}

@@ -112,6 +112,11 @@ class LogManager:
             return "", ""
         tag = m.group(1)
         rest = m.group(2).lstrip()
+        # API/插件日志带 [OK]/[ERR]/[ON]/[OFF] 状态标记，先剥离再取名
+        rest = re.sub(r"^\[[A-Z]{2,6}\]\s*", "", rest)
+        # 变量日志形如 "ai_state.py:1 → counter = 5"，目标应取箭头后的变量名
+        if tag == "VAR" and "→" in rest:
+            rest = rest.split("→", 1)[1].lstrip()
         name = ""
         nm = re.match(r"([\w\.\:\/\-\u4e00-\u9fa5]+)", rest)
         if nm:
