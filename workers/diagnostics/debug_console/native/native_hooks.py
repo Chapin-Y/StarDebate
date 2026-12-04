@@ -518,6 +518,17 @@ def _install_audithook(manager, saved: dict):
         if not _match_audit_event(event):
             return
 
+        # 可选排除规则：跳过高频、低价值路径（如 WebEngine 运行时 DLL/资源），
+        # 避免组件初始化时成百上千次同步 str/json/写日志阻塞主线程。
+        exclude = manager._config.get("audit_exclude", {})
+        if event in exclude.get("events", ()):
+            return
+        if event == "open" and args:
+            path = str(args[0]).replace("/", "\\").lower()
+            for prefix in exclude.get("path_prefixes", ()):
+                if path.startswith(str(prefix).replace("/", "\\").lower()):
+                    return
+
         try:
             manager._hook_active.audit = True
 

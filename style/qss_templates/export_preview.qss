@@ -1,78 +1,288 @@
 /* ============================================
-   一辩稿导出预览弹窗 — Notion 主题
+   一辩稿导出预览弹窗 — 五态完整设计稿
+   配色：全部使用 theme.json 已有 @key@，不新增键名
+   映射：画布@crust@ / 标题栏卡片@surface@ / 工具栏@mantle@
+        边框@divider@ / 主按钮@accent_blue_alt@ / 成功@accent_green_hover@
+        info@accent_yellow_light@ / 错误@accent_red@ / 主文字@white@
+        辅助@subtext@ / 下拉@overlay@ / spinner暗弧@toggle_off@
    ============================================ */
 
-/* ── 弹窗背景 ── */
 ExportPreviewDialog {
-    background-color: @base@;
-    border: 1px solid @border@;
+    background-color: @crust@;
+    border: 1px solid @divider@;
+    border-radius: 16px;
 }
 
-/* ── Ribbon 工具栏 ── */
-#exportPreviewRibbon {
+/* ── 标题栏 ── */
+QWidget#exportTitleBar {
     background-color: @surface@;
     border: none;
-    border-bottom: 1px solid @border@;
+    border-bottom: 1px solid @divider@;
 }
-
-#ribbonLabel {
+QLabel#exportTitleMain {
+    color: @white@;
+    background: transparent;
+    border: none;
+}
+QLabel#exportTitleSub {
     color: @subtext@;
     background: transparent;
     border: none;
 }
-
-#ribbonCombo {
+/* ── Ribbon 工具栏 ── */
+QWidget#exportPreviewRibbon {
+    background-color: @mantle@;
+    border: none;
+    border-bottom: 1px solid @divider@;
+}
+QLabel#ribbonLabel {
+    color: @subtext@;
+    background: transparent;
+    border: none;
+    font-size: 10pt;
+}
+QComboBox#ribbonCombo {
     background-color: @overlay@;
-    color: @text@;
-    border: 1px solid @border@;
+    color: @white@;
+    border: 1px solid @divider@;
     border-radius: 4px;
-    padding: 2px 4px;
-    font-size: 11px;
+    padding: 2px 6px;
+    font-size: 11pt;
 }
-
-#ribbonCombo:hover {
-    border: 1px solid @accent_blue@;
+QComboBox#ribbonCombo:hover {
+    border: 1px solid @accent_blue_alt@;
 }
-
-#ribbonCombo::drop-down {
+QComboBox#ribbonCombo::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
     width: 16px;
     border-left: none;
 }
-
-#ribbonCombo QAbstractItemView {
+QComboBox#ribbonCombo QAbstractItemView {
     background-color: @surface@;
-    color: @text@;
-    border: 1px solid @border@;
+    color: @white@;
+    border: 1px solid @divider@;
     border-radius: 4px;
     selection-background-color: @overlay@;
     outline: none;
 }
 
 /* ── 分隔线 ── */
-#exportPreviewSep {
-    background-color: @border@;
+QFrame#exportPreviewSep {
+    background-color: @divider@;
     border: none;
 }
 
-/* ── 预览区域 ── */
-#exportPreviewWeb {
+/* ── 预览区 ── */
+QWidget#exportPreviewArea {
+    background-color: @crust@;
+    border: none;
+}
+QLabel#previewChip {
+    color: @subtext@;
+    background-color: @surface@;
+    border: 1px solid @divider@;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 10pt;
+}
+QLabel#successPill {
+    color: @accent_green_hover@;
+    background-color: @surface@;
+    border: 1px solid @accent_green_hover@;
+    border-radius: 12px;
+    padding: 4px 10px;
+    font-size: 11pt;
+}
+QLabel#restartPill {
+    color: @accent_yellow_light@;
+    background-color: @surface@;
+    border: 1px solid @accent_yellow_light@;
+    border-radius: 12px;
+    padding: 4px 10px;
+    font-size: 11pt;
+}
+QWidget#paperPage {
+    background-color: @crust@;
+    border: none;
+}
+QWebEngineView#exportPreviewWeb,
+QWidget#exportPreviewWeb {
+    background: transparent;
+    border: none;
+}
+QLabel#exportPreviewFallback {
+    color: @subtext@;
+    background-color: @crust@;
+    border: none;
+    font-size: 11pt;
+}
+QLabel#previewHint {
+    color: @subtext@;
+    background: transparent;
+    border: none;
+    font-size: 10pt;
+}
+
+/* ── 中央信息卡 ── */
+QWidget#infoCardHost {
+    background: transparent;
+    border: none;
+}
+QFrame#exportInfoCard {
+    background-color: @surface@;
+    border: 1px solid @divider@;
+    border-radius: 12px;
+}
+QLabel#cardIcon {
+    background: transparent;
+    border: none;
+}
+QLabel#cardTitle {
+    color: @white@;
+    background: transparent;
+    border: none;
+    font-weight: bold;
+}
+QLabel#cardDesc {
+    color: @subtext@;
+    background: transparent;
+    border: none;
+    font-size: 11pt;
+    line-height: 150%;
+}
+QStackedWidget#cardActionStack {
     background: transparent;
     border: none;
 }
 
-/* ── 回退标签 ── */
-#exportPreviewFallback {
-    color: @subtext@;
-    background-color: @base@;
-    border: none;
+/* 安装主按钮（蓝底白字，36px）*/
+QPushButton#installPrimary {
+    background-color: @accent_blue_alt@;
+    color: @white@;
+    border: 1px solid @accent_blue_alt@;
+    border-radius: 6px;
+    font-size: 11pt;
+    font-weight: bold;
+    padding: 0 12px;
+}
+QPushButton#installPrimary:hover {
+    background-color: @accent_blue@;
+}
+QPushButton#installPrimary:pressed {
+    background-color: @accent_blue_pressed@;
 }
 
-/* ── 底部操作栏 ── */
-#exportPreviewFooter {
-    background-color: @mantle@;
-    border-top: 1px solid @border@;
-    border-bottom-left-radius: 6px;
-    border-bottom-right-radius: 6px;
+/* 次要 / 文字链接按钮 */
+QPushButton#secondaryButton {
+    background-color: @overlay@;
+    color: @white@;
+    border: 1px solid @divider@;
+    border-radius: 6px;
+    font-size: 11pt;
+    padding: 0 10px;
+}
+QPushButton#secondaryButton:hover {
+    background-color: @hover@;
+}
+QPushButton#textLink {
+    background: transparent;
+    color: @accent_blue_alt@;
+    border: none;
+    font-size: 11pt;
+    padding: 2px 4px;
+}
+QPushButton#textLink:hover {
+    color: @accent_blue@;
+    text-decoration: underline;
+}
+
+/* 安装中：深色进度槽 + 3px 蓝条 */
+QWidget#progressSlot {
+    background-color: @overlay@;
+    border: 1px solid @divider@;
+    border-radius: 6px;
+}
+QLabel#progressSpinner {
+    background: transparent;
+    border: none;
+}
+QLabel#progressSlotText {
+    color: @white@;
+    background: transparent;
+    border: none;
+    font-size: 11pt;
+}
+QLabel#progressPercent {
+    color: @white@;
+    background: transparent;
+    border: none;
+    font-size: 11pt;
+    font-weight: bold;
+}
+QProgressBar#installProgressBar {
+    background-color: @toggle_off@;
+    border: none;
+    border-radius: 2px;
+    height: 3px;
+}
+QProgressBar#installProgressBar::chunk {
+    background-color: @accent_blue_alt@;
+    border-radius: 2px;
+}
+
+/* 失败原因 */
+QLabel#failReason {
+    color: @accent_red@;
+    background: transparent;
+    border: none;
+    font-size: 11pt;
+}
+
+/* ── 页脚 ── */
+QWidget#exportPreviewFooter {
+    background-color: @surface@;
+    border: none;
+    border-top: 1px solid @divider@;
+}
+QLabel#footerFileName {
+    color: @white@;
+    background: transparent;
+    border: none;
+    font-weight: bold;
+    font-size: 11pt;
+}
+QLabel#footerStatus {
+    color: @subtext@;
+    background: transparent;
+    border: none;
+    font-size: 10pt;
+}
+QPushButton#footerBtnCancel,
+QPushButton#footerBtnPdf {
+    background-color: @overlay@;
+    color: @white@;
+    border: 1px solid @divider@;
+    border-radius: 6px;
+    font-size: 11pt;
+    padding: 0 12px;
+}
+QPushButton#footerBtnCancel:hover,
+QPushButton#footerBtnPdf:hover {
+    background-color: @hover@;
+}
+QPushButton#footerBtnDocx {
+    background-color: @accent_blue_alt@;
+    color: @white@;
+    border: 1px solid @accent_blue_alt@;
+    border-radius: 6px;
+    font-size: 11pt;
+    font-weight: bold;
+    padding: 0 12px;
+}
+QPushButton#footerBtnDocx:hover {
+    background-color: @accent_blue@;
+}
+QPushButton#footerBtnDocx:pressed {
+    background-color: @accent_blue_pressed@;
 }
