@@ -652,9 +652,17 @@ class ExportPreviewDialog(QDialog):
                     )
                 )
                 self._card_title.setText("需要安装 PyQtWebEngine 才能预览")
-                self._card_desc.setText(
-                    "点击下方按钮安装预览组件，安装完成后即可查看与导出效果一致的页面预览。"
-                )
+                load_err = WebEngineInstaller.last_error().split("\n")[0]
+                if load_err:
+                    # 组件文件在但加载失败（典型：引导器内置 PyQt5 缺少强依赖）
+                    self._card_desc.setText(
+                        f"预览组件加载失败：{load_err}\n"
+                        "请更新到最新版本后重试安装。"
+                    )
+                else:
+                    self._card_desc.setText(
+                        "点击下方按钮安装预览组件，安装完成后即可查看与导出效果一致的页面预览。"
+                    )
                 self._card_pages.setCurrentIndex(0)
             elif state == "installing":
                 self._card_icon.setPixmap(

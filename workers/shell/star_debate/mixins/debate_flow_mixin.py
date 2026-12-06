@@ -93,7 +93,7 @@ class DebateFlowMixin:
                 groups[type_label] = []
             groups[type_label].append(text)
         lines = []
-        order = ["🧭 立场", "📖 定义", "⚖️ 判准", "💡 论点", "📊 论据", "💎 价值"]
+        order = ["立场", "定义", "判准", "论点", "论据", "价值"]
         for label in order:
             if label in groups:
                 lines.append("## {}".format(label))

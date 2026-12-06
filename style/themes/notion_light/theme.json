@@ -61,6 +61,8 @@
         "accent_red": "#E74C3C",
         "accent_yellow": "#D4A017",
         "accent_purple": "#2E6DDE",
+        "accent_violet": "#8B5CF6",
+        "accent_teal": "#0D9488",
         "border": "#E0E0E0",
         "divider": "#EDEDEB",
         "hover": "#EFEFEF",

@@ -96,6 +96,8 @@ if __name__ == "__main__":
 
 BUILD_SPEC = '''# -*- mode: python ; coding: utf-8 -*-
 """StarDebate v6.6.0 PyInstaller 打包配置"""
+import os
+
 block_cipher = None
 datas_items = []
 binaries_items = []
@@ -110,13 +112,33 @@ try:
 except Exception as _qfw_err:
     print('[WARN] collect_all(qfluentwidgets) failed:', _qfw_err)
 
+# WebEngine 强依赖（载荷式安装所需）：PyQtWebEngine 的 pyd 加载时会
+#   import PyQt5.QtPrintSupport / PyQt5.QtWebChannel，
+#   Qt5WebEngineCore.dll 直接依赖 Qt5Positioning.dll，
+#   Qt5WebEngineWidgets.dll 直接依赖 Qt5QuickWidgets.dll。
+# 少了任何一个，用户装完 PyQtWebEngine 后重启仍会 import 失败（表现为“要求重新安装”）。
+# 注意：PyQtWebEngine 本体不内置，由 workers/authoring/speech_editor/webengine_installer.py 按需安装。
+try:
+    import PyQt5 as _pyqt5_pkg
+    _qt_bin_dir = os.path.join(os.path.dirname(_pyqt5_pkg.__file__), 'Qt5', 'bin')
+    for _qt_dll in ('Qt5PrintSupport.dll', 'Qt5WebChannel.dll',
+                    'Qt5Positioning.dll', 'Qt5QuickWidgets.dll'):
+        _qt_src = os.path.join(_qt_bin_dir, _qt_dll)
+        if os.path.isfile(_qt_src):
+            binaries_items.append((_qt_src, 'PyQt5/Qt5/bin'))
+        else:
+            print('[WARN] missing Qt runtime dll:', _qt_src)
+except Exception as _qt_err:
+    print('[WARN] collect WebEngine qt deps failed:', _qt_err)
+
 HIDDEN_IMPORTS = [
     'PyQt5.QtSvg',
     # qfluentwidgets.common.icon 需要 QDomDocument
     'PyQt5.QtXml',
     'PyQt5.QtNetwork',
-    'PyQt5.QtWebEngineWidgets',
-    'PyQt5.QtWebEngineCore',
+    # WebEngine 载荷的强依赖（QtWebEngineWidgets.pyd 会 import 这两个模块）
+    'PyQt5.QtPrintSupport',
+    'PyQt5.QtWebChannel',
     'json', 'sqlite3',
     'requests', 'urllib3', 'charset_normalizer', 'certifi', 'idna',
     'time', 're', 'hashlib', 'shutil', 'zipfile', 'logging', 'traceback',
@@ -172,9 +194,10 @@ EXCLUDES = [
     'PyQt5.QtBluetooth', 'PyQt5.QtDBus', 'PyQt5.QtHelp',
     'PyQt5.QtLocation', 'PyQt5.QtMultimedia', 'PyQt5.QtMultimediaWidgets',
     'PyQt5.QtNfc', 'PyQt5.QtOpenGL', 'PyQt5.QtPositioning',
-    'PyQt5.QtPrintSupport', 'PyQt5.QtQuick', 'PyQt5.QtQuickWidgets',
+    # QtPrintSupport / QtWebChannel 不能排除：WebEngine 载荷加载时要用
+    'PyQt5.QtQuick', 'PyQt5.QtQuickWidgets',
     'PyQt5.QtRemoteObjects', 'PyQt5.QtSensors', 'PyQt5.QtSerialPort',
-    'PyQt5.QtSql', 'PyQt5.QtTest', 'PyQt5.QtWebChannel',
+    'PyQt5.QtSql', 'PyQt5.QtTest',
     'PyQt5.QtWebSockets', 'PyQt5.QtXmlPatterns',
 ]
 
@@ -293,6 +316,30 @@ def write_iss():
     return dst
 
 
+WEBENGINE_BASE_DEPS = (
+    ("PyQt5/QtPrintSupport.pyd", "QtPrintSupport.pyd"),
+    ("PyQt5/QtWebChannel.pyd", "QtWebChannel.pyd"),
+    ("PyQt5/Qt5/bin/Qt5PrintSupport.dll", "Qt5PrintSupport.dll"),
+    ("PyQt5/Qt5/bin/Qt5WebChannel.dll", "Qt5WebChannel.dll"),
+    ("PyQt5/Qt5/bin/Qt5Positioning.dll", "Qt5Positioning.dll"),
+    ("PyQt5/Qt5/bin/Qt5QuickWidgets.dll", "Qt5QuickWidgets.dll"),
+)
+
+
+def verify_webengine_deps():
+    """构建后校验引导器是否带上 WebEngine 强依赖（否则按需安装后仍无法运行）。"""
+    internal = os.path.join(OUT, "StarDebate", "_internal")
+    missing = [disp for rel, disp in WEBENGINE_BASE_DEPS
+               if not os.path.isfile(os.path.join(internal, rel.replace("/", os.sep)))]
+    if missing:
+        print("\n[FAIL] 引导器缺少 WebEngine 强依赖：" + "、".join(missing))
+        print("       用户安装 PyQtWebEngine 后仍会提示“需要安装”，请检查上面的 [WARN] 行。")
+    else:
+        print("\n[OK] WebEngine 强依赖已打入引导器：" +
+              "、".join(disp for _, disp in WEBENGINE_BASE_DEPS))
+    return not missing
+
+
 def main():
     print(f"=== StarDebate v{VER} Build ===\n")
     print("[1/4] Snapshot...")
@@ -301,6 +348,8 @@ def main():
     print("[3/4] PyInstaller...")
     if not run_pyinstaller():
         return
+    if not verify_webengine_deps():
+        print("\n继续打包部署，但该引导器不支持按需安装 PyQtWebEngine。")
     print("\n[4/4] Deploy + ISS...")
     deploy()
     iss_path = write_iss()

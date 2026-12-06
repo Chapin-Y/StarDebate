@@ -6,16 +6,19 @@ FrameworkCanvas      — 框架画布（节点 CRUD、连接管理、自动布�
 """
 import copy
 from PyQt5.QtWidgets import (
-    QUndoCommand,
+    QUndoCommand, QGraphicsDropShadowEffect,
     QFrame, QVBoxLayout, QHBoxLayout, QLabel,
     QTextEdit, QMenu, QSizePolicy,
 )
 from PyQt5.QtCore import Qt, QSize, QTimer, QPointF
 from PyQt5.QtGui import (
-    QFont, QColor, QPainter, QPen, QPainterPath, QBrush, QPixmap,
+    QFont, QFontMetrics, QColor, QPainter, QPen, QPainterPath, QBrush, QPixmap,
 )
 
-from workers.ai.framework import FRAMEWORK_NODE_TYPES, get_node_type_color
+from workers.ai.framework import (
+    FRAMEWORK_NODE_TYPES, get_node_type_color, get_node_type_icon,
+)
+from components.resources.icon_loader import load_common_icon
 
 
 # ── 撤销快照命令 ──────────────────────────────────────────
@@ -67,7 +70,7 @@ class FrameworkNodeWidget(QFrame):
       - 多行文本智能截断（最大 5 行，每行约 20 字）
     """
     MIN_W, MIN_H = 100, 40
-    MAX_W, MAX_H = 400, 200
+    MAX_W, MAX_H = 400, 320
     HANDLE_SIZE = 16      # 右下角 resize 手柄大小
 
     def __init__(self, node_data: dict, canvas):
@@ -92,89 +95,57 @@ class FrameworkNodeWidget(QFrame):
         self._apply_pos()
         self._update_label_text()  # 应用智能截断
 
-    # ---------- 智能文本截断 ----------
-
-    def _truncate_text(self, text: str) -> str:
-        """按节点宽度智能截断文本：最大 5 行，按实际显示行截断，多余用 …"""
-        if not text:
-            return "双击编辑"
-
-        node_w = self.width()
-        # 可用文本宽度 ≈ 节点宽 - 内边距 - 边框，9pt 中文字符约 10px
-        chars_per_line = max(10, (node_w - 20) // 10)
-        max_lines = 5
-
-        # 按显式换行符拆分为段落
-        paragraphs = text.split('\n')
-        display_lines = []  # 实际显示行
-        total_display = 0
-
-        for para in paragraphs:
-            if not para:
-                # 空行
-                display_lines.append('')
-                total_display += 1
-                if total_display >= max_lines:
-                    break
-                continue
-
-            # 该段落按 chars_per_line 拆分为多个显示行
-            para_lines = []
-            remaining = para
-            while remaining:
-                para_lines.append(remaining[:chars_per_line])
-                remaining = remaining[chars_per_line:]
-            para_display = len(para_lines)
-
-            if total_display + para_display <= max_lines:
-                # 完整容纳
-                display_lines.extend(para_lines)
-                total_display += para_display
-            elif total_display >= max_lines:
-                # 已达上限，停止
-                break
-            else:
-                # 部分容纳：能放几行放几行
-                fit_lines = max_lines - total_display
-                if fit_lines > 0:
-                    display_lines.extend(para_lines[:fit_lines])
-                    # 最后一行末尾追加省略号
-                    last = display_lines[-1]
-                    if len(last) > chars_per_line - 1:
-                        last = last[:chars_per_line - 1]
-                    display_lines[-1] = last + '…'
-                total_display = max_lines
-                break
-
-        return '\n'.join(display_lines)
+    # ---------- 文本呈现 ----------
 
     def _update_label_text(self):
-        """更新 QLabel 显示文本（应用截断）"""
-        raw = self._node_data.get("text", "")
-        display = self._truncate_text(raw)
-        self._text_label.setText(display)
-        # 设置 tooltip 显示完整文本
-        if len(raw) > len(display) or "\n" in raw:
-            self._text_label.setToolTip(raw)
-        else:
-            self._text_label.setToolTip("")
+        """全文显示并按文字高度撑开节点（纯呈现层，不改存档数据）。"""
+        raw = self._node_data.get("text", "") or "双击编辑"
+        self._text_label.setText(raw)
+        self._text_label.setToolTip("")
+        self._auto_fit_height()
+
+    def _auto_fit_height(self):
+        """按 QLabel 实际换行结果计算节点高度，上限 MAX_H。"""
+        fm = QFontMetrics(self._text_label.font())
+        text_w = self._text_label.width() if self._text_label.width() > 0 else self.width() - 20
+        text_w = max(40, text_w - 4)
+        rect = fm.boundingRect(0, 0, text_w, 1000, Qt.TextWordWrap | Qt.AlignTop,
+                               self._text_label.text())
+        needed = rect.height() + 34  # 类型行 + 上下内边距
+        needed = max(self.MIN_H, min(self.MAX_H, needed))
+        if needed != self.height():
+            self.resize(self.width(), needed)
 
     def _build_ui(self):
         """初始化节点 UI（仅在 __init__ 中调用一次）"""
         ntype = self._node_data.get("node_type", "position")
         color = get_node_type_color(ntype)
         type_label_text = FRAMEWORK_NODE_TYPES.get(ntype, ("节点", "#888"))[0]
-        self.setStyleSheet(f"#fwNode {{ border: 2px solid {color}; }}")
         self.setObjectName("fwNode")
+        self.setStyleSheet(f"#fwNode {{ border: 2px solid {color}; }}")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 3, 8, 3)
         layout.setSpacing(1)
         layout.setAlignment(Qt.AlignTop)  # 靠顶部排布
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(4)
+        type_icon = QLabel()
+        type_icon.setObjectName("nodeTypeIcon")
+        type_icon.setFixedSize(12, 12)
+        icon = get_node_type_icon(ntype, size=12)
+        if icon is not None and not icon.isNull():
+            type_icon.setPixmap(icon.pixmap(12, 12))
+        header.addWidget(type_icon)
+
         lbl_type = QLabel(type_label_text)
         lbl_type.setObjectName("nodeTypeLabel")
         lbl_type.setFont(QFont("Microsoft YaHei", 7, QFont.Bold))
-        lbl_type.setStyleSheet(f"color: {color};")
-        layout.addWidget(lbl_type)
+        lbl_type.setStyleSheet(f"color: {color}; background: transparent;")
+        header.addWidget(lbl_type)
+        header.addStretch()
+        layout.addLayout(header)
         lbl_text = QLabel(self._node_data.get("text", "双击编辑"))
         lbl_text.setObjectName("nodeContentLabel")
         lbl_text.setFont(QFont("Microsoft YaHei", 9))
@@ -192,6 +163,28 @@ class FrameworkNodeWidget(QFrame):
         ntype = self._node_data.get("node_type", "position")
         color = get_node_type_color(ntype)
         self.setStyleSheet(f"#fwNode {{ border: 2px solid {color}; }}")
+
+    # ---------- 悬停光晕（边框色始终由节点类型决定） ----------
+
+    def enterEvent(self, event):
+        self._set_glow(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._set_glow(False)
+        super().leaveEvent(event)
+
+    def _set_glow(self, enabled: bool):
+        if not enabled:
+            self.setGraphicsEffect(None)
+            return
+        color = QColor(get_node_type_color(self._node_data.get("node_type", "position")))
+        color.setAlpha(90)
+        effect = QGraphicsDropShadowEffect(self)
+        effect.setBlurRadius(14)
+        effect.setOffset(0, 0)
+        effect.setColor(color)
+        self.setGraphicsEffect(effect)
 
     def _apply_pos(self):
         self.move(self._node_data.get("x", 50), self._node_data.get("y", 50))
@@ -334,28 +327,61 @@ class FrameworkNodeWidget(QFrame):
         edit.deleteLater()
         self._text_label.show()
 
+    @staticmethod
+    def _menu_action(menu, svg_name: str, text: str):
+        """创建带 SVG 图标的菜单项。"""
+        act = menu.addAction(text)
+        icon = load_common_icon(svg_name, size=14)
+        if icon is not None and not icon.isNull():
+            act.setIcon(icon)
+        return act
+
+    @staticmethod
+    def _type_submenu(menu, title: str, svg_name: str):
+        """创建带图标的类型子菜单，返回 (子菜单)。"""
+        sub = menu.addMenu(title)
+        icon = load_common_icon(svg_name, size=14)
+        if icon is not None and not icon.isNull():
+            sub.setIcon(icon)
+        return sub
+
     def _on_context_menu(self, pos):
         menu = QMenu(self)
-        menu.addAction("编辑文本").triggered.connect(self._edit_text)
-        menu.addAction("删除节点").triggered.connect(
-            lambda: self._canvas._delete_node(self)
-        )
-        child_menu = menu.addMenu("添加子节点")
+        menu.setObjectName("fwNodeMenu")
+        self._menu_action(menu, "editor.svg", "编辑文本").triggered.connect(self._edit_text)
+
+        new_menu = self._type_submenu(menu, "新增节点", "plus.svg")
+        for ntype, (label, _) in FRAMEWORK_NODE_TYPES.items():
+            act = new_menu.addAction(label)
+            type_icon = get_node_type_icon(ntype, size=14)
+            if type_icon is not None and not type_icon.isNull():
+                act.setIcon(type_icon)
+            act.triggered.connect(lambda checked, t=ntype: self._canvas._add_root_node(t))
+
+        child_menu = self._type_submenu(menu, "添加子节点", "plus.svg")
         for ntype, (label, _) in FRAMEWORK_NODE_TYPES.items():
             act = child_menu.addAction(label)
+            type_icon = get_node_type_icon(ntype, size=14)
+            if type_icon is not None and not type_icon.isNull():
+                act.setIcon(type_icon)
             act.triggered.connect(lambda checked, t=ntype: self._canvas._add_child_node(self, t))
-        menu.addSeparator()
+
         pending = self._canvas._pending_source
-        if pending and pending is not self:
-            menu.addAction("完成连接到此").triggered.connect(
-                lambda: self._canvas._finish_connect(self)
-            )
-        elif not pending:
-            menu.addAction("连接到...").triggered.connect(
+        if not pending:
+            self._menu_action(menu, "link.svg", "连接到...").triggered.connect(
                 lambda: self._canvas._start_connect(self)
             )
+
+        menu.addSeparator()
+        self._menu_action(menu, "trash.svg", "删除节点").triggered.connect(
+            lambda: self._canvas._delete_node(self)
+        )
+        if pending and pending is not self:
+            self._menu_action(menu, "check.svg", "完成连接到此").triggered.connect(
+                lambda: self._canvas._finish_connect(self)
+            )
         if pending:
-            menu.addAction("取消连接").triggered.connect(
+            self._menu_action(menu, "cross.svg", "取消连接").triggered.connect(
                 lambda: self._canvas._cancel_connect()
             )
         menu.exec_(self.mapToGlobal(pos))
@@ -384,6 +410,7 @@ class FrameworkCanvas(QFrame):
         self._next_id: int = 1
         self._pending_source: FrameworkNodeWidget | None = None
         self._last_clicked_node: FrameworkNodeWidget | None = None
+        self._legend = None  # 由 FrameworkManager 注入，重建节点后需置顶
         self.setObjectName("frameworkCanvas")
         self.setMinimumSize(800, 600)
 
@@ -473,6 +500,8 @@ class FrameworkCanvas(QFrame):
             w.show()
 
         # ── 强制重绘 ──
+        if self._legend is not None:
+            self._legend.raise_()
         self.update()
 
         # 状态日志
@@ -503,6 +532,8 @@ class FrameworkCanvas(QFrame):
             self._nodes.append(w)
             self._node_map[nd["id"]] = w
             w.show()
+        if self._legend is not None:
+            self._legend.raise_()
         self._auto_save()
         self.update()
 
@@ -613,9 +644,8 @@ class FrameworkCanvas(QFrame):
         if not text:
             return 140, 52
 
-        MAX_LINES = 5
+        MAX_LINES = 20
         _font = QFont("Microsoft YaHei", 9)
-        from PyQt5.QtGui import QFontMetrics
         _fm = QFontMetrics(_font)
         char_w = max(10, _fm.boundingRect("测").width())
         line_h = _fm.height() + 4
@@ -624,7 +654,7 @@ class FrameworkCanvas(QFrame):
         PAD_BOT = 12
 
         chars = len(text)
-        min_cpl = max(10, -(-chars // MAX_LINES))  # ceil
+        min_cpl = max(8, -(-chars // MAX_LINES))  # ceil
 
         best_w, best_h = 100, 40
         best_score = float('inf')
@@ -632,7 +662,7 @@ class FrameworkCanvas(QFrame):
         for cpl in range(min_cpl, min(min_cpl + 30, 42)):
             w = max(100, min(400, int(cpl * char_w) + MARGIN_W))
             lines = min(max(1, -(-chars // cpl)), MAX_LINES)
-            h = max(40, min(200, TYPE_H + int(lines * line_h) + PAD_BOT))
+            h = max(40, min(320, TYPE_H + int(lines * line_h) + PAD_BOT))
 
             t_cpl = max(10, (w - 20) // 10)
             can_show_all = (t_cpl * MAX_LINES >= chars)
@@ -769,7 +799,8 @@ class FrameworkCanvas(QFrame):
     def _start_connect(self, source: FrameworkNodeWidget):
         self._pending_source = source
         try:
-            source.setStyleSheet("#fwNode { border: 3px solid #ffffff; }")
+            color = get_node_type_color(source._node_data.get("node_type", "position"))
+            source.setStyleSheet(f"#fwNode {{ border: 3px solid {color}; }}")
         except RuntimeError:
             self._pending_source = None
             return

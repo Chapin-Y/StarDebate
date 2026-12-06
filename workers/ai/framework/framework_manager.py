@@ -10,6 +10,7 @@
 
 import os
 import json
+import copy
 
 from workers.platform.common.robust_json import robust_json_parse
 
@@ -21,11 +22,16 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QTimer, QRect, QSize
 from PyQt5.QtGui import QFont, QFontMetrics
 
-from workers.ai.framework import FRAMEWORK_NODE_TYPES, get_node_type_color
+from workers.ai.framework import (
+    FRAMEWORK_NODE_TYPES, get_node_type_color, get_node_type_icon,
+)
 from .framework_worker import AIFrameworkWorker
-from .framework_widgets import FrameworkCanvas
+from .framework_widgets import FrameworkCanvas, FrameworkSnapshotCommand
+from .framework_legend import FrameworkLegend
 from components.dialogs.popup_dialog import CustomDialog
 from components.widgets.star_button import StarButton
+from components.resources.icon_loader import load_common_icon
+from components.theme.theme_colors import tc
 
 
 class FrameworkManager:
@@ -101,6 +107,8 @@ class FrameworkManager:
 
         # ── 画布 ──
         self._canvas = FrameworkCanvas(self)
+        self._legend = FrameworkLegend(self._canvas)
+        self._canvas._legend = self._legend
 
         # ── 侧边工具栏 ──
         side_tools = QHBoxLayout()
@@ -115,6 +123,10 @@ class FrameworkManager:
             btn.setObjectName("smallBtn")
             btn.setCursor(Qt.PointingHandCursor)
             btn.setFixedHeight(32)
+            icon = get_node_type_icon(ntype, size=14)
+            if icon is not None and not icon.isNull():
+                btn.setIcon(icon)
+                btn.setIconSize(QSize(14, 14))
             btn.setStyleSheet(
                 f"#smallBtn {{ border-left: 3px solid {get_node_type_color(ntype)}; }}"
             )
@@ -122,15 +134,29 @@ class FrameworkManager:
             side_tools.addWidget(btn)
 
         side_tools.addStretch()
-        btn_adjust = StarButton("自动调整")
-        btn_adjust.setObjectName("smallBtn")
+
+        btn_undo = StarButton("↶", ratio_h=0.85, layout_mode="text_only")
+        btn_undo.setObjectName("fwToolBtn")
+        btn_undo.setToolTip("撤销 (Ctrl+Z)")
+        btn_undo.clicked.connect(self._undo_stack.undo)
+        side_tools.addWidget(btn_undo)
+
+        btn_redo = StarButton("↷", ratio_h=0.85, layout_mode="text_only")
+        btn_redo.setObjectName("fwToolBtn")
+        btn_redo.setToolTip("重做 (Ctrl+Y)")
+        btn_redo.clicked.connect(self._undo_stack.redo)
+        side_tools.addWidget(btn_redo)
+
+        btn_adjust = StarButton("自动整理", ratio_h=0.85, accent=tc("accent_blue"))
+        btn_adjust.setObjectName("fwPrimaryBtn")
         btn_adjust.setToolTip("根据文字自动调整节点大小并智能排列位置")
         btn_adjust.clicked.connect(self._canvas.auto_adjust_layout)
         side_tools.addWidget(btn_adjust)
 
-        btn_clear = StarButton("清空")
-        btn_clear.setObjectName("smallBtn")
-        btn_clear.clicked.connect(self.clear_framework)
+        btn_clear = StarButton("清空", ratio_h=0.85, accent=tc("accent_red"))
+        btn_clear.setObjectName("fwDangerBtn")
+        btn_clear.setToolTip("清空画布（可撤销）")
+        btn_clear.clicked.connect(self._on_clear_clicked)
         side_tools.addWidget(btn_clear)
 
         # ── 组装 ──
@@ -266,13 +292,80 @@ class FrameworkManager:
         if repaired:
             self.update_status("⚠️ 框架数据中存在循环引用，已自动修复")
 
+    def _on_clear_clicked(self):
+        """清空按钮：先模态确认，再执行可撤销清空。"""
+        data = self._canvas._data if self._canvas else self._data
+        node_count = len(data)
+        edge_count = sum(len(nd.get("children", [])) for nd in data)
+
+        dlg = QDialog(self._mw)
+        dlg.setObjectName("fwClearDialog")
+        dlg.setWindowTitle("确认清空画布")
+        dlg.setModal(True)
+
+        dlg_layout = QVBoxLayout(dlg)
+        dlg_layout.setContentsMargins(20, 18, 20, 16)
+        dlg_layout.setSpacing(10)
+
+        head = QHBoxLayout()
+        icon_label = QLabel()
+        icon_label.setObjectName("fwClearIcon")
+        icon_label.setFixedSize(24, 24)
+        icon = load_common_icon("warning.svg", size=24)
+        if icon is not None and not icon.isNull():
+            icon_label.setPixmap(icon.pixmap(24, 24))
+        head.addWidget(icon_label)
+
+        title = QLabel("确认清空画布?")
+        title.setObjectName("fwClearTitle")
+        title.setFont(QFont("Microsoft YaHei", 12, QFont.Bold))
+        head.addWidget(title)
+        head.addStretch()
+        dlg_layout.addLayout(head)
+
+        message = QLabel(
+            "将删除全部 {} 个节点与 {} 条连线。\n此操作可通过 Ctrl+Z 撤销。".format(
+                node_count, edge_count
+            )
+        )
+        message.setObjectName("fwClearMessage")
+        message.setFont(QFont("Microsoft YaHei", 10))
+        message.setWordWrap(True)
+        dlg_layout.addWidget(message)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        btn_cancel = QPushButton("取消")
+        btn_cancel.setObjectName("fwClearCancel")
+        btn_cancel.setFixedSize(80, 32)
+        btn_cancel.clicked.connect(dlg.reject)
+        btn_confirm = QPushButton("确认清空")
+        btn_confirm.setObjectName("fwClearConfirm")
+        btn_confirm.setFixedSize(100, 32)
+        btn_confirm.clicked.connect(dlg.accept)
+        buttons.addWidget(btn_cancel)
+        buttons.addWidget(btn_confirm)
+        dlg_layout.addLayout(buttons)
+
+        if dlg.exec() != QDialog.Accepted:
+            return
+        self.clear_framework()
+
     def clear_framework(self):
-        """清空框架"""
-        self._data = []
-        self._next_id = 1
-        self._canvas.set_data([], 1)
-        self.save_data()
-        self.update_status("框架已清空")
+        """清空框架（入撤销栈，可 Ctrl+Z 恢复）。"""
+        old_data = copy.deepcopy(self._canvas._data if self._canvas else self._data)
+        old_next_id = self._canvas._next_id if self._canvas else self._next_id
+        if self._canvas:
+            self._undo_stack.push(
+                FrameworkSnapshotCommand(
+                    self._canvas, old_data, old_next_id, [], 1, "清空框架"
+                )
+            )
+        else:
+            self._data = []
+            self._next_id = 1
+            self.save_data()
+        self.update_status("框架已清空（可 Ctrl+Z 撤销）")
 
     # ════════════════════════════════════════════
     #  AI 框架生成

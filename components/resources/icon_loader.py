@@ -75,3 +75,22 @@ def get_module_svg_icon(module_id: str) -> QIcon:
     if not svg_name:
         return None
     return load_common_icon(svg_name)
+
+
+# ── 辩论框架节点类型 → SVG 图标 ──
+FRAMEWORK_NODE_ICON_MAP: dict[str, str] = {
+    "position": "position.svg",
+    "definition": "definition.svg",
+    "criterion": "criterion.svg",
+    "argument": "argument.svg",
+    "evidence": "evidence.svg",
+    "value": "value.svg",
+}
+
+
+def get_framework_node_icon(node_type: str, size: int = 16) -> QIcon | None:
+    """按辩论框架节点类型返回主题色 SVG 图标。"""
+    svg_name = FRAMEWORK_NODE_ICON_MAP.get(node_type)
+    if not svg_name:
+        return None
+    return load_common_icon(svg_name, size=size)

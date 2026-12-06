@@ -64,6 +64,21 @@ _PAYLOAD_DIRS = (
     "Qt5/translations/qtwebengine_locales",
 )
 
+# WebEngine 强依赖（相对 PyQt5 根）：载荷之外，必须由 PyQt5 本体提供。
+#   - QtWebEngineWidgets.pyd 加载时 import PyQt5.QtPrintSupport / PyQt5.QtWebChannel
+#   - Qt5WebEngineCore.dll 依赖 Qt5Positioning.dll
+#   - Qt5WebEngineWidgets.dll 依赖 Qt5QuickWidgets.dll
+# EXE 版由引导器内置（见 tools/build_v6_6_0.py 的 BUILD_SPEC）；旧引导器缺这些文件时，
+# 载荷复制成功也无法 import，必须报错而不是假装安装成功。
+_BASE_DEP_FILES = (
+    "QtPrintSupport.pyd",
+    "QtWebChannel.pyd",
+    "Qt5/bin/Qt5PrintSupport.dll",
+    "Qt5/bin/Qt5WebChannel.dll",
+    "Qt5/bin/Qt5Positioning.dll",
+    "Qt5/bin/Qt5QuickWidgets.dll",
+)
+
 
 def _configured_mirror() -> str:
     """从 config/config.json 读取 pypi_mirror，失败回退默认。"""
@@ -129,6 +144,17 @@ def _pyqt_target_dir() -> str | None:
         return None
 
 
+def missing_base_deps(target: str | None = None) -> list[str]:
+    """返回目标 PyQt5 目录缺失的 WebEngine 强依赖（相对路径，正斜杠）。"""
+    target = target or _pyqt_target_dir()
+    if not target or not os.path.isdir(target):
+        return list(_BASE_DEP_FILES)
+    return [
+        rel for rel in _BASE_DEP_FILES
+        if not os.path.isfile(os.path.join(target, rel.replace("/", os.sep)))
+    ]
+
+
 def _rollback(target: str, files: list[str], dirs: list[str]):
     for rel in files:
         p = os.path.join(target, rel)
@@ -164,10 +190,12 @@ def install_payload(cache_site_packages: str | None = None) -> tuple[bool, str]:
 
     copied_files: list[str] = []
     copied_dirs: list[str] = []
+    copied_base: list[str] = []
     try:
         for rel in _PAYLOAD_FILES:
             s = os.path.join(src, rel)
             if not os.path.isfile(s):
+                _rollback(target, copied_files, copied_dirs)
                 return False, f"缓存缺少 {rel}"
             d = os.path.join(target, rel)
             os.makedirs(os.path.dirname(d), exist_ok=True)
@@ -191,11 +219,36 @@ def install_payload(cache_site_packages: str | None = None) -> tuple[bool, str]:
             shutil.copytree(s_dir, d_dir, dirs_exist_ok=True)
             copied_dirs.append(rel)
 
-        _write_manifest(target, copied_files, copied_dirs)
-        return True, ""
+        # 基础依赖：正常由 PyQt5 本体提供；缓存里有时顺手补齐（源码版自带，EXE 旧引导器可能缺）
+        for rel in _BASE_DEP_FILES:
+            d = os.path.join(target, rel.replace("/", os.sep))
+            if os.path.isfile(d):
+                continue
+            s = os.path.join(src, rel.replace("/", os.sep))
+            if not os.path.isfile(s):
+                continue
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.copy2(s, d)
+            copied_base.append(rel)
     except Exception as e:
         _rollback(target, copied_files, copied_dirs)
+        _rollback(target, copied_base, [])
         return False, f"安装失败：{e}"
+
+    missing = missing_base_deps(target)
+    if missing:
+        _rollback(target, copied_files, copied_dirs)
+        _rollback(target, copied_base, [])
+        return False, (
+            "载荷已复制，但当前版本内置的 PyQt5 缺少 WebEngine 依赖：\n"
+            + "、".join(missing)
+            + "\n\n这是 StarDebate.exe（引导器）版本过旧导致的，"
+            "更新到修复后的版本即可正常安装。"
+        )
+
+    # 只有完整安装（含强依赖校验通过）才写 manifest，避免回滚后留下无效卸载记录
+    _write_manifest(target, copied_files, copied_dirs)
+    return True, ""
 
 
 def _write_manifest(target: str, files: list[str], dirs: list[str]):
@@ -253,6 +306,12 @@ def uninstall() -> tuple[bool, str]:
 
 
 _BOOTSTRAPPED = False
+_LAST_ERROR = ""
+
+
+def last_error() -> str:
+    """最近一次安装/导入失败原因（空串表示无失败记录），供诊断提示使用。"""
+    return _LAST_ERROR
 
 
 def bootstrap_installed():
@@ -261,7 +320,7 @@ def bootstrap_installed():
     - 源码版：已安装则什么都不做（不注入任何路径）。
     - EXE 版：_MEIPASS/PyQt5 每次启动都是新临时目录，缺失时从缓存复制。
     """
-    global _BOOTSTRAPPED
+    global _BOOTSTRAPPED, _LAST_ERROR
     if _BOOTSTRAPPED:
         return
     _BOOTSTRAPPED = True
@@ -274,7 +333,9 @@ def bootstrap_installed():
     if getattr(sys, "frozen", False):
         cache = _cache_site_packages()
         if os.path.isdir(cache):
-            install_payload(cache)
+            ok, detail = install_payload(cache)
+            if not ok:
+                _LAST_ERROR = detail
 
 
 class WebEngineInstaller(QObject):
@@ -306,11 +367,15 @@ class WebEngineInstaller(QObject):
     @staticmethod
     def is_available() -> bool:
         """当前进程是否已能导入 QWebEngineView。"""
+        global _LAST_ERROR
         bootstrap_installed()
         try:
             import PyQt5.QtWebEngineWidgets  # noqa: F401
             return True
-        except Exception:
+        except Exception as e:
+            # 记录真实原因：EXE 版缺 WebEngine 强依赖时这里是 ModuleNotFoundError / DLL load failed
+            if not _LAST_ERROR:
+                _LAST_ERROR = f"{type(e).__name__}: {e}"
             return False
 
     @staticmethod
@@ -428,7 +493,14 @@ class WebEngineInstaller(QObject):
     def _cache_ready() -> bool:
         """缓存里是否已有完整的 WebEngine 载荷（可跳过 60MB 重复下载）。"""
         src = os.path.join(_cache_site_packages(), "PyQt5")
-        return all(os.path.isfile(os.path.join(src, rel)) for rel in _PAYLOAD_FILES)
+        if not all(os.path.isfile(os.path.join(src, rel)) for rel in _PAYLOAD_FILES):
+            return False
+        # 资源目录（icudtl.dat / *.pak）缺失时能 import，但一渲染就崩，同样视为不完整
+        for rel in _PAYLOAD_DIRS:
+            d = os.path.join(src, rel.replace("/", os.sep))
+            if not os.path.isdir(d) or not os.listdir(d):
+                return False
+        return True
 
     def start(self):
         self._cancelled = False

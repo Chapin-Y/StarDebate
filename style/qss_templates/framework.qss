@@ -19,14 +19,47 @@
     background-color: @surface@;
     border-radius: 10px;
 }
-#fwNode:hover {
-    border: 2px solid @white@ !important;
-}
+/* 悬停高亮由 Python 同色光晕实现，边框色始终由节点类型决定 */
 
 /* 节点类型标签 */
 #fwNode QLabel#nodeTypeLabel {
     border: none;
     background: transparent;
+}
+#fwNode QLabel#nodeTypeIcon {
+    border: none;
+    background: transparent;
+}
+
+/* 左上角图例（纯展示，可折叠） */
+#fwLegend {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 8px;
+}
+#fwLegendHeader, #fwLegendList, #fwLegendRow {
+    background: transparent;
+    border: none;
+}
+#fwLegendToggle {
+    color: @text@;
+    font-size: 10px;
+    font-weight: 600;
+    background: transparent;
+    border: none;
+}
+#fwLegendIcon {
+    background: transparent;
+    border: none;
+}
+#fwLegendColor {
+    border-radius: 2px;
+}
+#fwLegendText {
+    color: @subtext@;
+    font-size: 10px;
+    background: transparent;
+    border: none;
 }
 
 /* 节点内容标签 */
@@ -49,7 +82,7 @@
     border: 1px solid @border@;
 }
 #fwNode QMenu::item {
-    padding: 6px 24px;
+    padding: 6px 24px 6px 12px;
 }
 #fwNode QMenu::item:selected {
     background-color: @overlay@;
@@ -121,4 +154,44 @@ QPushButton#btnCancelFramework {
 }
 QPushButton#btnCancelFramework:hover {
     background-color: @toggle_off@;
+}
+
+/* 清空确认弹窗 */
+QDialog#fwClearDialog {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 10px;
+}
+QDialog#fwClearDialog QLabel#fwClearIcon {
+    background: transparent;
+    border: none;
+}
+QDialog#fwClearDialog QLabel#fwClearTitle {
+    color: @text@;
+    background: transparent;
+    border: none;
+}
+QDialog#fwClearDialog QLabel#fwClearMessage {
+    color: @subtext@;
+    background: transparent;
+    border: none;
+}
+QDialog#fwClearDialog QPushButton#fwClearCancel {
+    background-color: @toggle_off@;
+    color: @text@;
+    border: none;
+    border-radius: 6px;
+}
+QDialog#fwClearDialog QPushButton#fwClearCancel:hover {
+    background-color: @hover@;
+}
+QDialog#fwClearDialog QPushButton#fwClearConfirm {
+    background-color: @accent_red@;
+    color: @white@;
+    border: none;
+    border-radius: 6px;
+    font-weight: 600;
+}
+QDialog#fwClearDialog QPushButton#fwClearConfirm:hover {
+    background-color: @close_pressed@;
 }

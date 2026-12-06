@@ -36,7 +36,7 @@ _FALLBACK_COLORS: dict[str, str] = {
     "accent_blue": "#89b4fa", "accent_green": "#a6e3a1",
     "accent_red": "#f38ba8", "accent_yellow": "#f9e2af",
     "accent_purple": "#2E6DDE", "accent_pink": "#f5c2e7",
-    "accent_teal": "#94e2d5", "accent_orange": "#fab387",
+    "accent_violet": "#CBA6F7", "accent_teal": "#94e2d5", "accent_orange": "#fab387",
     "accent_mauve": "#2E6DDE", "accent_peach": "#fab387",
     "accent_lavender": "#b4befe",
     # 边框 / 分割

@@ -872,7 +872,7 @@ for node in nodes:
 |------|------|------|
 | `id` | `int` | 节点 ID |
 | `node_type` | `str` | 节点类型 (position/definition/criterion/argument/evidence/value) |
-| `type_label` | `str` | 节点类型中文标签（如"📖 定义"） |
+| `type_label` | `str` | 节点类型中文标签（如"定义"，不含图标前缀） |
 | `text` | `str` | 节点文本内容 |
 | `x`, `y`, `width`, `height` | `int` | 画布坐标与尺寸 |
 | `children` | `list[int]` | 子节点 ID 列表 |
@@ -4084,6 +4084,7 @@ if not WebEngineInstaller.is_available():
 - **配对下载两个 wheel**（缺一不可）：`PyQtWebEngine`（bindings，约 180KB，含 .pyd）+ `PyQtWebEngine-Qt5`（Qt5WebEngine*.dll 与资源，Windows 约 60MB）。只装 bindings 会在导入时报 `DLL load failed: 找不到指定的模块`。
 - 版本匹配：读取 `PyQt5.QtCore.PYQT_VERSION_STR`，请求项目级 PyPI JSON，按**主次版本**（如 5.15.x）选 releases 中可用的最高版本。不能按精确版本拼 URL：PyPI 上 PyQtWebEngine 常落后于 PyQt5（如 5.15.11 vs 5.15.7）。Windows 上 Qt 运行库包可能只有 5.15.2 有 win_amd64 wheel，安装器会回退到该版本（5.15.x 内 ABI 兼容）。
 - **必须差分复制进 PyQt5 同目录**：把 wheel 解压到 `data/runtime/webengine` 后再注入 `PyQt5.__path__` 会导致 `QtWebEngineWidgets.pyd`（5.15.7）与主环境 `QtWebChannel.pyd`（5.15.11）跨目录混用；`QWebEngineView()` 构造能过，但 `page()` / `setHtml()` 触发渲染时主线程静默死锁。`install_payload()` 会把 `QtWebEngine*.pyd`、`Qt5WebEngine*.dll`、`QtWebEngineProcess.exe`、`qt.conf`、`Qt5/resources`、`Qt5/translations/qtwebengine_locales` 复制进当前 PyQt5 目录（源码版 = `site-packages/PyQt5`；EXE 版 = `sys._MEIPASS/PyQt5`），并写 `data/runtime/webengine/installed.json` 支持卸载/回滚。
+- **载荷之外，PyQt5 本体必须带齐 WebEngine 强依赖**（`_BASE_DEP_FILES`）：`QtPrintSupport.pyd`、`QtWebChannel.pyd`、`Qt5/bin/Qt5PrintSupport.dll`、`Qt5/bin/Qt5WebChannel.dll`、`Qt5/bin/Qt5Positioning.dll`、`Qt5/bin/Qt5QuickWidgets.dll`。原因：`QtWebEngineWidgets.pyd` 加载时会 `import PyQt5.QtPrintSupport / PyQt5.QtWebChannel`；`Qt5WebEngineCore.dll` 直接依赖 `Qt5Positioning.dll`；`Qt5WebEngineWidgets.dll` 直接依赖 `Qt5QuickWidgets.dll`。源码版由 PyQt5 本体自带；EXE 版由引导器内置（`tools/build_v6_6_0.py` 的 `BUILD_SPEC`：`HIDDEN_IMPORTS` 加入两个绑定模块、`binaries_items` 显式补 4 个 Qt DLL、构建后 `verify_webengine_deps()` 校验）。缺文件时 `install_payload()` 直接返回失败并列出缺失项、回滚本次已复制内容且不写 manifest（不再“装完仍然提示安装”），最近一次失败原因可通过 `WebEngineInstaller.last_error()` 读取。缓存完整性由 `WebEngineInstaller._cache_ready()` 判定（7 个载荷文件 + `Qt5/resources`、`Qt5/translations/qtwebengine_locales` 非空），残缺缓存会重新下载。
 - 不要调用 `page().setBackgroundColor(Qt.transparent)`：透明背景走 GPU 合成，部分环境会挂起；深色外围改用 `generate_preview_html(body_bg=tc("crust"))`。
 - 安装完成后仍提示重启（`_needs_restart`）；重启后 `bootstrap_installed()` 检测到主环境已装即直接 `import`。
 - **国内镜像源**：wheel 下载默认走阿里云（`config.json` 的 `pypi_mirror`，默认 `"aliyun"`，可选 `"tsinghua"` / `"tencent"` / `"official"` 或自定义镜像前缀）；单个镜像失败自动依次回退清华 → 腾讯云 → 官方。元数据查询仍走 PyPI 官方 JSON API（国内镜像无 JSON 接口），仅下载直链做前缀替换。
