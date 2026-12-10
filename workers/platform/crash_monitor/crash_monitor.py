@@ -38,14 +38,13 @@ from PyQt5.QtGui import (
 )
 from PyQt5.QtSvg import QSvgRenderer
 
+from workers.platform.github.constants import GITHUB_URL
+
 from .crash_diagnostics import (
     build_diagnostics,
     load_theme_colors,
     render_qss,
 )
-
-
-GITHUB_URL = "https://github.com/Chapin-Y/StarDebate"
 
 
 # ════════════════════════════════════════════════════════════

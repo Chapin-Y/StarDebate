@@ -8,9 +8,9 @@ import os
 import sys
 import traceback
 
-from PyQt5.QtCore import QRectF, QTimer, Qt
-from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt5.QtCore import QRectF, QTimer, Qt, QUrl
+from PyQt5.QtGui import QColor, QDesktopServices, QFontMetrics, QPainter, QPen, QPixmap
+from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, PushButton
 
 from components.widgets.loading_button import LoadingPrimaryPushButton, LoadingPushButton
@@ -18,6 +18,7 @@ from components.dialogs.popup_dialog import CustomDialog
 from components.resources.res_path import get_resource_root
 from components.graphics.svg_renderer import SvgRenderer
 from components.theme.theme_colors import tc
+from workers.platform.github.constants import GITHUB_URL
 from workers.shell.settings.fluent import ButtonRow, SettingsPageBase, info_row, switch_row
 from workers.platform.updater.update_utils import (
     compare_versions,
@@ -30,6 +31,18 @@ from workers.platform.updater.update_utils import (
 )
 
 _logger = logging.getLogger("StarDebate.settings.about_page")
+
+
+def _hook_github_entry(func: str, success: bool = True, result=None) -> None:
+    """监视钩子：关于页 GitHub 仓库入口相关函数执行。"""
+    try:
+        from workers.diagnostics.debug_console.debug_monitor_manager import DebugMonitorManager
+        mgr = DebugMonitorManager.instance()
+        if mgr is not None:
+            mgr.log_function_call("settings.about_page", func, success, result=result)
+    except Exception:
+        _logger.debug("GitHub 入口监视钩子失败", exc_info=True)
+
 
 PAGE_INFO = {
     "id": "about_page",
@@ -250,6 +263,10 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         ("开发者", "Oblivion"),
     ):
         app_group.addSettingCard(info_row("about.svg", title, content))
+
+    github_row = ButtonRow("github.svg", "GitHub 仓库", GITHUB_URL, "打开仓库")
+    github_row.clicked.connect(lambda: _on_open_github_repo(parent_dialog))
+    app_group.addSettingCard(github_row)
 
     about_group = page.add_group("关于 StarDebate")
     for title, content in (
@@ -512,6 +529,46 @@ def _on_github_check(parent_dialog) -> None:
     manager = _get_updater_manager(parent_dialog)
     if manager:
         manager.check_github()
+
+
+def _on_open_github_repo(parent_dialog) -> None:
+    """在默认浏览器中打开 GitHub 仓库主页；失败时给出可复制地址的兜底。"""
+    opened = False
+    try:
+        opened = bool(QDesktopServices.openUrl(QUrl(GITHUB_URL)))
+    except Exception:
+        _logger.warning("打开 GitHub 仓库失败", exc_info=True)
+    _hook_github_entry("_on_open_github_repo", opened, result=GITHUB_URL)
+    if not opened:
+        _show_github_open_failure(parent_dialog)
+
+
+def _show_github_open_failure(parent_dialog) -> None:
+    """浏览器调用失败时显示仓库地址，并提供复制入口。"""
+    result = CustomDialog.warning(
+        parent_dialog,
+        "打开失败",
+        "无法通过默认浏览器打开仓库主页。\n\n"
+        f"仓库地址：{GITHUB_URL}\n\n"
+        "可复制地址后在浏览器中手动打开。",
+        buttons=[("复制地址", "copy"), ("关闭", "close")],
+    )
+    _hook_github_entry("_show_github_open_failure", True, result=result)
+    if result == "copy":
+        _copy_github_url(parent_dialog)
+
+
+def _copy_github_url(parent_dialog) -> None:
+    """把仓库地址写入剪贴板。"""
+    success = False
+    try:
+        QApplication.clipboard().setText(GITHUB_URL)
+        success = True
+    except Exception:
+        _logger.warning("复制 GitHub 仓库地址失败", exc_info=True)
+    _hook_github_entry("_copy_github_url", success, result=GITHUB_URL)
+    if success:
+        CustomDialog.information(parent_dialog, "已复制", "仓库地址已复制到剪贴板。")
 
 
 def _on_auto_check_toggled(checked: bool) -> None:
