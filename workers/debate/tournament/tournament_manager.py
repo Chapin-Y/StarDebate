@@ -20,6 +20,7 @@ import json
 import copy
 
 from workers.platform.app_config.config_paths import get_config_path, get_config_base_dir
+from workers.platform.common.project_files import atomic_write_json, write_project_json
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
@@ -382,8 +383,7 @@ class TournamentManager:
             debate_data.pop("format", None)
 
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                json.dump(debate_data, f, ensure_ascii=False, indent=2)
+            write_project_json(file_path, debate_data)
         except OSError as e:
             from components.dialogs.popup_dialog import CustomDialog
             CustomDialog.error(self._panel, "保存失败", f"无法保存辩论文件:\n{str(e)}")
@@ -1155,8 +1155,7 @@ class TournamentManager:
         if not filepath:
             return
         try:
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(fmt, f, ensure_ascii=False, indent=2)
+            atomic_write_json(filepath, fmt)
         except OSError as e:
             from components.dialogs.popup_dialog import CustomDialog
             CustomDialog.warning(self._mw, "导出失败", f"无法写入文件:\n{str(e)}")
@@ -1783,8 +1782,7 @@ class TournamentManager:
             saved_names.add(safe)
             fpath = os.path.join(self._competition_formats_dir, f"{safe}.json")
             try:
-                with open(fpath, "w", encoding="utf-8") as f:
-                    json.dump(fmt, f, ensure_ascii=False, indent=2)
+                atomic_write_json(fpath, fmt)
             except OSError:
                 pass
 
@@ -1801,7 +1799,6 @@ class TournamentManager:
             pass
 
         try:
-            with open(self._competition_formats_file, "w", encoding="utf-8") as f:
-                json.dump(self._competition_formats, f, ensure_ascii=False, indent=2)
+            atomic_write_json(self._competition_formats_file, self._competition_formats)
         except OSError:
             pass

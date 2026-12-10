@@ -486,9 +486,15 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
         {"module_id": json_data, ...}
     """
     import os as _os
+    from workers.platform.common.project_files import (
+        NOTES_NAME, related_path, resolve_debate_root,
+    )
+
     data = {}
 
-    debate_path = mw.current_debate_path
+    # 无论当前路径是主文件还是附属文件，先归一化到真实主文件，
+    # 否则会在附属文件名后面继续拼后缀，产生套娃路径。
+    debate_path = resolve_debate_root(mw.current_debate_path)
     project_dir = _os.path.dirname(debate_path) if debate_path else None
 
     def _read_json(path: str) -> dict | None:
@@ -501,22 +507,20 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
         return None
 
     def _derive(suffix: str) -> str | None:
-        """从辩论文件路径推导附属文件路径"""
+        """从辩论主文件推导附属文件路径（唯一规则见 project_files）"""
         if not debate_path:
             return None
-        base = _os.path.basename(debate_path)
-        name_without_ext = base.replace('.json', '')
-        derived = base.replace('.json', f'{suffix}.json')
-        # 如果辩论文件格式是 debate_YYYYMMDD_HHMMSS.json
-        candidate = _os.path.join(_os.path.dirname(debate_path), derived)
-        if _os.path.isfile(candidate):
+        candidate = related_path(debate_path, suffix)
+        if candidate and _os.path.isfile(candidate):
             return candidate
-        # 尝试在项目根目录查找
-        if project_dir:
-            alt = _os.path.join(project_dir, derived)
-            if _os.path.isfile(alt):
-                return alt
         return None
+
+    def _legacy(name: str) -> str | None:
+        """旧版 .stardebate 导入遗留的散落命名（如 speech_pro.json）。"""
+        if not project_dir:
+            return None
+        path = _os.path.join(project_dir, name)
+        return path if _os.path.isfile(path) else None
 
     # ── 基本信息 ──
     if 'basic' in selected_modules and mw.current_debate_data:
@@ -539,6 +543,11 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
                         data[key] = d
                         _monitor('variable_watch', f'collect_debate_data: {key} ({len(str(d))} chars)')
                         break
+            if key not in data:
+                d = _read_json(_legacy(f'speech_{side}.json'))
+                if d:
+                    data[key] = d
+                    _monitor('variable_watch', f'collect_debate_data: {key} (legacy)')
 
     # ── 资料稿 ──
     for side, key, suffix in [('pro', 'ref_doc_pro', '_正方资料稿'),
@@ -552,6 +561,14 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
                         data[key] = d
                         _monitor('variable_watch', f'collect_debate_data: {key}')
                         break
+            if key not in data:
+                label = '正方' if side == 'pro' else '反方'
+                d = _read_json(_legacy(f'ref_doc_{side}.json')) or _read_json(
+                    _legacy(f'ref_doc_{label}.json')
+                )
+                if d:
+                    data[key] = d
+                    _monitor('variable_watch', f'collect_debate_data: {key} (legacy)')
 
     # ── AI 分析 ──
     for side, key in [('pro', 'analysis_pro'), ('con', 'analysis_con')]:
@@ -564,6 +581,11 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
                         data[key] = d
                         _monitor('variable_watch', f'collect_debate_data: {key}')
                         break
+            if key not in data:
+                d = _read_json(_legacy(f'analysis_{side}.json'))
+                if d:
+                    data[key] = d
+                    _monitor('variable_watch', f'collect_debate_data: {key} (legacy)')
 
     # ── 辩论框架 ──
     if 'framework' in selected_modules:
@@ -586,19 +608,32 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
                     data['cross_exam'] = d
                     _monitor('variable_watch', f'collect_debate_data: cross_exam')
                     break
+        if 'cross_exam' not in data:
+            d = _read_json(_legacy('cross_exam.json'))
+            if d:
+                data['cross_exam'] = d
+                _monitor('variable_watch', 'collect_debate_data: cross_exam (legacy)')
 
     # ── 模拟接质 ──
-    if 'accept_exam' in selected_modules:
-        for side in ['正方', '反方']:
-            for sfx in [f'_接质模拟_{side}', '_接质模拟']:
-                path = _derive(sfx)
-                if path:
-                    d = _read_json(path)
-                    if d:
-                        key = f'accept_exam_{"pro" if side == "正方" else "con"}'
-                        data[key] = d
-                        _monitor('variable_watch', f'collect_debate_data: {key}')
-                    break
+    # 导出 UI 的模块 ID 是 accept_exam_pro / accept_exam_con（v2 起），
+    # 旧调用方可能仍传 accept_exam；两者都兼容。
+    for side, key in [('pro', 'accept_exam_pro'), ('con', 'accept_exam_con')]:
+        if key not in selected_modules and 'accept_exam' not in selected_modules:
+            continue
+        side_label = '正方' if side == 'pro' else '反方'
+        for sfx in [f'_接质模拟_{side_label}', '_接质模拟']:
+            path = _derive(sfx)
+            if path:
+                d = _read_json(path)
+                if d:
+                    data[key] = d
+                    _monitor('variable_watch', f'collect_debate_data: {key}')
+                break
+        if key not in data:
+            d = _read_json(_legacy(f'accept_exam_{side_label}.json'))
+            if d:
+                data[key] = d
+                _monitor('variable_watch', f'collect_debate_data: {key} (legacy)')
 
     # ── 便签 ──
     if 'notes' in selected_modules and project_dir:
@@ -623,6 +658,8 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
     if 'training' in selected_modules and project_dir:
         import glob as _glob
         train_files = _glob.glob(_os.path.join(project_dir, 'train_*.json'))
+        # 快速刷题的正式落盘目录（老版本曾写在项目根 train_*.json）
+        train_files += _glob.glob(_os.path.join(project_dir, 'training_sessions', 'train_*.json'))
         train_files += _glob.glob(_os.path.join(_os.path.dirname(project_dir), 'exercise_sessions', '*.json'))
         if train_files:
             training_data = []
@@ -642,6 +679,92 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
     return data
 
 
+def _resolve_restore_base(mw, modules: dict, selected_modules: set, project_dir: str) -> str:
+    """确定导入时的基准辩论主文件路径（不落盘）。"""
+    import os as _os
+    from workers.platform.common.project_files import (
+        iter_debate_roots, resolve_debate_root,
+    )
+
+    if 'basic' in selected_modules and 'basic' in modules:
+        basic = modules['basic']
+        created = basic.get('created', '') or time.strftime('%Y%m%d_%H%M%S')
+        return _os.path.join(project_dir, f'debate_{created}.json')
+
+    current_root = resolve_debate_root(getattr(mw, 'current_debate_path', None))
+    if current_root and _os.path.dirname(current_root) == project_dir:
+        return current_root
+    roots = iter_debate_roots(project_dir)
+    if roots:
+        return roots[0]
+    return _os.path.join(project_dir, f'debate_{time.strftime("%Y%m%d_%H%M%S")}.json')
+
+
+def plan_restore_paths(mw, modules: dict, selected_modules: set, project_dir: str) -> dict:
+    """计算导入会写入的目标路径，供导入前冲突检查/备份使用。
+
+    Returns:
+        {"debate_file": 基准主文件, "paths": [所有会被写入的文件]}
+    """
+    import os as _os
+    from workers.platform.common.project_files import (
+        NOTES_NAME, related_path, speech_path,
+    )
+
+    debate_file = _resolve_restore_base(mw, modules, selected_modules, project_dir)
+    paths: list[str] = []
+
+    def _add(path):
+        if path and path not in paths:
+            paths.append(path)
+
+    if 'basic' in selected_modules and 'basic' in modules:
+        _add(debate_file)
+
+    for side, key in [('pro', 'speech_pro'), ('con', 'speech_con')]:
+        if key in selected_modules and key in modules:
+            _add(speech_path(debate_file, side))
+
+    for side, key, suffix in [
+        ('pro', 'ref_doc_pro', '_正方资料稿'),
+        ('con', 'ref_doc_con', '_反方资料稿'),
+    ]:
+        if key in selected_modules and key in modules:
+            _add(related_path(debate_file, suffix))
+
+    for side, key, suffix in [
+        ('pro', 'analysis_pro', '_正方一辩稿_分析'),
+        ('con', 'analysis_con', '_反方一辩稿_分析'),
+    ]:
+        if key in selected_modules and key in modules:
+            _add(related_path(debate_file, suffix))
+
+    if 'framework' in selected_modules and 'framework' in modules:
+        _add(speech_path(debate_file, 'pro'))
+    if 'structure' in selected_modules and 'structure' in modules:
+        _add(speech_path(debate_file, 'pro'))
+        _add(speech_path(debate_file, 'con'))
+    if 'cross_exam' in selected_modules and 'cross_exam' in modules:
+        _add(related_path(debate_file, '_质询模拟'))
+
+    for side_key, suffix in [
+        ('accept_exam_pro', '_接质模拟_正方'),
+        ('accept_exam_con', '_接质模拟_反方'),
+    ]:
+        if (side_key in selected_modules or 'accept_exam' in selected_modules) and side_key in modules:
+            _add(related_path(debate_file, suffix))
+
+    if 'notes' in selected_modules and 'notes' in modules:
+        _add(_os.path.join(project_dir, NOTES_NAME))
+
+    if 'training' in selected_modules and isinstance(modules.get('training'), list):
+        for td in modules['training']:
+            if isinstance(td, dict) and td.get('_filename'):
+                _add(_os.path.join(project_dir, td['_filename']))
+
+    return {"debate_file": debate_file, "paths": paths}
+
+
 def restore_debate_data(mw, modules: dict, selected_modules: set, project_dir: str) -> bool:
     """将解密后的模块数据恢复到项目中。
 
@@ -655,23 +778,43 @@ def restore_debate_data(mw, modules: dict, selected_modules: set, project_dir: s
         是否成功
     """
     import os as _os
+    from workers.platform.common.project_files import (
+        atomic_write_json, empty_speech_record, ensure_speech_record,
+        related_path, speech_path,
+    )
 
     def _write_json(path: str, data) -> bool:
         try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(path, data)
             return True
         except Exception:
             return False
 
+    def _read_json(path: str) -> dict | None:
+        if not path or not _os.path.isfile(path):
+            return None
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    def _merge_record(path: str, updates: dict) -> bool:
+        """把字段合并进一辩稿 JSON；文件不存在时按完整五字段初始化。"""
+        existing = _read_json(path)
+        record = ensure_speech_record(existing if existing is not None else empty_speech_record())
+        record.update(updates)
+        return _write_json(path, record)
+
     success_count = 0
     fail_count = 0
 
-    # ── 基本信息 → 创建辩论 JSON ──
+    # 本次恢复的基准主文件：优先 basic 新建的文件，其次当前主文件/项目内
+    # 已有主文件，最后才退化为时间戳文件（只为拼附属文件名，不落盘主文件）。
+    debate_file = _resolve_restore_base(mw, modules, selected_modules, project_dir)
     if 'basic' in selected_modules and 'basic' in modules:
         basic = modules['basic']
-        timestamp = basic.get('created', '') or time.strftime('%Y%m%d_%H%M%S')
-        debate_file = _os.path.join(project_dir, f'debate_{timestamp}.json')
         if _write_json(debate_file, basic):
             mw.current_debate_path = debate_file
             mw.current_debate_data = basic
@@ -680,58 +823,85 @@ def restore_debate_data(mw, modules: dict, selected_modules: set, project_dir: s
             _monitor('variable_watch', f'restore: basic → {debate_file}')
         else:
             fail_count += 1
+            rest = set(selected_modules) - {'basic'}
+            debate_file = _resolve_restore_base(mw, modules, rest, project_dir)
+    _monitor('variable_watch', f'restore: base={_os.path.basename(debate_file)}')
 
     # ── 一辩稿 ──
     for side, key in [('pro', 'speech_pro'), ('con', 'speech_con')]:
         if key in selected_modules and key in modules:
-            path = _os.path.join(project_dir, f'speech_{side}.json')
-            if _write_json(path, modules[key]):
+            path = speech_path(debate_file, side)
+            if path and _write_json(path, modules[key]):
                 success_count += 1
-                _monitor('variable_watch', f'restore: {key} → {path}')
+                _monitor('variable_watch', f'restore: {key} → {_os.path.basename(path)}')
             else:
                 fail_count += 1
 
     # ── 资料稿 ──
-    for side, key in [('pro', 'ref_doc_pro'), ('con', 'ref_doc_con')]:
+    for side, key, suffix in [
+        ('pro', 'ref_doc_pro', '_正方资料稿'),
+        ('con', 'ref_doc_con', '_反方资料稿'),
+    ]:
         if key in selected_modules and key in modules:
-            path = _os.path.join(project_dir, f'ref_doc_{side}.json')
-            if _write_json(path, modules[key]):
+            path = related_path(debate_file, suffix)
+            if path and _write_json(path, modules[key]):
                 success_count += 1
             else:
                 fail_count += 1
 
     # ── AI 分析 ──
-    for side, key in [('pro', 'analysis_pro'), ('con', 'analysis_con')]:
+    for side, key, suffix in [
+        ('pro', 'analysis_pro', '_正方一辩稿_分析'),
+        ('con', 'analysis_con', '_反方一辩稿_分析'),
+    ]:
         if key in selected_modules and key in modules:
-            path = _os.path.join(project_dir, f'analysis_{side}.json')
-            if _write_json(path, modules[key]):
+            path = related_path(debate_file, suffix)
+            if path and _write_json(path, modules[key]):
                 success_count += 1
             else:
                 fail_count += 1
 
-    # ── 辩论框架 ──
+    # ── 辩论框架（必须落盘到正方一辩稿，不能只写内存）──
     if 'framework' in selected_modules and 'framework' in modules:
         try:
-            mw._framework_mgr._framework_nodes = modules['framework']
-            success_count += 1
-            _monitor('variable_watch', 'restore: framework → memory')
+            nodes = modules['framework']
+            if isinstance(nodes, dict):
+                nodes = nodes.get('nodes', [])
+            nodes = nodes if isinstance(nodes, list) else []
+            next_id = max((n.get('id', 0) for n in nodes if isinstance(n, dict)), default=0) + 1
+            path = speech_path(debate_file, 'pro')
+            ok = path and _merge_record(
+                path, {'framework': {'nodes': nodes, 'next_id': next_id}}
+            )
+            if ok:
+                try:
+                    mw._framework_mgr._data = nodes
+                    mw._framework_mgr._next_id = next_id
+                except Exception:
+                    pass
+                success_count += 1
+                _monitor('variable_watch', 'restore: framework → 正方一辩稿')
+            else:
+                fail_count += 1
         except Exception:
             fail_count += 1
 
     # ── 模拟质询 ──
     if 'cross_exam' in selected_modules and 'cross_exam' in modules:
-        path = _os.path.join(project_dir, 'cross_exam.json')
-        if _write_json(path, modules['cross_exam']):
+        path = related_path(debate_file, '_质询模拟')
+        if path and _write_json(path, modules['cross_exam']):
             success_count += 1
         else:
             fail_count += 1
 
     # ── 模拟接质 ──
-    for side_key in ['accept_exam_pro', 'accept_exam_con']:
-        if side_key in selected_modules and side_key in modules:
-            side_label = '正方' if 'pro' in side_key else '反方'
-            path = _os.path.join(project_dir, f'accept_exam_{side_label}.json')
-            if _write_json(path, modules[side_key]):
+    for side_key, suffix in [
+        ('accept_exam_pro', '_接质模拟_正方'),
+        ('accept_exam_con', '_接质模拟_反方'),
+    ]:
+        if (side_key in selected_modules or 'accept_exam' in selected_modules) and side_key in modules:
+            path = related_path(debate_file, suffix)
+            if path and _write_json(path, modules[side_key]):
                 success_count += 1
             else:
                 fail_count += 1
@@ -744,16 +914,25 @@ def restore_debate_data(mw, modules: dict, selected_modules: set, project_dir: s
         else:
             fail_count += 1
 
-    # ── 结构树 ──
+    # ── 结构树（同样落盘到对应一辩稿）──
     if 'structure' in selected_modules and 'structure' in modules:
         try:
             sd = modules['structure']
-            if hasattr(mw._structure_mgr, 'load_data'):
-                if sd.get('pro'):
-                    mw._structure_mgr._structure_data['pro'] = sd['pro']
-                if sd.get('con'):
-                    mw._structure_mgr._structure_data['con'] = sd['con']
-            success_count += 1
+            if isinstance(sd, dict):
+                for side in ('pro', 'con'):
+                    tree = sd.get(side)
+                    if tree:
+                        path = speech_path(debate_file, side)
+                        if path:
+                            _merge_record(path, {'structure_tree': tree})
+                try:
+                    if sd.get('pro'):
+                        mw._structure_mgr._structure_data['pro'] = sd['pro']
+                    if sd.get('con'):
+                        mw._structure_mgr._structure_data['con'] = sd['con']
+                except Exception:
+                    pass
+                success_count += 1
         except Exception:
             fail_count += 1
 

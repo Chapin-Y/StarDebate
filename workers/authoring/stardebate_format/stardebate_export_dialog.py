@@ -899,40 +899,60 @@ class StardebateExportDialog(QWidget):
         if not mw:
             return 0
         try:
+            from workers.platform.common.project_files import (
+                related_path, resolve_debate_root, speech_path,
+            )
+
             data = None
-            dp = getattr(mw, "current_debate_path", None)
+            dp = resolve_debate_root(getattr(mw, "current_debate_path", None))
             pd = os.path.dirname(dp) if dp else None
+
+            def _read_file(fp: str | None):
+                if not fp or not os.path.isfile(fp):
+                    return None
+                with open(fp, "r", encoding="utf-8") as f:
+                    return json.load(f)
 
             def _read(name: str):
                 if not pd:
                     return None
-                fp = os.path.join(pd, name)
-                if not os.path.isfile(fp):
-                    return None
-                with open(fp, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                return _read_file(os.path.join(pd, name))
+
+            def _read_related(suffix: str):
+                return _read_file(related_path(dp, suffix)) if dp else None
 
             if mod_id == "basic":
                 data = getattr(mw, "current_debate_data", None)
             elif mod_id in ("speech_pro", "speech_con"):
                 side = "pro" if "pro" in mod_id else "con"
-                data = _read(f"speech_{side}.json") or _read(f"{side}_一辩稿.json")
+                data = _read_file(speech_path(dp, side)) or _read(f"speech_{side}.json")
             elif mod_id in ("ref_doc_pro", "ref_doc_con"):
-                side = "正方" if "pro" in mod_id else "反方"
-                data = _read(f"ref_doc_{side}.json") or _read("ref_doc.json")
+                label = "正方" if "pro" in mod_id else "反方"
+                data = (
+                    _read_related(f"_{label}资料稿")
+                    or _read_related("_资料稿")
+                    or _read(f"ref_doc_{label}.json")
+                )
             elif mod_id in ("analysis_pro", "analysis_con"):
                 side = "pro" if "pro" in mod_id else "con"
-                data = _read(f"analysis_{side}.json")
+                label = "正方" if side == "pro" else "反方"
+                data = (
+                    _read_related(f"_{label}一辩稿_分析")
+                    or _read(f"analysis_{side}.json")
+                )
             elif mod_id == "framework":
                 try:
                     data = mw._framework_mgr.data
                 except Exception:
                     data = None
             elif mod_id == "cross_exam":
-                data = _read("cross_exam.json")
+                data = _read_related("_质询模拟") or _read("cross_exam.json")
             elif mod_id in ("accept_exam_pro", "accept_exam_con"):
-                side = "正方" if "pro" in mod_id else "反方"
-                data = _read(f"accept_exam_{side}.json")
+                label = "正方" if "pro" in mod_id else "反方"
+                data = (
+                    _read_related(f"_接质模拟_{label}")
+                    or _read(f"accept_exam_{label}.json")
+                )
             elif mod_id == "notes":
                 data = _read("sticky_notes.json")
             elif mod_id == "structure":

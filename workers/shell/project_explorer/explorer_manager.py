@@ -12,10 +12,43 @@ from PyQt5.QtGui import QFont
 from components.dialogs.popup_dialog import CustomDialog
 from components.resources.icon_loader import load_common_icon
 from workers.extensibility.plugin_manager import get_manager
+from workers.platform.project_manifest import (
+    build_manifest,
+    manifest_status,
+    migrate_project,
+    module_index,
+    refresh_manifest,
+    write_manifest,
+)
 
 
-def _get_file_icon(filename: str) -> "QIcon":
-    """根据文件名返回对应类型的 SVG 图标。"""
+_MODULE_ICONS = {
+    "speech_pro": "speech.svg",
+    "speech_con": "speech.svg",
+    "speech_legacy": "speech.svg",
+    "analysis_pro": "analysis.svg",
+    "analysis_con": "analysis.svg",
+    "analysis_legacy": "analysis.svg",
+    "ref_doc_pro": "form.svg",
+    "ref_doc_con": "form.svg",
+    "ref_doc_legacy": "form.svg",
+    "cross_exam": "cross.svg",
+    "accept_exam_pro": "accept.svg",
+    "accept_exam_con": "accept.svg",
+    "accept_exam_legacy": "accept.svg",
+    "training": "train.svg",
+    "notes": "note.svg",
+    "material_pool": "folder.svg",
+    "basic": "debate.svg",
+}
+
+
+def _get_file_icon(filename: str, module_id: str | None = None) -> "QIcon":
+    """根据 manifest 模块 ID 或文件名返回对应类型的 SVG 图标。"""
+    if module_id and module_id in _MODULE_ICONS:
+        return load_common_icon(_MODULE_ICONS[module_id])
+    if "_分析" in filename:
+        return load_common_icon("analysis.svg")
     if any(k in filename for k in ("_一辩稿", "_正方一辩稿", "_反方一辩稿", "_一辩稿_分析")):
         return load_common_icon("speech.svg")
     if "_资料稿" in filename:
@@ -30,8 +63,6 @@ def _get_file_icon(filename: str) -> "QIcon":
         return load_common_icon("STDB.svg")
     if filename.endswith(".json"):
         return load_common_icon("debate.svg")
-    if filename.endswith(".json") and "分析" in filename:
-        return load_common_icon("analysis.svg")
     return load_common_icon("unknown.svg")
 
 
@@ -70,6 +101,8 @@ class ProjectExplorerManager:
                 - _derive_debate_path(file_path, suffix)
         """
         self._mw = mw
+        # 同一会话内用户选择「暂不迁移」后不再重复弹窗
+        self._manifest_declined: set[str] = set()
 
     @property
     def tree(self) -> QTreeWidget:
@@ -102,6 +135,8 @@ class ProjectExplorerManager:
             return
         try:
             os.makedirs(project_path)
+            # 新项目直接建立空 manifest（无需迁移/备份）。
+            write_manifest(project_path)
             self._mw._update_status(f"项目已创建: {project_path}")
             self._mw._build_tree_from_path(project_path)
             self._mw._save_config(project_path)
@@ -113,13 +148,58 @@ class ProjectExplorerManager:
         folder = QFileDialog.getExistingDirectory(self._mw, "选择项目文件夹")
         if not folder:
             return
+        # 旧项目：先询问是否备份并生成清单；拒绝也继续按旧格式打开。
+        self._maybe_migrate_manifest(folder)
         self._mw._update_status(f"已打开项目: {folder}")
         self._mw._build_tree_from_path(folder)
         self._mw._save_config(folder)
 
+    def _maybe_migrate_manifest(self, folder: str):
+        """打开项目时检测 manifest；仅确认后备份并迁移，失败不阻断打开。"""
+        key = os.path.normcase(os.path.abspath(folder))
+        if key in self._manifest_declined:
+            return
+        status = manifest_status(folder)
+        if status == "ok":
+            return
+        try:
+            preview = build_manifest(folder)
+        except OSError as e:
+            self._mw._update_status(f"项目清单检查失败: {e}")
+            return
+        if not preview.get("debates"):
+            # 空项目/纯资料目录：静默建空清单，避免每次打开都打扰。
+            try:
+                write_manifest(folder, preview)
+            except OSError as e:
+                self._mw._update_status(f"项目清单创建失败: {e}")
+            return
+        answer = CustomDialog.question(
+            self._mw,
+            "项目清单",
+            f"检测到项目内有 {len(preview['debates'])} 个辩论尚未生成文件清单。\n"
+            "生成清单不会改名或移动任何文件，迁移前会在项目内留一份 ZIP 快照。\n\n"
+            "是否现在生成？",
+            buttons=[("暂不迁移", "cancel"), ("备份并生成清单", "ok")],
+        )
+        if answer != "ok":
+            self._manifest_declined.add(key)
+            return
+        try:
+            result = migrate_project(folder, backup=True)
+        except (OSError, ValueError) as e:
+            CustomDialog.error(self._mw, "生成清单失败", str(e))
+            return
+        msg = f"项目清单已生成（{result['debate_count']} 个辩论）"
+        if result.get("suspicious"):
+            msg += f"\n检测到 {len(result['suspicious'])} 个疑似历史套娃文件，已标记为 suspicious"
+        self._mw._update_status(msg)
+
     def build_tree_from_path(self, root_path: str):
         """递归扫描文件夹，展示到树控件"""
         self.tree.clear()
+        # 有 manifest 时以清单的模块 ID 为权威；缺失时回退文件名规则。
+        self._manifest_modules = module_index(root_path)
         folder_name = os.path.basename(root_path) or root_path
         root_item = QTreeWidgetItem(self.tree, [folder_name])
         root_item.setData(0, Qt.UserRole, root_path)
@@ -131,6 +211,11 @@ class ProjectExplorerManager:
         simplify = config.get("simplify_tree_names", True)
 
         self._populate_dir(root_item, root_path, simplify)
+        # 清单已存在时随保存动作刷新路径/校验和；不存在则不隐式创建。
+        try:
+            refresh_manifest(root_path)
+        except OSError:
+            pass
         self._mw._update_status(f"项目加载完成: {os.path.basename(root_path)}")
 
     def _populate_dir(self, parent_item: QTreeWidgetItem, dir_path: str, simplify: bool = True):
@@ -158,7 +243,10 @@ class ProjectExplorerManager:
                 node.setIcon(0, load_common_icon("folder.svg"))
                 self._populate_dir(node, full_path, simplify)
             else:
-                node.setIcon(0, _get_file_icon(name))
+                module_id = self._manifest_modules.get(
+                    os.path.normcase(os.path.abspath(full_path))
+                )
+                node.setIcon(0, _get_file_icon(name, module_id))
                 if full_path in self._mw._pinned_items:
                     node.setText(0, f"{display_name}")
 
@@ -216,43 +304,101 @@ class ProjectExplorerManager:
         if ext != ".json":
             return
         mw = self._mw
-        try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            fname = os.path.basename(file_path)
+        fname = os.path.basename(file_path)
+        module_id = self._manifest_modules.get(
+            os.path.normcase(os.path.abspath(file_path)), ""
+        )
 
+        # 无 manifest 时按文件名回退，保持旧项目可用
+        if not module_id:
             if "_资料稿" in fname:
-                mw._derive_debate_path(file_path, "_资料稿")
-                rows = data.get("rows", [])
-                mw._ref_doc_mgr.ref_doc_rows = rows if isinstance(rows, list) else []
-                mw._ref_doc_mgr._refresh_ref_doc_table()
-                mw.centre_stack.setCurrentIndex(4)
-                mw._update_status(f"已加载资料稿: {fname}")
-            elif any(s in fname for s in ("_一辩稿", "_正方一辩稿", "_反方一辩稿", "_一辩稿_分析")):
-                if mw._speech_mgr.handle_tree_click(file_path, fname):
-                    pass
+                module_id = "ref_doc_legacy"
+            elif "_分析" in fname:
+                module_id = "analysis_legacy"
+            elif any(s in fname for s in ("_正方一辩稿", "_反方一辩稿", "_一辩稿")):
+                module_id = "speech_legacy"
             elif "_质询模拟" in fname:
-                mw._derive_debate_path(file_path, "_质询模拟")
-                mw._cross_mgr.handle_tree_click(file_path, data)
+                module_id = "cross_exam"
             elif "_接质模拟_" in fname:
-                mw._derive_debate_path(file_path, "_接质模拟_")
-                if not mw._accept_mgr.handle_tree_click(file_path):
-                    CustomDialog.warning(mw, "加载失败", f"无法加载接质模拟文件:\n{file_path}")
+                module_id = "accept_exam_legacy"
             elif fname.startswith("train_") and fname.endswith(".json"):
-                session_data = data
-                session_data["_filepath"] = file_path
-                if not mw._train_mgr._visible:
-                    mw._train_mgr.toggle_visibility()
-                mw._train_mgr._current_history_session = session_data
-                mw._train_mgr._on_view_session(session_data)
-                mw._update_status(f"已加载训练记录: {fname}")
+                module_id = "training"
+            elif fname == "sticky_notes.json":
+                module_id = "notes"
             else:
-                mw.current_debate_path = file_path
-                mw.current_debate_data = data
-                mw._display_debate(file_path, data)
-                mw._update_status(f"已加载辩论: {os.path.basename(file_path)}")
-        except (json.JSONDecodeError, OSError) as e:
-            mw._update_status(f"加载失败: {str(e)}")
+                module_id = "basic"
+
+        def _read_json():
+            try:
+                with open(file_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except (json.JSONDecodeError, OSError) as e:
+                mw._update_status(f"加载失败: {str(e)}")
+                return None
+
+        if module_id == "notes":
+            try:
+                if not mw._notes_mgr.visible:
+                    mw._notes_mgr.toggle_visibility()
+                mw._update_status("已打开便签面板")
+            except Exception:
+                pass
+            return
+
+        # 一辩稿/分析：交给 SpeechEditorManager，它自带纯文本降级读取
+        if module_id in {
+            "speech_pro", "speech_con", "speech_legacy",
+            "analysis_pro", "analysis_con", "analysis_legacy",
+        }:
+            mw._speech_mgr.handle_tree_click(file_path, fname)
+            return
+
+        if module_id in {"ref_doc_pro", "ref_doc_con", "ref_doc_legacy"}:
+            data = _read_json()
+            if data is None:
+                return
+            mw._derive_debate_path(file_path)
+            rows = data.get("rows", [])
+            mw._ref_doc_mgr.ref_doc_rows = rows if isinstance(rows, list) else []
+            mw._ref_doc_mgr._refresh_ref_doc_table()
+            mw.centre_stack.setCurrentIndex(4)
+            mw._update_status(f"已加载资料稿: {fname}")
+            return
+
+        if module_id == "cross_exam":
+            data = _read_json()
+            if data is None:
+                return
+            mw._derive_debate_path(file_path)
+            mw._cross_mgr.handle_tree_click(file_path, data)
+            return
+
+        if module_id in {"accept_exam_pro", "accept_exam_con", "accept_exam_legacy"}:
+            mw._derive_debate_path(file_path)
+            if not mw._accept_mgr.handle_tree_click(file_path):
+                CustomDialog.warning(mw, "加载失败", f"无法加载接质模拟文件:\n{file_path}")
+            return
+
+        if module_id == "training":
+            data = _read_json()
+            if data is None:
+                return
+            data["_filepath"] = file_path
+            if not mw._train_mgr._visible:
+                mw._train_mgr.toggle_visibility()
+            mw._train_mgr._current_history_session = data
+            mw._train_mgr._on_view_session(data)
+            mw._update_status(f"已加载训练记录: {fname}")
+            return
+
+        # basic 或未知 JSON：按辩论主文件打开
+        data = _read_json()
+        if data is None:
+            return
+        mw.current_debate_path = file_path
+        mw.current_debate_data = data
+        mw._display_debate(file_path, data)
+        mw._update_status(f"已加载辩论: {fname}")
 
     # ========== 右键菜单 ==========
 

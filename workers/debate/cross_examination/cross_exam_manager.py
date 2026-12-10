@@ -23,6 +23,7 @@ from PyQt5.QtGui import QFont
 
 from components.dialogs.popup_dialog import CustomDialog
 from components.widgets.star_button import StarButton
+from workers.platform.common.project_files import write_project_json
 
 from .cross_exam_worker import CrossExaminationWorker
 from workers.shell.nav_bar.nav_bar_manager import NavBarManager
@@ -301,9 +302,7 @@ class CrossExaminationManager:
             ),
         }
         try:
-            os.makedirs(os.path.dirname(save_file), exist_ok=True)
-            with open(save_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            write_project_json(save_file, data)
             project_path = mw._get_current_project_path()
             if project_path:
                 mw._build_tree_from_path(project_path)

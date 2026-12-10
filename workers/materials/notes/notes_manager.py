@@ -33,6 +33,8 @@ NotesManager — 便签面板管理器
 import os
 import json
 import datetime
+
+from workers.platform.common.project_files import write_project_json
 import re
 import ctypes
 
@@ -478,8 +480,7 @@ class NotesManager:
             return
         try:
             data = {"version": 1, "notes": self._notes_data, "next_id": self._next_note_id}
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            write_project_json(filepath, data)
         except Exception:
             pass
 

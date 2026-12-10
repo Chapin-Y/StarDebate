@@ -21,6 +21,8 @@ import os
 import re
 import datetime
 
+from workers.platform.common.project_files import atomic_write_json
+
 from PyQt5.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QScrollArea, QWidget, QGridLayout, QApplication,
@@ -538,8 +540,7 @@ class AIExpandManager:
         }
 
         try:
-            with open(filepath, "w", encoding="utf-8") as f:
-                _json.dump(save_data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(filepath, save_data)
             task["saved_file"] = filepath
             self._mw._update_status(f"已保存扩写结果: {filename}")
             self._refresh_saved_files_list()
@@ -578,8 +579,7 @@ class AIExpandManager:
             "raw_response": raw_text,
             "response_length": len(raw_text)
         }
-        with open(filepath, "w", encoding="utf-8") as f:
-            _json.dump(debug_data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(filepath, debug_data)
         self._mw._update_status(f"原始返回已保存到 debug 文件: {filename}")
 
     def _open_file_location(self, task_index: int):

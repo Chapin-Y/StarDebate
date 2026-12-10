@@ -34,7 +34,7 @@ from components.undo.undo_commands import TextEditCommandMerger
 from components.resources.icon_loader import get_module_svg_icon
 
 from .speech_editor_widget import SpeechEditor
-from .speech_model import SpeechEditorModel
+from .speech_model import SpeechEditorModel, read_speech_record
 from .hover_card import HoverCard
 from .paragraph_manager import (
     rebuild_content_from_paragraphs,
@@ -344,7 +344,7 @@ class SpeechEditorManager:
     def get_speech_filename(self, side: str) -> str | None:
         return self._io.get_speech_filename(side)
 
-    def derive_debate_path(self, speech_file: str, suffix: str):
+    def derive_debate_path(self, speech_file: str, suffix: str | None = None):
         self._io.derive_debate_path(speech_file, suffix)
 
     # ========== UI 构建 ==========
@@ -735,19 +735,20 @@ class SpeechEditorManager:
     def handle_tree_click(self, file_path: str, fname: str) -> bool:
         """处理项目树中一辩稿文件的点击事件，返回 True 表示已处理
 
-        点击时自动检测立场，切换编辑器内容。
+        点击时自动检测立场，切换编辑器内容。扩展名为 .json 但内容不是
+        合法 JSON 的历史脏文件，会按纯文本正文载入编辑器。
         """
-        import json as _json
-
-        try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                data = _json.load(f)
-        except (_json.JSONDecodeError, OSError):
+        data, status = read_speech_record(file_path)
+        if status in ("missing", "error", "invalid"):
             return False
+        text_fallback = status == "text_fallback"
 
         # ── 分析文件（独立处理，不涉及编辑器切换）──
         if "_正方一辩稿_分析" in fname:
-            self.derive_debate_path(file_path, "_正方一辩稿_分析")
+            if text_fallback:
+                self._mw._update_status(f"{fname} 不是合法 JSON，无法作为分析结果载入")
+                return True
+            self.derive_debate_path(file_path)
             analysis_text = data.get("analysis", "")
             self._mw._analysis_mgr._show_analysis_page("pro", "正方", analysis_text)
             self._centre_stack.setCurrentIndex(3)
@@ -755,7 +756,10 @@ class SpeechEditorManager:
             return True
 
         elif "_反方一辩稿_分析" in fname:
-            self.derive_debate_path(file_path, "_反方一辩稿_分析")
+            if text_fallback:
+                self._mw._update_status(f"{fname} 不是合法 JSON，无法作为分析结果载入")
+                return True
+            self.derive_debate_path(file_path)
             analysis_text = data.get("analysis", "")
             self._mw._analysis_mgr._show_analysis_page("con", "反方", analysis_text)
             self._centre_stack.setCurrentIndex(3)
@@ -777,7 +781,7 @@ class SpeechEditorManager:
                 # 记录当前文字用于后续比对
                 pass
 
-            self.derive_debate_path(file_path, f"__{side}一辩稿")
+            self.derive_debate_path(file_path)
 
             # 加载到对应数据侧
             if side == "pro":
@@ -809,14 +813,15 @@ class SpeechEditorManager:
             self._switch_side(side)
             self._on_speech_count_update(side)
             self._centre_stack.setCurrentIndex(self.CENTRE_STACK_INDEX)
+            suffix = "（按纯文本载入）" if text_fallback else ""
             self._mw._update_status(
-                f"已加载{self._side_label(side)}一辩稿: {fname}"
+                f"已加载{self._side_label(side)}一辩稿: {fname}{suffix}"
             )
             return True
 
         elif "_一辩稿" in fname:
             # 兼容旧版合并的 _一辩稿.json（无正反方区分）
-            self.derive_debate_path(file_path, "_一辩稿")
+            self.derive_debate_path(file_path)
             cg = data.get("custom_glossary", {})
             if isinstance(cg, dict):
                 self.custom_glossary_pro = (
@@ -825,7 +830,7 @@ class SpeechEditorManager:
                 self.custom_glossary_con = (
                     cg.get("con", {}) if isinstance(cg.get("con", {}), dict) else {}
                 )
-            self._editor.setPlainText(data.get("pro_speech", ""))
+            self._editor.setPlainText(data.get("pro_speech") or data.get("content", ""))
             self._apply_glossary_highlights(self._editor)
             self._mw._structure_mgr.load_legacy_data(data)
             kws = data.get("keywords", {})

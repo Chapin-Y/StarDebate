@@ -32,6 +32,39 @@ def other_side(side: str) -> str:
     return "con" if side == "pro" else "pro"
 
 
+def read_speech_record(path) -> tuple[dict, str]:
+    """读取一辩稿文件，JSON 非法时按纯文本正文降级。
+
+    Returns:
+        ``(data, status)``，status 取值：
+        - ``"json"``：合法 JSON 对象；
+        - ``"text_fallback"``：扩展名是 .json，但内容是纯文本，data 只含
+          ``{"content": 原文}``；
+        - ``"invalid"``：合法 JSON 但不是对象（无法当一辩稿用）；
+        - ``"missing"``：文件不存在；
+        - ``"error"``：读取失败。
+
+    该函数是纯数据逻辑，不依赖 Qt，便于用真实脏数据做回归。
+    """
+    if not path or not os.path.isfile(path):
+        return {}, "missing"
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                raw = f.read()
+        except OSError:
+            return {}, "error"
+        return {"content": raw}, "text_fallback"
+    except OSError:
+        return {}, "error"
+    if not isinstance(data, dict):
+        return {}, "invalid"
+    return data, "json"
+
+
 class SpeechEditorModel:
     """按 side 组织的一辩稿持久数据：段落、关键词卡片、自定义词汇索引。"""
 

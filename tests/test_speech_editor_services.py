@@ -284,6 +284,93 @@ def test_save_and_reload_roundtrip(mgr, monkeypatch, tmp_path):
     assert mgr.paragraphs_pro
 
 
+def test_save_speech_preserves_framework_field(mgr, monkeypatch, tmp_path):
+    """P0：保存一辩稿只更新五个业务字段，不能覆盖思维导图 framework。"""
+    import json
+
+    from components.dialogs.popup_dialog import CustomDialog
+
+    for name in ("information", "warning", "error"):
+        monkeypatch.setattr(CustomDialog, name, staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(CustomDialog, "question", staticmethod(lambda *a, **k: "yes"))
+
+    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
+    speech_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
+    framework = {"nodes": [{"id": 1, "text": "论点"}], "next_id": 2}
+    speech_path.write_text(json.dumps({
+        "content": "旧正文",
+        "paragraphs": [],
+        "custom_glossary": {},
+        "structure_tree": [],
+        "keywords": [],
+        "framework": framework,
+        "future_field": {"keep": True},
+    }, ensure_ascii=False), encoding="utf-8")
+
+    mgr._editor.setPlainText("新正文")
+    mgr._on_save_speech("pro")
+
+    saved = json.loads(speech_path.read_text(encoding="utf-8"))
+    assert saved["content"] == "新正文"
+    assert saved["framework"] == framework, "保存一辩稿把 framework 覆盖掉了"
+    assert saved["future_field"] == {"keep": True}, "未知字段应按原样保留"
+
+
+def test_save_speech_text_fallback_keeps_raw_content(mgr, monkeypatch, tmp_path):
+    """P0：.json 实为纯文本且编辑器未载入时，保存不得清空正文。"""
+    import json
+
+    from components.dialogs.popup_dialog import CustomDialog
+
+    for name in ("information", "warning", "error"):
+        monkeypatch.setattr(CustomDialog, name, staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(CustomDialog, "question", staticmethod(lambda *a, **k: "yes"))
+
+    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
+    speech_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
+    raw = "这是一份纯文本一辩稿"
+    speech_path.write_text(raw, encoding="utf-8")
+    mgr._editor.clear()
+    mgr.keywords_pro = []
+
+    mgr._on_save_speech("pro")
+
+    saved = json.loads(speech_path.read_text(encoding="utf-8"))
+    assert saved["content"] == raw
+    assert set(saved) == {"content", "paragraphs", "custom_glossary", "structure_tree", "keywords"}
+
+
+def test_keyword_save_on_plain_text_keeps_content(mgr, tmp_path):
+    """P0：关键词保存遇到纯文本一辩稿时，保留正文并重建五字段。"""
+    import json
+
+    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
+    speech_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
+    raw = "纯文本正文"
+    speech_path.write_text(raw, encoding="utf-8")
+    mgr.keywords_pro = [{"word": "关键词", "note": "", "reference": ""}]
+
+    mgr._save_keywords_to_file("pro")
+
+    saved = json.loads(speech_path.read_text(encoding="utf-8"))
+    assert saved["content"] == raw, "关键词保存把纯文本正文覆盖掉了"
+    assert saved["keywords"][0]["word"] == "关键词"
+    assert set(saved) == {"content", "paragraphs", "custom_glossary", "structure_tree", "keywords"}
+
+
+def test_keyword_save_invalid_json_is_cancelled(mgr, tmp_path):
+    """一辩稿是合法 JSON 但不是对象时，关键词保存必须取消，不能覆盖。"""
+    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
+    speech_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
+    original = "[1, 2, 3]"
+    speech_path.write_text(original, encoding="utf-8")
+    mgr.keywords_pro = [{"word": "关键词"}]
+
+    mgr._save_keywords_to_file("pro")
+
+    assert speech_path.read_text(encoding="utf-8") == original
+
+
 def test_import_speech_writer_text_and_stardebate_payload(mgr, monkeypatch):
     """回归清单：AI 写稿导入 + .stardebate 数据载入（两条外部入口不得因子类拆分失效）。"""
     from components.dialogs.popup_dialog import CustomDialog

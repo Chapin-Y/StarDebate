@@ -25,7 +25,12 @@ from components.widgets.title_bar import TitleBar
 from components.widgets.star_button import StarButton
 from components.dialogs.popup_dialog import CustomDialog
 from components.widgets.star_checkbox import StarCheckBox
-from .stardebate_compiler import StardebateCompiler, restore_debate_data
+from .stardebate_compiler import (
+    StardebateCompiler,
+    plan_restore_paths,
+    restore_debate_data,
+)
+from workers.platform.project_manifest import backup_json_files
 
 
 class StardebateImportDialog(QWidget):
@@ -602,6 +607,33 @@ class StardebateImportDialog(QWidget):
                 CustomDialog.warning(self, "提示", "目标路径不存在。"); return
             project_dir = target
 
+        # ── 覆盖检查：导入只允许在用户确认并备份后覆盖现有文件 ──
+        try:
+            plan = plan_restore_paths(mw, self._decrypted_modules, selected, project_dir)
+        except Exception:
+            plan = {"paths": []}
+        conflicts = [p for p in plan.get("paths", []) if os.path.isfile(p)]
+        backup_path = ""
+        if conflicts:
+            preview = "\n".join(
+                f"  • {os.path.basename(p)}" for p in conflicts[:8]
+            )
+            more = f"\n  …另有 {len(conflicts) - 8} 个文件" if len(conflicts) > 8 else ""
+            r = CustomDialog.question(
+                self, "确认覆盖",
+                f"目标项目中已有 {len(conflicts)} 个文件会被本次导入覆盖：\n"
+                f"{preview}{more}\n\n"
+                "导入前会先在项目根目录生成 ZIP 快照。是否继续？",
+                buttons=[("取消", "cancel"), ("备份并覆盖", "ok")],
+            )
+            if r != "ok":
+                return
+            try:
+                backup_path = backup_json_files(project_dir)
+            except OSError as e:
+                CustomDialog.error(self, "备份失败", f"无法生成导入前备份：\n{str(e)}")
+                return
+
         self._importing = True
         self._btn_import.setText("⏳ 导入中...")
         self._btn_import.setEnabled(False)
@@ -610,10 +642,12 @@ class StardebateImportDialog(QWidget):
         try:
             success = restore_debate_data(mw, self._decrypted_modules, selected, project_dir)
             fname = os.path.basename(self._input_file_path.text())
+            backup_note = f"\n备份: {os.path.basename(backup_path)}" if backup_path else ""
             CustomDialog.information(self, "导入完成",
                 f"辩论文件已成功导入\n━━━━━━━━━━━━━━━\n"
                 f"源文件: {fname}\n目标: {project_dir}\n"
-                f"模块: {len(selected)} 个\n{'✅ 全部成功' if success else '⚠ 部分模块失败'}")
+                f"模块: {len(selected)} 个\n"
+                f"{'✅ 全部成功' if success else '⚠ 部分模块失败'}{backup_note}")
             self.close()
         except Exception as e:
             CustomDialog.error(self, "导入失败", f"导入过程中发生错误:\n{str(e)}")

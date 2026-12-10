@@ -29,6 +29,10 @@ SET_OBJECT_NAME = re.compile(r"setObjectName\(\s*[\"']([^\"']+)[\"']")
 PLACEHOLDER = re.compile(r"@(\w+)@")
 CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
 
+# 由运行期代码注入的路径占位符，不属于 theme.json 的颜色键。
+# 例：debug_console_window.py 在渲染前把 @icon_dir@ 替换为 icon/common 的绝对路径。
+RUNTIME_PLACEHOLDERS = {"icon_dir"}
+
 
 def _iter_py_files():
     for root, dirs, files in os.walk(ROOT):
@@ -87,7 +91,7 @@ def test_qss_placeholders_defined_in_both_themes():
             continue
         with open(os.path.join(TEMPLATE_DIR, name), encoding="utf-8") as f:
             text = CSS_COMMENT.sub("", f.read())
-        keys = set(PLACEHOLDER.findall(text))
+        keys = set(PLACEHOLDER.findall(text)) - RUNTIME_PLACEHOLDERS
         for theme in THEME_NAMES:
             missing = sorted(keys - colors[theme])
             if missing:

@@ -26,6 +26,7 @@ from PyQt5.QtGui import QFont
 
 from components.dialogs.popup_dialog import CustomDialog
 from components.widgets.star_button import StarButton
+from workers.platform.common.project_files import write_project_json
 
 from .ai_analysis_worker import AnalysisWorker
 
@@ -264,8 +265,7 @@ class AIAnalysisManager:
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
         try:
-            with open(analysis_file, "w", encoding="utf-8") as f:
-                _json.dump(data, f, ensure_ascii=False, indent=2)
+            write_project_json(analysis_file, data)
             # 刷新树控件
             project_path = mw._get_current_project_path()
             if project_path:

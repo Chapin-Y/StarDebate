@@ -372,13 +372,9 @@ class StructureTreeManager(QFrame):
     # ---- 文件 I/O 辅助 ----
     def _get_speech_filename(self, side: str) -> str | None:
         """根据当前辩论文件路径，生成正方/反方独立的一辩稿文件名"""
-        mw = self._main_window
-        if not mw.current_debate_path:
-            return None
-        dir_name = os.path.dirname(mw.current_debate_path)
-        base = os.path.splitext(os.path.basename(mw.current_debate_path))[0]
-        label = self._side_label(side)
-        return os.path.join(dir_name, f"{base}_{label}一辩稿.json")
+        from workers.platform.common.project_files import speech_path
+
+        return speech_path(self._main_window.current_debate_path, side)
 
     def _update_status(self, msg: str):
         """快捷状态栏更新"""
@@ -416,13 +412,20 @@ class StructureTreeManager(QFrame):
 
         data = self._get_data(side)
         try:
-            existing = {}
-            if os.path.isfile(speech_file):
+            from workers.platform.common.project_files import (
+                empty_speech_record, ensure_speech_record, write_project_json,
+            )
+
+            file_exists = os.path.isfile(speech_file)
+            existing = None
+            if file_exists:
                 with open(speech_file, "r", encoding="utf-8") as f:
                     existing = json.load(f)
+            existing = ensure_speech_record(
+                existing if file_exists else empty_speech_record()
+            )
             existing["structure_tree"] = data
-            with open(speech_file, "w", encoding="utf-8") as f:
-                json.dump(existing, f, ensure_ascii=False, indent=2)
+            write_project_json(speech_file, existing)
         except (json.JSONDecodeError, OSError) as e:
             self._update_status(f"保存结构树失败: {str(e)}")
 

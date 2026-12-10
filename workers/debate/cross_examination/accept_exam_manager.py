@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from components.widgets.star_button import StarButton
+from workers.platform.common.project_files import write_project_json
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont
 
@@ -728,9 +729,7 @@ class AcceptExaminationManager:
             "messages": self._messages,
         }
         try:
-            os.makedirs(os.path.dirname(save_file), exist_ok=True)
-            with open(save_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            write_project_json(save_file, data)
             project_path = mw._get_current_project_path()
             if project_path:
                 mw._build_tree_from_path(project_path)

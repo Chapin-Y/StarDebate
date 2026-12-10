@@ -16,6 +16,7 @@ from components.widgets.star_button import StarButton
 from components.widgets.title_bar import TitleBar
 from components.graphics.svg_renderer import SvgRenderer
 from workers.platform.app_config.config_paths import get_config_path
+from workers.platform.common.project_files import write_project_json
 
 
 class NewDebateWindow(QWidget):
@@ -334,8 +335,7 @@ class NewDebateWindow(QWidget):
             }
 
         try:
-            with open(save_path, "w", encoding="utf-8") as f:
-                json.dump(debate_data, f, ensure_ascii=False, indent=2)
+            write_project_json(save_path, debate_data)
         except OSError as e:
             CustomDialog.error(self, "保存失败", f"无法保存文件:\n{str(e)}")
             return

@@ -16,6 +16,7 @@ from PyQt5.QtCore import Qt, QTimer, QEvent
 from PyQt5.QtGui import QFont, QColor, QTextDocument
 
 from components.dialogs.popup_dialog import CustomDialog
+from workers.platform.common.project_files import write_project_json
 
 
 # ============================================================
@@ -589,9 +590,7 @@ class RefDocManager:
         data = {"rows": rows}
 
         try:
-            os.makedirs(os.path.dirname(ref_file), exist_ok=True)
-            with open(ref_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            write_project_json(ref_file, data)
             # 刷新树控件以显示新文件
             project_path = mw._get_current_project_path()
             if project_path:

@@ -20,6 +20,8 @@ index_manager.py — 索引持久化 + 增量更新 + 缓存管理
 """
 
 import os
+
+from workers.platform.common.project_files import atomic_write_json
 import json as json_module
 import hashlib
 import time
@@ -75,15 +77,13 @@ class IndexManager:
 
         index_path = os.path.join(idx_dir, IndexManager.INDEX_FILE)
         try:
-            with open(index_path, "w", encoding="utf-8") as f:
-                json_module.dump(data.get("files", {}), f, ensure_ascii=False)
+            atomic_write_json(index_path, data.get("files", {}))
         except OSError:
             pass
 
         inverted_path = os.path.join(idx_dir, IndexManager.INVERTED_FILE)
         try:
-            with open(inverted_path, "w", encoding="utf-8") as f:
-                json_module.dump(data.get("inverted", {}), f, ensure_ascii=False)
+            atomic_write_json(inverted_path, data.get("inverted", {}))
         except OSError:
             pass
 
@@ -311,11 +311,10 @@ class IndexManager:
             pass
 
         try:
-            with open(cache_path, "w", encoding="utf-8") as f:
-                json_module.dump({
-                    "query": query, "time": time.time(),
-                    "results": results,
-                }, f, ensure_ascii=False)
+            atomic_write_json(cache_path, {
+                "query": query, "time": time.time(),
+                "results": results,
+            })
         except OSError:
             pass
 

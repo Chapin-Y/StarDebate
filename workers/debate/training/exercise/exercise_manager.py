@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QApplication, QSplitter,
 )
 from components.dialogs.popup_dialog import CustomDialog
+from workers.platform.common.project_files import write_project_json
 
 from workers.debate.training.exercise.exercise_topic_worker import DebateExerciseTopicWorker
 from workers.debate.training.exercise.exercise_opponent_worker import DebateExerciseOpponentWorker
@@ -829,8 +830,7 @@ class ExerciseManager:
         }
 
         try:
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(session_data, f, ensure_ascii=False, indent=2)
+            write_project_json(filepath, session_data)
             self._mw._update_status(f"立论驳论记录已保存: debate_exercise_{timestamp}.json")
         except Exception as e:
             self._mw._update_status(f"保存失败: {str(e)}")

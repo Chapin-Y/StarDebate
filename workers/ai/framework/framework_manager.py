@@ -13,6 +13,11 @@ import json
 import copy
 
 from workers.platform.common.robust_json import robust_json_parse
+from workers.platform.common.project_files import (
+    empty_speech_record,
+    ensure_speech_record,
+    write_project_json,
+)
 
 from PyQt5.QtWidgets import (
     QUndoStack,
@@ -189,10 +194,21 @@ class FrameworkManager:
         if not filepath:
             return
         try:
-            data = {}
-            if os.path.isfile(filepath):
-                with open(filepath, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+            file_exists = os.path.isfile(filepath)
+            data = None
+            if file_exists:
+                try:
+                    with open(filepath, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                except json.JSONDecodeError:
+                    # 一辩稿是纯文本/损坏 JSON：绝不能覆盖用户正文。
+                    self.update_status(
+                        "保存框架失败：一辩稿不是合法 JSON，请先在一辩稿页面另存"
+                    )
+                    return
+                except OSError as e:
+                    self.update_status(f"保存框架失败: {str(e)}")
+                    return
             # 同步 canvas 中的节点数据（保存前计算相对偏移量）
             try:
                 if self._canvas and self._canvas._data is not None:
@@ -201,13 +217,17 @@ class FrameworkManager:
                     self._next_id = self._canvas._next_id
             except RuntimeError:
                 return  # 画布已销毁，不保存
+            # 一辩稿文件不存在时也必须写入完整五字段，禁止生成只含
+            # framework 的空壳文件。
+            data = ensure_speech_record(data if file_exists else empty_speech_record())
             data["framework"] = {
                 "nodes": self._data,
                 "next_id": self._next_id
             }
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except (OSError, json.JSONDecodeError) as e:
+            write_project_json(filepath, data)
+            if not file_exists:
+                self.update_status("框架已保存（同时初始化了一辩稿文件）")
+        except OSError as e:
             self.update_status(f"保存框架失败: {str(e)}")
 
     def load_stardebate_data(self, data: list):

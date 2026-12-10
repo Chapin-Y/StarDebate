@@ -13,7 +13,13 @@ from PyQt5.QtWidgets import QVBoxLayout, QLabel, QDialog, QLineEdit, QTextEdit, 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 from components.dialogs.popup_dialog import CustomDialog
+from workers.platform.common.project_files import (
+    empty_speech_record,
+    ensure_speech_record,
+    write_project_json,
+)
 from ..speech_editor_widget import KeywordCard, AddKeywordButton
+from ..speech_model import read_speech_record
 
 if TYPE_CHECKING:  # 避免与 manager 形成运行时循环 import
     from ..speech_editor_manager import SpeechEditorManager as _HostCls
@@ -221,20 +227,25 @@ class KeywordService:
         if not speech_file:
             self._host._mw._update_status("保存关键词失败：无法生成文件路径")
             return
-        data = {}
-        if os.path.isfile(speech_file):
-            try:
-                with open(speech_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except (json.JSONDecodeError, OSError) as e:
-                label = self._host._side_label(side)
-                self._host._mw._update_status(f"{label}一辩稿加载失败: {str(e)}")
+        data, status = read_speech_record(speech_file)
+        label = self._host._side_label(side)
+        if status in ("invalid", "error"):
+            self._host._mw._update_status(
+                f"{label}关键词保存已取消：一辩稿不是合法的 JSON 对象"
+            )
+            return
+        if status == "json":
+            record = dict(data)
+        elif status == "text_fallback":
+            # 纯文本脏文件：保留原文并按标准五字段重建，不能只写 keywords。
+            record = ensure_speech_record({"content": data.get("content", "")})
+        else:
+            record = empty_speech_record()
+
         keywords = self._host.keywords_pro if side == "pro" else self._host.keywords_con
-        data["keywords"] = keywords
+        record["keywords"] = keywords
         try:
-            os.makedirs(os.path.dirname(speech_file), exist_ok=True)
-            with open(speech_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            write_project_json(speech_file, record)
         except OSError as e:
             self._host._mw._update_status(f"保存关键词失败: {str(e)}")
 

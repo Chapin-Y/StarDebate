@@ -64,19 +64,26 @@ class DebateFlowMixin:
         if hasattr(self, '_tournament_mgr') and self._tournament_mgr:
             self._tournament_mgr.refresh_assign_section()
 
-    def _derive_debate_path(self, speech_file: str, suffix: str):
-        """从一辩稿文件路径推导对应的辩论文件路径并缓存"""
-        dir_name = os.path.dirname(speech_file)
-        speech_fname = os.path.basename(speech_file)
-        debate_fname = speech_fname.replace(f"{suffix}.json", ".json")
-        candidate = os.path.join(dir_name, debate_fname)
-        if os.path.isfile(candidate):
-            self.current_debate_path = candidate
+    def _derive_debate_path(self, speech_file: str, suffix: str | None = None):
+        """从任意附属文件反推真实辩论主文件并缓存。
+
+        统一走 ``project_files.resolve_debate_root``：即使传入的是附属文件，
+        也不会再把附属文件自身当作主文件（历史双重后缀问题的根因）。
+        """
+        from workers.platform.common.project_files import derive_debate_root
+
+        root, _changed = derive_debate_root(speech_file)
+        if not root:
+            return
+        self.current_debate_path = root
+        if os.path.isfile(root):
             try:
-                with open(candidate, "r", encoding="utf-8") as f:
+                with open(root, "r", encoding="utf-8") as f:
                     self.current_debate_data = json.load(f)
             except (json.JSONDecodeError, OSError):
                 self.current_debate_data = None
+        else:
+            self.current_debate_data = None
 
     def _format_framework_for_ai(self) -> str:
         """将框架节点数据格式化为 AI 可读的文本"""

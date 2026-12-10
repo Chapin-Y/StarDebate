@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
 )
 from components.widgets.star_button import StarButton
 from components.dialogs.popup_dialog import CustomDialog
+from workers.platform.common.project_files import write_project_json
 
 from workers.debate.training.train_question_worker import TrainingQuestionWorker
 from workers.debate.training.train_eval_worker import TrainingEvalWorker
@@ -929,14 +930,7 @@ class QuickQuizManager:
     def _on_save_session(self):
         """保存训练会话到文件"""
         mw = self._mw
-        project_dir = mw._get_current_project_path()
-        if not project_dir:
-            from components.resources.res_path import get_resource_root
-            project_dir = os.path.join(get_resource_root(), "training_sessions")
-            os.makedirs(project_dir, exist_ok=True)
-
-        train_dir = os.path.join(project_dir, "training_sessions")
-        os.makedirs(train_dir, exist_ok=True)
+        train_dir = self._get_training_sessions_dir()
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"train_{timestamp}.json"
@@ -971,8 +965,7 @@ class QuickQuizManager:
         session_data["difficulty_stats"] = diff_count
 
         try:
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(session_data, f, ensure_ascii=False, indent=2)
+            write_project_json(filepath, session_data)
             mw._update_status(f"训练记录已保存: {filename}")
         except Exception as e:
             mw._update_status(f"保存失败: {str(e)}")
@@ -1001,12 +994,18 @@ class QuickQuizManager:
     # ==================== 历史记录 ====================
 
     def _get_training_sessions_dir(self) -> str:
+        """项目内训练记录统一放 ``{项目}/training_sessions``；无项目时放应用根目录。
+
+        历史实现无项目时会再拼一次 ``training_sessions``，产生
+        ``训练目录/training_sessions/training_sessions`` 的嵌套；此处统一。
+        """
         mw = self._mw
         project_dir = mw._get_current_project_path()
-        if not project_dir:
+        if project_dir:
+            train_dir = os.path.join(project_dir, "training_sessions")
+        else:
             from components.resources.res_path import get_resource_root
-            project_dir = os.path.join(get_resource_root(), "training_sessions")
-        train_dir = os.path.join(project_dir, "training_sessions")
+            train_dir = os.path.join(get_resource_root(), "training_sessions")
         os.makedirs(train_dir, exist_ok=True)
         return train_dir
 
