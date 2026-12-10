@@ -2,6 +2,16 @@
   "schema": 1,
   "versions": [
     {
+      "version": "v6.8.0-beta.4",
+      "prerelease": true,
+      "items": [
+        {
+          "type": "new",
+          "text": "关于页新增 GitHub 仓库入口：点击在默认浏览器打开项目主页，失败时可复制仓库地址"
+        }
+      ]
+    },
+    {
       "version": "v6.8.0-beta.3",
       "prerelease": true,
       "items": [
