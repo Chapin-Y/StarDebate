@@ -59,7 +59,9 @@ class ShadowContainer(QWidget):
             # 最大化 → 禁用阴影、清除圆角、移除边距
             self._shadow.setEnabled(False)
             self._layout.setContentsMargins(0, 0, 0, 0)
-            self._content.setStyleSheet("#shadowContainerContent { border-radius: 0px; }")
+            self._content.setStyleSheet(
+                "#shadowContainerContent { border: none; border-radius: 0px; }"
+            )
         else:
             # 恢复 → 启用阴影、恢复圆角、恢复边距
             self._shadow.setEnabled(True)

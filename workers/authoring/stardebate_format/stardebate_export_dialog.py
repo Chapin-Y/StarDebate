@@ -392,7 +392,10 @@ class StardebateExportDialog(QWidget):
             lambda m: tc(m.group(1)) or m.group(0),
             raw,
         )
+        self._base_qss = qss
+        self._border_maximized = None
         self.setStyleSheet(qss)
+        self._update_rounded_mask()
 
     # ══════════════════════════════════════════════════════════════════
     #  窗口事件
@@ -422,7 +425,19 @@ class StardebateExportDialog(QWidget):
             QTimer.singleShot(0, lambda: self._fit_content(animated=False))
 
     def _update_rounded_mask(self):
-        if self.isMaximized():
+        # 样式模板整串挂在窗口自身，不能直接 setStyleSheet 覆盖，
+        # 否则会清掉全部样式；以保存的基准串追加状态规则。
+        maximized = self.isMaximized()
+        if getattr(self, "_border_maximized", None) != maximized:
+            self._border_maximized = maximized
+            base = getattr(self, "_base_qss", "")
+            if maximized:
+                self.setStyleSheet(
+                    base + f"\n#{self.obj_name} {{ border: none; border-radius: 0px; }}"
+                )
+            else:
+                self.setStyleSheet(base)
+        if maximized:
             self.clearMask()
             return
         path = QPainterPath()

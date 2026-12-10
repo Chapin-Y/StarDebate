@@ -75,8 +75,20 @@ class StardebateImportDialog(QWidget):
         self._update_rounded_mask()
 
     def _update_rounded_mask(self):
-        """应用 12px 圆角遮罩"""
-        if self.isMaximized():
+        """应用 12px 圆角遮罩，并在最大化时隐藏描边。"""
+        # 窗口自身承载整串内联 QSS，不能直接用 setStyleSheet 覆盖，
+        # 否则会清掉标题栏/内容区等全部样式；以保存的基准串追加状态规则。
+        maximized = self.isMaximized()
+        if getattr(self, "_border_maximized", None) != maximized:
+            self._border_maximized = maximized
+            base = getattr(self, "_base_qss", "")
+            if maximized:
+                self.setStyleSheet(
+                    base + f"\n#{self.obj_name} {{ border: none; border-radius: 0px; }}"
+                )
+            else:
+                self.setStyleSheet(base)
+        if maximized:
             self.clearMask()
             return
         path = QPainterPath()
@@ -699,6 +711,8 @@ class StardebateImportDialog(QWidget):
             combined += f"""
 #{self.obj_name} {{
     background-color: {B};
+    border: 1px solid {BD};
+    border-radius: 12px;
 }}
 
 /* -- 滚动区 -- */
@@ -785,6 +799,9 @@ class StardebateImportDialog(QWidget):
 }}
 
 """
+            self._base_qss = combined
+            self._border_maximized = None
             self.setStyleSheet(combined)
+            self._update_rounded_mask()
         except Exception:
             pass

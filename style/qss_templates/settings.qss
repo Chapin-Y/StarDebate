@@ -10,6 +10,40 @@ QWidget {
     font-family: "HarmonyOS Sans SC";
 }
 
+/* ── 圆角窗口 ──
+   设置对话框为无边框 + WA_TranslucentBackground 顶层窗口，自身不绘制 QSS
+   背景；由内部 #settingsDialogPanel 承载底色与圆角。贴边的标题栏/底栏必须
+   各自带同角度圆角，否则会把面板四角盖成直角。最大化时统一归零。 */
+#settingsDialogPanel {
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 12px;
+}
+#settingsDialogPanel #titleBar {
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+}
+#settingsDialogPanel #settingsFooter {
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+}
+#settingsDialogPanel[winMaximized="true"],
+#settingsDialogPanel[winMaximized="true"] #titleBar,
+#settingsDialogPanel[winMaximized="true"] #settingsFooter {
+    border-radius: 0px;
+}
+/* 最大化铺满屏幕，不画描边，避免屏幕边缘出现 1px 线 */
+#settingsDialogPanel[winMaximized="true"] {
+    border: none;
+}
+#settingsDialogPanel[winMaximized="true"] #settingsNav,
+#settingsDialogPanel[winMaximized="true"] #settingsContentScroll,
+#settingsDialogPanel[winMaximized="true"] #settingsFooter {
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+}
+
 /* ── 标题栏 ── */
 #settingsTitleBar {
     background-color: @surface@;
@@ -38,9 +72,12 @@ QWidget {
     background-color: @hover@;
 }
 
-/* ── 左侧导航 ── */
+/* ── 左侧导航 ──
+   贴边子控件会盖住 #settingsDialogPanel 自身的 1px 描边，
+   因此左/右/下三条边由贴边容器各自补上（右边框由 #settingsContentScroll 承载）。 */
 #settingsNav {
     background-color: @surface@;
+    border-left: 1px solid @border@;
 }
 
 /* ── 右侧内容区 ── */
@@ -138,6 +175,7 @@ QWidget {
 #settingsFooter {
     background-color: @surface@;
     border-top: 1px solid @overlay@;
+    border-bottom: 1px solid @border@;
 }
 
 #settingsFooterInfo {
@@ -224,7 +262,8 @@ QWidget {
 
 #settingsContentScroll {
     background-color: @base@;
-    border: none;
+    /* 右边框：settingsRightArea 自身的会被内容滚动区盖住，只能画在这里 */
+    border-right: 1px solid @border@;
 }
 
 #settingsValueLabel {

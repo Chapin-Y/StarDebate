@@ -1,9 +1,10 @@
 /* ============================================
    Notion 深色主题 — shadow_container.qss
-   窗口阴影容器的背景色和圆角
+   窗口阴影容器的背景色、描边和圆角
    ============================================ */
 
 #shadowContainerContent {
     background-color: @base@;
+    border: 1px solid @border@;
     border-radius: 12px;
 }

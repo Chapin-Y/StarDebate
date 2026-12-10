@@ -117,10 +117,17 @@ def _load_banner_colors() -> dict:
 
 
 def _generate_card_qss(colors: dict) -> str:
-    """生成卡片的 QSS（背景+圆角），无边框。"""
+    """生成卡片的 QSS（背景 + 1px 描边 + 圆角）。
+
+    ⚠️ 必须带 #startupBannerCard 选择器：裸属性规则会被卡片的所有子控件
+    继承，导致图标容器、标题、进度条、底栏都跟着画出 1px 边框。
+    """
     return (
+        "#startupBannerCard {"
         f"background-color: {colors['card_bg']}; "
+        f"border: 1px solid {colors['card_border']}; "
         f"border-radius: 16px;"
+        "}"
     )
 
 

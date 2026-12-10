@@ -119,6 +119,9 @@ class SettingsDialog(QDialog):
         self.resize(1230, 870)
         self.setMinimumSize(680, 480)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        # 透明背景：顶层窗口自身不绘制 QSS 背景，四角才能露出桌面；
+        # 底色与圆角改由内部 #settingsDialogPanel 承载。
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
 
         if parent:
             pg = parent.geometry()
@@ -140,14 +143,27 @@ class SettingsDialog(QDialog):
     # ═══════════════════════════════════════
 
     def _setup_ui(self):
-        """构建对话框主布局"""
-        main_layout = QVBoxLayout(self)
+        """构建对话框主布局。
+
+        顶层窗口启用 WA_TranslucentBackground 后自身不绘制 QSS 背景，
+        由 _panel 承载底色与圆角；贴边的标题栏与底栏需各自带同角度圆角。
+        """
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self._panel = QWidget()
+        self._panel.setObjectName("settingsDialogPanel")
+        self._panel.setAttribute(Qt.WA_StyledBackground, True)
+        root.addWidget(self._panel)
+
+        main_layout = QVBoxLayout(self._panel)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
         # ── 自定义标题栏（SVG 齿轮图标，随主题色重绘）──
         self._title_bar = TitleBar(
-            self, "设置", "",
+            self._panel, "设置", "",
             icon_path=os.path.join(
                 get_resource_root(), "icon", "nav_bar", "settings.svg"
             ),
@@ -248,6 +264,7 @@ class SettingsDialog(QDialog):
 
         main_layout.addWidget(footer)
 
+        self._footer = footer
         self._footer_info = lbl_info
         self._btn_save = btn_save
 
@@ -538,7 +555,25 @@ class SettingsDialog(QDialog):
                 self._on_enter_maximize()
             else:
                 self._on_exit_maximize()
+            self._sync_corners()
         super().changeEvent(event)
+
+    def _sync_corners(self):
+        """最大化时归零圆角，避免圆角处漏出桌面。
+
+        QSS 用 [winMaximized="true"] 区分状态，动态属性变化需手动触发重算。
+        """
+        state = "true" if self.isMaximized() else "false"
+        # 导航与内容滚动区贴着面板边缘承载左右描边，也必须跟随刷新，
+        # 否则最大化后左右两条 1px 线会残留在屏幕边缘。
+        for w in (self._panel, self._title_bar, self._footer,
+                  self._nav_container, self._scroll_area):
+            if w is None or w.property("winMaximized") == state:
+                continue
+            w.setProperty("winMaximized", state)
+            w.style().unpolish(w)
+            w.style().polish(w)
+            w.update()
 
     def _on_enter_maximize(self):
         """最大化：隐藏底部撑板 + 内容撑满视图"""

@@ -4,7 +4,9 @@
 
 #newDebatePanel {
     background-color: @base@;
-    border-radius: 6px;
+    border: 1px solid @border@;
+    /* 与 _update_rounded_mask() 的 12px setMask 保持一致 */
+    border-radius: 12px;
 }
 
 #newDebatePanel QLabel {
