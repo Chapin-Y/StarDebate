@@ -1,0 +1,544 @@
+/* 版本管理窗口 QSS 模板（颜色占位符由 tc() 在加载时替换；字号统一使用 pt） */
+
+#vcsWindow {
+    background: transparent;
+}
+
+#shadowContainerContent {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 12px;
+}
+
+#vcsWindow #titleBar {
+    background-color: @overlay@;
+    border-bottom: 1px solid @divider@;
+}
+
+#vcsTitleIcon {
+    background: transparent;
+    border: none;
+    color: @text@;
+}
+
+#vcsTitleBarText {
+    color: @text@;
+    font-size: 11pt;
+    font-weight: 600;
+    background: transparent;
+    padding-left: 2px;
+}
+
+/* ── 工具条 ─────────────────────────────────────────── */
+#vcsToolbar {
+    background-color: @surface@;
+    border-bottom: 1px solid @divider@;
+}
+
+#vcsToolbarLabel {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsToolbarProject {
+    color: @text@;
+    font-size: 13pt;
+    font-weight: 600;
+    background: transparent;
+}
+
+#vcsToolbarMeta {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsBranchPill {
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 14px;
+}
+
+#vcsBranchText {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsBranchIcon {
+    background: transparent;
+}
+
+#vcsUnboundLabel {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsIconBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px;
+}
+
+#vcsIconBtn:hover {
+    background-color: @hover@;
+    border-color: @border@;
+}
+
+#vcsToolbarBtn,
+#vcsToolbarBtnPrimary {
+    background-color: @surface@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 0 12px;
+    font-size: 10pt;
+}
+
+#vcsToolbarBtn:hover {
+    background-color: @hover@;
+    border-color: @subtext@;
+}
+
+#vcsToolbarBtnPrimary {
+    background-color: @accent_blue@;
+    color: @white@;
+    border-color: @accent_blue@;
+    font-weight: 600;
+}
+
+#vcsToolbarBtnPrimary:hover {
+    background-color: @accent_blue_hover@;
+    border-color: @accent_blue_hover@;
+}
+
+#vcsToolbarBtn:disabled,
+#vcsToolbarBtnPrimary:disabled {
+    color: @muted@;
+    background-color: @mantle@;
+    border-color: @border@;
+}
+
+/* ── 主体 ───────────────────────────────────────────── */
+#vcsTimelinePanel {
+    background-color: @surface@;
+    border-right: 1px solid @divider@;
+}
+
+#vcsDetailPanel {
+    background-color: @base@;
+}
+
+#vcsTimelineHead,
+#vcsDetailHead {
+    background: transparent;
+    border-bottom: 1px solid @divider@;
+}
+
+#vcsSectionTitle {
+    color: @text@;
+    font-size: 11pt;
+    font-weight: 600;
+    background: transparent;
+}
+
+#vcsFilterCombo {
+    background-color: @base@;
+    color: @subtext@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 10pt;
+}
+
+#vcsFilterCombo::drop-down {
+    border: none;
+    width: 18px;
+}
+
+#vcsSearchInput {
+    background-color: @base@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 0 9px;
+    font-size: 10pt;
+    selection-background-color: @selected_bg@;
+}
+
+#vcsSearchInput:focus,
+#vcsFilterCombo:focus {
+    border-color: @accent_blue@;
+}
+
+#vcsSearchInput::placeholder {
+    color: @muted@;
+}
+
+#vcsCommitInput {
+    background-color: @surface@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 0 11px;
+    font-size: 11pt;
+    selection-background-color: @selected_bg@;
+}
+
+#vcsCommitInput:focus {
+    border-color: @accent_blue@;
+}
+
+#vcsCommitInput::placeholder {
+    color: @muted@;
+}
+
+/* ── 时间线 ─────────────────────────────────────────── */
+QListWidget#vcsTimeline {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: @text@;
+    font-size: 11pt;
+}
+
+QListWidget#vcsTimeline::item {
+    border-radius: 6px;
+    margin: 2px 8px;
+    padding-left: 7px;
+}
+
+QListWidget#vcsTimeline::item:selected {
+    background-color: @selected_bg@;
+    border-left: 3px solid @accent_blue@;
+}
+
+QListWidget#vcsTimeline::item:hover:!selected {
+    background-color: @hover@;
+}
+
+#vcsTimelineItem {
+    background: transparent;
+}
+
+#vcsTimelineDot {
+    color: @accent_blue@;
+    font-size: 11pt;
+    background: transparent;
+}
+
+#vcsTimelineDotAuto {
+    color: @subtext@;
+    font-size: 11pt;
+    background: transparent;
+}
+
+#vcsTimelineTag {
+    color: @text@;
+    font-size: 11pt;
+    font-weight: 600;
+    background: transparent;
+}
+
+#vcsTimelineTagAuto {
+    color: @subtext@;
+    font-size: 11pt;
+    font-weight: 500;
+    background: transparent;
+}
+
+#vcsTimelineDesc {
+    color: @subtext@;
+    font-size: 11pt;
+    background: transparent;
+}
+
+#vcsTimelineTime {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsTimelineMeta {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsTimelineBadge {
+    color: @subtext@;
+    font-size: 10pt;
+    border: 1px solid @border@;
+    border-radius: 8px;
+    padding: 1px 7px;
+    background: transparent;
+}
+
+#vcsTimelineBadgePush {
+    color: @accent_green@;
+    font-size: 10pt;
+    border: 1px solid @accent_green@;
+    border-radius: 8px;
+    padding: 1px 7px;
+    background-color: @bg_answer@;
+}
+
+/* ── 详情 ───────────────────────────────────────────── */
+#vcsDetailScroll,
+#vcsDetailContent {
+    background: transparent;
+    border: none;
+}
+
+QScrollArea#vcsDetailScroll QWidget#qt_scrollarea_viewport {
+    background: transparent;
+}
+
+#vcsDetailFooter {
+    background: transparent;
+    border-top: 1px solid @divider@;
+}
+
+#vcsCollapseBtn {
+    background: @surface@;
+    color: @subtext@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 3px 9px;
+    font-size: 10pt;
+}
+
+#vcsCollapseBtn:hover {
+    background: @hover@;
+    color: @text@;
+}
+
+#vcsCollapsedStrip {
+    background-color: @base@;
+    color: @subtext@;
+    border: none;
+    border-left: 1px solid @divider@;
+    font-size: 10pt;
+    padding: 8px 0;
+}
+
+#vcsCollapsedStrip:hover {
+    color: @text@;
+    background-color: @hover@;
+}
+
+#vcsDetailDot {
+    color: @accent_blue@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsDetailDotAuto {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsDetailTitle {
+    color: @text@;
+    font-size: 13pt;
+    font-weight: 600;
+    background: transparent;
+}
+
+#vcsDetailMeta {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsDetailSection {
+    color: @subtext@;
+    font-size: 10pt;
+    font-weight: 600;
+    background: transparent;
+    border-left: 3px solid @accent_blue@;
+    padding-left: 7px;
+    margin-top: 8px;
+}
+
+QListWidget#vcsFileList {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    outline: none;
+    color: @text@;
+}
+
+#vcsFileRow {
+    background: transparent;
+}
+
+#vcsFileName {
+    color: @text@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsFileFlagM {
+    color: @accent_blue@;
+    border: 1px solid @accent_blue@;
+    border-radius: 4px;
+    background-color: @selected_bg@;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+#vcsFileFlagA {
+    color: @accent_green@;
+    border: 1px solid @accent_green@;
+    border-radius: 4px;
+    background-color: @bg_answer@;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+#vcsFileFlagD {
+    color: @accent_red@;
+    border: 1px solid @accent_red@;
+    border-radius: 4px;
+    background-color: @bg_question@;
+    font-size: 10pt;
+    font-weight: 600;
+}
+
+QTextEdit#vcsDiffView {
+    background-color: @base@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    font-family: "Consolas", "Cascadia Code", "Microsoft YaHei";
+    font-size: 10pt;
+    selection-background-color: @selected_bg@;
+}
+
+#vcsAutoNote {
+    color: @subtext@;
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-left: 3px solid @accent_blue@;
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 10pt;
+}
+
+/* ── 按钮 ───────────────────────────────────────────── */
+#vcsPrimaryBtn {
+    background-color: @accent_blue@;
+    color: @white@;
+    border: none;
+    border-radius: 6px;
+    padding: 0 16px;
+    font-size: 11pt;
+    font-weight: 600;
+}
+
+#vcsPrimaryBtn:hover {
+    background-color: @accent_blue_hover@;
+}
+
+#vcsPrimaryBtn:disabled {
+    background-color: @mantle@;
+    color: @muted@;
+    border: 1px solid @border@;
+}
+
+#vcsGhostBtn {
+    background: transparent;
+    color: @subtext@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 6px 15px;
+    font-size: 10pt;
+}
+
+#vcsGhostBtn:hover {
+    background: @hover@;
+    color: @text@;
+}
+
+#vcsLinkBtn {
+    background: transparent;
+    border: none;
+    color: @accent_blue@;
+    font-size: 10pt;
+    padding: 2px 4px;
+    text-align: left;
+}
+
+#vcsLinkBtn:hover {
+    text-decoration: underline;
+}
+
+#vcsLinkBtn:disabled {
+    color: @muted@;
+}
+
+/* ── 状态栏 ─────────────────────────────────────────── */
+#vcsStatusBar {
+    background-color: @base@;
+    border-top: 1px solid @divider@;
+}
+
+#vcsStatusText {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+}
+
+#vcsStatusDot {
+    font-size: 10pt;
+    background: transparent;
+}
+
+/* ── 空状态 ─────────────────────────────────────────── */
+#vcsEmptyState {
+    background-color: @surface@;
+}
+
+#vcsEmptyTitle {
+    color: @text@;
+    font-size: 15pt;
+    font-weight: 600;
+    background: transparent;
+}
+
+#vcsEmptyHint {
+    color: @subtext@;
+    font-size: 11pt;
+    background: transparent;
+}
+
+/* ── 右键菜单 ───────────────────────────────────────── */
+QMenu#vcsContextMenu {
+    background-color: @overlay@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 5px;
+}
+
+QMenu#vcsContextMenu::item {
+    color: @text@;
+    padding: 7px 12px;
+    border-radius: 4px;
+    font-size: 10pt;
+    background: transparent;
+}
+
+QMenu#vcsContextMenu::item:selected {
+    background-color: @hover@;
+}
+
+QMenu#vcsContextMenu::separator {
+    height: 1px;
+    background-color: @divider@;
+    margin: 4px 6px;
+}

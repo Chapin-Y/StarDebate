@@ -104,17 +104,34 @@ def atomic_write_json(path: str, data, *, indent: int = 2,
                 pass
 
 
+_PROJECT_SAVE_LISTENERS: list = []
+
+
+def add_project_save_listener(callback) -> None:
+    """注册项目 JSON 写入成功回调（callback(file_path)）。"""
+    if callback not in _PROJECT_SAVE_LISTENERS:
+        _PROJECT_SAVE_LISTENERS.append(callback)
+
+
+def _notify_project_saved(path: str) -> None:
+    for listener in list(_PROJECT_SAVE_LISTENERS):
+        try:
+            listener(path)
+        except Exception as exc:
+            _monitor(f"project_save_listener 失败: {exc}")
+
+
 def write_project_json(path: str, data, *, indent: int = 2,
                        ensure_ascii: bool = False, refresh: bool = True) -> None:
     """写项目文件并刷新 manifest（manifest 不存在时 no-op）。"""
     atomic_write_json(path, data, indent=indent, ensure_ascii=ensure_ascii)
-    if not refresh:
-        return
-    try:
-        from workers.platform.project_manifest import refresh_manifest
-        refresh_manifest(os.path.dirname(os.path.abspath(path)))
-    except Exception:
-        pass
+    if refresh:
+        try:
+            from workers.platform.project_manifest import refresh_manifest
+            refresh_manifest(os.path.dirname(os.path.abspath(path)))
+        except Exception:
+            pass
+    _notify_project_saved(path)
 
 
 def _monitor(message: str):

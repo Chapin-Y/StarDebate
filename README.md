@@ -115,6 +115,7 @@ StarDebate/
 | AI Backend | DeepSeek / Qwen / Kimi / Zhipu GLM / custom (all OpenAI-compatible) |
 | Document Parsing | pdfplumber, python-docx, openpyxl, beautifulsoup4 |
 | File Encryption | cryptography (Fernet / AES-256-GCM) |
+| Version Control | dulwich (pure Python git) |
 | Network Requests | PyQt5.QtNetwork (QNetworkAccessManager) |
 | Theming | QSS templates + theme.json |
 | Packaging | PyInstaller + Inno Setup 6 |

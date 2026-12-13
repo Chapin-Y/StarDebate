@@ -115,6 +115,7 @@ StarDebate/
 | AI 接口 | DeepSeek / 通义千问 / Kimi / 智谱 GLM / 自定义（均按 OpenAI 兼容格式） |
 | 文档解析 | pdfplumber, python-docx, openpyxl, beautifulsoup4 |
 | 文件加密 | cryptography (Fernet / AES-256-GCM) |
+| 版本控制 | dulwich（纯 Python git） |
 | 网络请求 | PyQt5.QtNetwork (QNetworkAccessManager) |
 | 主题系统 | QSS 模板 + theme.json |
 | 打包工具 | PyInstaller + Inno Setup 6 |

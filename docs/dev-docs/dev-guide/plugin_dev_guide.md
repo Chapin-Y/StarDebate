@@ -1583,6 +1583,17 @@ def on_enable():
 - 多个插件的页面按 `order` 排序
 - 从插件卡片点击「设置」按钮会直接跳转到对应设置页
 
+**主程序直达指定内置页（v6.8.0-beta.4）**：
+
+`SettingsDialog` 新增 `initial_page_id` 参数，主窗口新增 `mw._on_open_settings_at(page_id)`。适合功能窗口里的「前往设置」按钮直接定位到相关配置页，例如版本管理窗口跳转到远程仓库页：
+
+```python
+# 主窗口 / 功能管理器内
+mw._on_open_settings_at("remote_repo_page")
+```
+
+`page_id` 为内置页文件名（不含 `.py`），例如 `remote_repo_page`、`storage_page`。插件页仍使用 `initial_plugin_id`，两者互不影响。
+
 **示例 2：带开关和多选项的设置页**：
 
 ```python

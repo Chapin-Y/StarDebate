@@ -29,5 +29,8 @@ reportlab>=4.0.0
 # 安装后需额外执行：playwright install chromium
 playwright>=1.40.0
 
+# ===== 版本管理（纯 Python git）=====
+dulwich>=0.22.0
+
 # ===== 类型扩展 =====
 typing_extensions>=4.5.0

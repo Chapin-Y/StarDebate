@@ -46,6 +46,7 @@ _update_staging/
 qfluentwidgets/
 qframelesswindow/
 darkdetect/
+dulwich/
 
 # ── Local Data / Backups ──────────────────────────
 backups/

@@ -141,7 +141,15 @@ class StardebateEditorManager:
         # 项目树中 .stardebate 节点的引用
         self._tree_nodes: dict[str, QTreeWidgetItem] = {}
 
+        # 保存成功后的监听器（版本管理等外部模块注册）
+        self._save_listeners: list = []
+
     # ── 属性 ─────────────────────────────────────────────────────
+
+    def add_save_listener(self, callback) -> None:
+        """注册保存成功回调（callback(file_path)）；重复注册自动忽略。"""
+        if callback not in self._save_listeners:
+            self._save_listeners.append(callback)
 
     @property
     def open_files(self) -> dict:
@@ -472,6 +480,15 @@ class StardebateEditorManager:
                      f'file={os.path.basename(file_path)}')
 
             self._mw._update_status(f".stardebate 已保存: {os.path.basename(file_path)}")
+
+            # 保存成功钩子：通知版本管理等监听器（异常不得影响保存结果）
+            for listener in list(self._save_listeners):
+                try:
+                    listener(file_path)
+                except Exception as listener_error:
+                    _monitor('function_watch',
+                             f'save_listener 失败: {listener_error}')
+
             return {"success": True, "error": None}
 
         except Exception as e:

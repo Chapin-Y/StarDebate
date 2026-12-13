@@ -49,6 +49,16 @@
             "enabled": true,
             "section": "menu_area",
             "callback": "_on_view_menu_clicked"
+        },
+        {
+            "id": "version_btn",
+            "type": "button",
+            "text": "版本",
+            "tooltip": "版本管理（提交历史 / 恢复 / 远程同步）",
+            "position": 4,
+            "enabled": true,
+            "section": "menu_area",
+            "callback": "_on_open_version_control"
         }
     ],
     "right_area": [

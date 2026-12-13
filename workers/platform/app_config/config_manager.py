@@ -89,6 +89,12 @@ class AppConfigManager:
             "theme": self.DEFAULT_THEME,
             "simplify_tree_names": True,
             "show_ai_status_button": False,
+            # ── 版本管理（远程仓库与自动存档）──────────────────
+            "vcs_remote_url": "",
+            "vcs_remote_user": "",
+            "vcs_remote_token_enc": "",
+            "vcs_auto_commit": True,
+            "vcs_auto_push": False,
         }
         if not os.path.isfile(self.CONFIG_FILE):
             return defaults
@@ -586,6 +592,12 @@ class AppConfigManager:
         if getattr(self._mw, '_ext_panel_mgr', None) is not None:
             try:
                 self._mw._ext_panel_mgr.refresh_theme()
+            except Exception:
+                pass
+        # 刷新版本管理窗口配色（窗口可能正开着）
+        if getattr(self._mw, '_vcs_mgr', None) is not None:
+            try:
+                self._mw._vcs_mgr.refresh_theme()
             except Exception:
                 pass
         self._mw._update_status(f"主题已切换: {theme_name}")

@@ -49,8 +49,8 @@ EXCLUDE_DIRS = {
 COPY_DIRS = {
     "components", "workers", "config", "icon", "style",
     "custom_formats", "plugin_manager",
-    # EXE 版 sys.path 只含 exe 根目录，Fluent 相关 pip 包需外置
-    "qfluentwidgets", "qframelesswindow", "darkdetect",
+    # EXE 版 sys.path 只含 exe 根目录，Fluent / 版本管理相关 pip 包需外置
+    "qfluentwidgets", "qframelesswindow", "darkdetect", "dulwich",
 }
 
 FACTORY_CONFIG = {
@@ -111,6 +111,17 @@ try:
     hidden_imports_extra += _qfw_hidden
 except Exception as _qfw_err:
     print('[WARN] collect_all(qfluentwidgets) failed:', _qfw_err)
+
+# v6.8.0 版本管理：Dulwich 为纯 Python git，业务模块被 EXCLUDES 排除，
+# 必须 collect_all 才能把其全部子模块打进引导器。
+try:
+    from PyInstaller.utils.hooks import collect_all as _collect_all
+    _dulwich_datas, _dulwich_binaries, _dulwich_hidden = _collect_all('dulwich')
+    datas_items += _dulwich_datas
+    binaries_items += _dulwich_binaries
+    hidden_imports_extra += _dulwich_hidden
+except Exception as _dulwich_err:
+    print('[WARN] collect_all(dulwich) failed:', _dulwich_err)
 
 # WebEngine 强依赖（载荷式安装所需）：PyQtWebEngine 的 pyd 加载时会
 #   import PyQt5.QtPrintSupport / PyQt5.QtWebChannel，
@@ -185,6 +196,9 @@ HIDDEN_IMPORTS = [
     'playwright.async_api',
     # v6.6.0: Fluent Design 组件库
     'qfluentwidgets',
+    # v6.8.0: 版本管理（Dulwich 纯 Python git）
+    'dulwich', 'dulwich.repo', 'dulwich.porcelain', 'dulwich.objects',
+    'dulwich.ignore', 'dulwich.index', 'dulwich.errors',
 ]
 
 EXCLUDES = [

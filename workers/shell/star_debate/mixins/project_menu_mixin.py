@@ -50,12 +50,17 @@ class ProjectMenuMixin:
 
     def _on_open_settings(self):
         """打开设置对话框"""
+        self._on_open_settings_at("")
+
+    def _on_open_settings_at(self, page_id: str = ""):
+        """打开设置对话框，并可直接定位到指定内置页（如 remote_repo_page）。"""
         try:
             current_version = self._app_cfg.load_full_config().get("version", "1.2.0")
             from workers.shell.settings import SettingsDialog
             dialog = SettingsDialog(
                 self, current_version,
                 theme_change_callback=self._app_cfg.switch_theme,
+                initial_page_id=page_id or "",
             )
             dialog.saved.connect(self._app_cfg.refresh_version_display)
             # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
@@ -74,6 +79,23 @@ class ProjectMenuMixin:
             if log:
                 log.error("[SETTINGS] 打开设置窗口失败:\n" + detail)
             traceback.print_exc()
+
+    def _on_open_version_control(self):
+        """打开版本管理窗口（标题栏「版本」按钮回调）。"""
+        log = getattr(self, "_log_client", None)
+        mgr = getattr(self, "_vcs_mgr", None)
+        if log:
+            log.info(f"[VCS] 菜单打开版本管理：mgr={'ok' if mgr else 'None'}")
+        if mgr is None:
+            self._update_status("版本管理未初始化")
+            return
+        try:
+            mgr.open_window()
+            self._update_status("已打开版本管理")
+        except Exception as e:
+            if log:
+                log.error(f"[VCS] 打开版本管理窗口失败: {e}")
+            self._update_status("打开版本管理失败")
 
     def _on_open_welcome_guide(self):
         """打开介绍与引导页（帮助菜单「快速上手」入口）。

@@ -119,7 +119,7 @@ ISCC_CANDIDATES = [
 ]
 
 # EXE 版 boot 只把 exe 同级目录加入 sys.path，pip 包必须随发行物外置
-VENDORED_PACKAGES = ["qfluentwidgets", "qframelesswindow", "darkdetect"]
+VENDORED_PACKAGES = ["qfluentwidgets", "qframelesswindow", "darkdetect", "dulwich"]
 
 # 出厂配置：git 里的 config.json 是开发者本机状态，发行物必须抹掉用户级开关与机器相关路径。
 # 只改 staging 副本，不动工作区的 config.json（开发机继续保留自己的设置）。

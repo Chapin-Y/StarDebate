@@ -94,6 +94,9 @@ from components.undo.undo_coordinator import UndoCoordinator
 # ── 更新器管理器 ───────────────────────────────────────────
 from workers.platform.updater import UpdateManager
 
+# ── 版本管理（项目文件夹 git 逻辑版本控制）──────────────────
+from workers.platform.version_control import VersionControlManager
+
 # ── 文件完整性管理器 ─────────────────────────────────────────
 from workers.platform.integrity.manager import IntegrityManager
 
@@ -435,6 +438,10 @@ class StarDebateApp(
         self._updater_mgr = self._safe_init("更新器", UpdateManager, self, category="non_core")
         if self._updater_mgr is not None:
             self._updater_mgr.inject_log_client(self._log_client)
+
+        # ── ★ 版本管理初始化（非核心；需在编辑器管理器之后挂保存钩子）──
+        self._vcs_mgr = self._safe_init(
+            "版本管理", VersionControlManager, self, category="non_core")
 
         # ── ★ 文件完整性管理器初始化（非核心功能）─────────────────
         self._integrity_mgr = self._safe_init(
