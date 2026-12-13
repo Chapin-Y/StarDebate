@@ -45,17 +45,38 @@ _USER_AGENT = "StarDebate-Updater/3.0"
 _RANGE_MARGIN = 1024  # local header 文件名/extra 长度未知，Range 请求多取的余量
 _MEMBER_RETRIES = 2   # 成员级重试次数（三级降级链第 1 级）
 _LOCAL_HEADER_FMT = "<4s5H3I2H"  # PK\x03\x04 + 版本等 5 short + crc/csize/usize 3 uint + 文件名/extra 长度
+_CHUNK_SIZE = 64 * 1024  # 流式读取块大小（决定进度上报的粒度）
+_PROGRESS_INTERVAL = 0.1  # 下载进度节流：100ms 内最多发一次（与扫描进度一致）
 
 
 class DiffError(Exception):
     """差分下载过程错误。"""
 
 
-def _http_get(url: str, headers: dict | None = None, timeout: int = 60) -> bytes:
-    """阻塞式 GET，返回响应体。urllib 自动跟随 302 并透传请求头。"""
+def _http_get(url: str, headers: dict | None = None, timeout: int = 60,
+              progress_cb=None) -> bytes:
+    """阻塞式 GET，返回响应体。urllib 自动跟随 302 并透传请求头。
+
+    Args:
+        progress_cb: 可选回调 ``progress_cb(received)``，在读取过程中逐块调用，
+            received 为本次请求累计已读字节（含成员 local header 等前缀字节）。
+            必须分块读：单个成员（如约 148 MB 的引导 EXE）占整包九成以上体积，
+            用 resp.read() 一次读完会导致该成员传输期间一个进度都发不出去。
+    """
     req = urllib.request.Request(url, headers=headers or {})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+        if progress_cb is None:
+            return resp.read()
+        buf = bytearray()
+        received = 0
+        while True:
+            chunk = resp.read(_CHUNK_SIZE)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            received += len(chunk)
+            progress_cb(received)
+        return bytes(buf)
 
 
 def _extract_member_bytes(zip_data_head: bytes, zoff: int, zsize: int) -> bytes:
@@ -84,13 +105,18 @@ def _extract_member_bytes(zip_data_head: bytes, zoff: int, zsize: int) -> bytes:
     raise DiffError(f"不支持的压缩方法: {method}")
 
 
-def _download_member(url: str, entry: dict, timeout: int = 60) -> bytes:
-    """Range 下载单个成员并还原内容。"""
+def _download_member(url: str, entry: dict, timeout: int = 60,
+                     progress_cb=None) -> bytes:
+    """Range 下载单个成员并还原内容。
+
+    progress_cb 透传给 _http_get，用于在成员传输过程中上报已收字节。
+    """
     zoff = int(entry["zoff"])
     zsize = int(entry["zsize"])
     end = zoff + zsize + _RANGE_MARGIN - 1
     headers = {"User-Agent": _USER_AGENT, "Range": f"bytes={zoff}-{end}"}
-    raw = _http_get(url, headers=headers, timeout=timeout)
+    raw = _http_get(url, headers=headers, timeout=timeout,
+                    progress_cb=progress_cb)
     if len(raw) < zsize:
         raise DiffError(
             f"Range 响应不完整 (期望 ≥{zsize} B, 实得 {len(raw)} B)")
@@ -220,18 +246,48 @@ class DiffDownloadWorker(QThread):
             f.write(data)
 
     def _download_members_by_range(self) -> int:
-        """第 1 级：逐成员 Range 下载。返回成功数，失败抛 DiffError。"""
+        """第 1 级：逐成员 Range 下载。返回成功数，失败抛 DiffError。
+
+        进度在成员传输过程中按块推进：total_bytes 为所有待下载成员的压缩字节
+        总和，done_bytes 为已完成成员，成员内部按本次请求已收字节累加。
+        只在成员完成时发进度，会让占据整包九成体积的成员（引导 EXE ≈ 148 MB）
+        在整个传输期停住 0%，随后一次性跳到它的占比（约 92%）。
+        """
         total = len(self._needed)
         total_bytes = sum(int(e.get("zsize", 0)) for e in self._needed)
         done_bytes = 0
+        last_emit_at = 0.0
+        high_water = 0          # 已上报字节高水位，保证重试时不回退
+
+        def emit_progress(received: int, rel: str, force: bool = False) -> None:
+            nonlocal last_emit_at, high_water
+            now = time.monotonic()
+            if not force and now - last_emit_at < _PROGRESS_INTERVAL:
+                return
+            received = max(high_water, min(received, total_bytes))
+            if received <= high_water and not force:
+                return
+            last_emit_at = now
+            high_water = received
+            self.progress.emit(received, total_bytes, rel)
+
         for i, entry in enumerate(self._needed):
             if self._cancelled:
                 raise DiffError("已取消")
             rel = entry["path"]
+            zsize = int(entry.get("zsize", 0))
+            base = done_bytes
+
+            def on_chunk(recv: int, _base=base, _zsize=zsize, _rel=rel) -> None:
+                # 响应体含 local header 与 _RANGE_MARGIN 余量，按 zsize 截断，
+                # 避免单个成员把总进度顶过 100%
+                emit_progress(_base + min(recv, _zsize), _rel)
+
             last_err: Exception | None = None
             for attempt in range(_MEMBER_RETRIES + 1):
                 try:
-                    data = _download_member(self._zip_url, entry)
+                    data = _download_member(self._zip_url, entry,
+                                            progress_cb=on_chunk)
                     self._save_member(rel, data)
                     last_err = None
                     break
@@ -244,29 +300,41 @@ class DiffDownloadWorker(QThread):
             if last_err is not None:
                 raise DiffError(f"成员 {rel} 重试 {_MEMBER_RETRIES} 次仍失败: "
                                 f"{last_err}")
-            done_bytes += int(entry.get("zsize", 0))
+            done_bytes += zsize
             self.member_done.emit(rel, i + 1, total)
-            self.progress.emit(done_bytes, total_bytes, rel)
+            emit_progress(done_bytes, rel, force=True)   # 末帧不节流
         return total
 
     def _download_members_by_full_zip(self) -> int:
-        """第 2 级兜底：整包下载 ZIP，仍按成员筛提取（exe 未变则不提取）。"""
+        """第 2 级兜底：整包下载 ZIP，仍按成员筛提取（exe 未变则不提取）。
+
+        网络阶段按 received/zip_size 上报真实网络字节（0→100%）。提取阶段是
+        本地解压，没有网络字节可报，只发 member_done；旧实现把单个成员的
+        zsize 当成「累计已收字节」再当 received 抛出，会让进度条被钳在 100%
+        且字节标签显示成 "141 MB/800" 这种无意义值。
+        """
         fallback_path = os.path.join(self._staging_dir, "_full_fallback.zip")
         req = urllib.request.Request(self._zip_url,
                                      headers={"User-Agent": _USER_AGENT})
         total = int(self._manifest.get("zip_size", 0))
         received = 0
+        last_emit_at = 0.0
         with urllib.request.urlopen(req, timeout=120) as resp, \
                 open(fallback_path, "wb") as f:
             while True:
                 if self._cancelled:
                     raise DiffError("已取消")
-                chunk = resp.read(256 * 1024)
+                chunk = resp.read(_CHUNK_SIZE)
                 if not chunk:
                     break
                 f.write(chunk)
                 received += len(chunk)
-                self.progress.emit(received, total, "(整包下载)")
+                now = time.monotonic()
+                if now - last_emit_at >= _PROGRESS_INTERVAL:
+                    last_emit_at = now
+                    self.progress.emit(received, total, "(整包下载)")
+        # 末帧：保证 100% 与最终字节数送达
+        self.progress.emit(received, total, "(整包下载)")
 
         total = len(self._needed)
         import zipfile
@@ -279,7 +347,6 @@ class DiffDownloadWorker(QThread):
                     data = src.read()
                 self._save_member(rel, data)
                 self.member_done.emit(rel, i + 1, total)
-                self.progress.emit(int(entry.get("zsize", 0)), total, rel)
         try:
             os.remove(fallback_path)
         except OSError:
