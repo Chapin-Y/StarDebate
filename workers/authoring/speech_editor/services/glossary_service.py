@@ -24,6 +24,51 @@ if TYPE_CHECKING:  # 避免与 manager 形成运行时循环 import
     from ..speech_editor_manager import SpeechEditorManager as _HostCls
 
 
+def source_key(source: dict):
+    """来源去重键：同类型 + 同一标识即视为同一条来源。
+
+    合并新增与解除绑定必须用同一口径，否则会出现“解除了但下次又算作新来源”
+    或“重复绑定”的错位。类型未知时返回 None，由调用方跳过。
+    """
+    if not isinstance(source, dict):
+        return None
+    src_type = source.get("type")
+    if src_type == "material":
+        return ("material", source.get("file_path", ""))
+    if src_type == "note":
+        return ("note", str(source.get("note_id", "")))
+    if src_type == "speech":
+        return ("speech", source.get("file_path", ""))
+    return None
+
+
+def merge_sources(existing: list, added: list, removed: list) -> tuple[list, int]:
+    """按 source_key 口径合并“新增”与“解除”，返回 (新列表, 实际解除条数)。
+
+    纯函数，不碰 UI 与持久化，使“解绑后到底写了什么”可被单测直接断言。
+    先解除再新增：同一轮里先解后重绑（用户改主意）不会产生重复项。
+    """
+    current = [s for s in (existing or []) if isinstance(s, dict)]
+
+    removed_count = 0
+    if removed:
+        removed_keys = {
+            key for key in (source_key(s) for s in removed) if key is not None
+        }
+        kept = [s for s in current if source_key(s) not in removed_keys]
+        removed_count = len(current) - len(kept)
+        current = kept
+
+    keys = {key for key in (source_key(s) for s in current) if key is not None}
+    for source in added or []:
+        key = source_key(source)
+        if key is None or key in keys:
+            continue
+        current.append(source)
+        keys.add(key)
+    return current, removed_count
+
+
 class GlossaryService:
     """SpeechEditorManager 的 _glossary 职责簇。"""
 
@@ -230,7 +275,12 @@ class GlossaryService:
             entry = {"explanation": entry, "sources": []}
             custom_glossary[word] = entry
 
-        dlg = BindSourceDialog(word, self._host._mw, self._host._mw)
+        dlg = BindSourceDialog(
+            word,
+            self._host._mw,
+            self._host._mw,
+            bound_sources=entry.get("sources", []),
+        )
         if dlg.exec_() == QDialog.Accepted:
             result = dlg.get_result()
             # 合并解释
@@ -239,34 +289,19 @@ class GlossaryService:
                     entry["explanation"] = result["explanation"]
                 else:
                     entry["explanation"] = result["explanation"]
-            # 合并来源（去重）
-            existing_sources = entry.get("sources", [])
-            existing_keys = set()
-            for s in existing_sources:
-                if s["type"] == "material":
-                    existing_keys.add(("material", s.get("file_path", "")))
-                elif s["type"] == "note":
-                    existing_keys.add(("note", str(s.get("note_id", ""))))
-                elif s["type"] == "speech":
-                    existing_keys.add(("speech", s.get("file_path", "")))
-            for new_src in result.get("sources", []):
-                if new_src["type"] == "material":
-                    key = ("material", new_src.get("file_path", ""))
-                elif new_src["type"] == "note":
-                    key = ("note", str(new_src.get("note_id", "")))
-                elif new_src["type"] == "speech":
-                    key = ("speech", new_src.get("file_path", ""))
-                else:
-                    continue
-                if key not in existing_keys:
-                    existing_sources.append(new_src)
-                    existing_keys.add(key)
-            entry["sources"] = existing_sources
+
+            # 来源合并与解除统一走 merge_sources（source_key 口径）
+            entry["sources"], removed_count = merge_sources(
+                entry.get("sources", []),
+                result.get("sources", []),
+                result.get("removed_sources") or [],
+            )
 
             self._apply_glossary_highlights(self._host._editor)
-            self._host._mw._update_status(
-                f"已为「{word}」绑定 {len(existing_sources)} 个来源"
-            )
+            message = f"已为「{word}」绑定 {len(entry['sources'])} 个来源"
+            if removed_count:
+                message += f"，解除 {removed_count} 个"
+            self._host._mw._update_status(message)
 
     def _build_bound_terms_cache(self, side: str) -> list[tuple]:
         """构建索引词位置缓存，供 SpeechEditor.paintEvent 使用

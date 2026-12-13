@@ -21,6 +21,7 @@ from PyQt5.QtGui import QFont, QPixmap, QPainter
 from PyQt5.QtSvg import QSvgRenderer
 
 from components.theme.theme_colors import tc
+from components.widgets.elided_label import ElidedLabel
 from components.widgets.star_button import StarButton
 from components.widgets.title_bar import TitleBar
 from components.graphics.svg_renderer import SvgRenderer
@@ -204,6 +205,122 @@ class _SourceGroup(QWidget):
         return selected
 
 
+class _BoundSourcesSection(QFrame):
+    """已绑定来源（只读）+ 逐条解除。
+
+    设计稿 D 区：标题「已绑定来源 (N)」、行高 36、右侧 80×28「解除」。
+    解除不即时落盘，而是记在 ``_removed`` 里由 ``get_result()`` 交出，
+    保证用户在取消对话框时不会误删已绑定关系。
+    """
+
+    _ROW_HEIGHT = 36
+    _BTN_SIZE = (80, 28)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._sources: list[dict] = []
+        self._removed: list[dict] = []
+        self.setStyleSheet("background: transparent; border: none;")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self._title = QLabel()
+        self._title.setFont(QFont("Microsoft YaHei", 10, QFont.Bold))
+        self._title.setStyleSheet(
+            f"color: {tc('muted')}; border: none; background: transparent;"
+        )
+        layout.addWidget(self._title)
+
+        self._box = QFrame()
+        self._box.setObjectName("boundSourceBox")
+        self._box.setStyleSheet(
+            f"#boundSourceBox {{ border: 1px solid {tc('border')};"
+            " border-radius: 6px; background: transparent; }"
+        )
+        self._rows_layout = QVBoxLayout(self._box)
+        self._rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._rows_layout.setSpacing(0)
+        layout.addWidget(self._box)
+
+        self.setVisible(False)
+
+    # ── 对外 ──
+    def set_sources(self, sources: list):
+        self._sources = [s for s in (sources or []) if isinstance(s, dict)]
+        self._removed = []
+        self._rebuild()
+
+    def removed_sources(self) -> list[dict]:
+        return list(self._removed)
+
+    # ── 内部 ──
+    def _rebuild(self):
+        while self._rows_layout.count():
+            item = self._rows_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                # removeWidget 不销毁，必须显式断父子再 deleteLater
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+
+        self.setVisible(bool(self._sources))
+        self._title.setText(f"已绑定来源 ({len(self._sources)})")
+        for index, source in enumerate(list(self._sources)):
+            self._rows_layout.addWidget(
+                self._build_row(source, index == len(self._sources) - 1)
+            )
+
+    def _build_row(self, source: dict, is_last: bool) -> QFrame:
+        row = QFrame()
+        row.setFixedHeight(self._ROW_HEIGHT)
+        border = "none" if is_last else f"1px solid {tc('border')}"
+        row.setStyleSheet(
+            "QFrame { border: none; border-bottom: %s; background: transparent; }"
+            % border
+        )
+
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(10, 0, 8, 0)
+        layout.setSpacing(8)
+
+        src_type = source.get("type", "")
+        icon_name = {
+            "material": "material_pool.svg",
+            "note": "note.svg",
+            "speech": "form.svg",
+        }.get(src_type, "index.svg")
+        layout.addWidget(_make_icon_label(icon_name, 16))
+
+        label = ElidedLabel()
+        label.setFont(QFont("Microsoft YaHei", 10))
+        label.setStyleSheet(
+            f"color: {tc('text')}; background: transparent; border: none;"
+        )
+        prefix = {"material": "资料", "note": "便签", "speech": "资料稿"}.get(
+            src_type, "来源"
+        )
+        title = source.get("title") or source.get("file_path") or "（未命名）"
+        label.setFullText(f"{prefix} · {title}")
+        layout.addWidget(label, 1)
+
+        btn = StarButton("解除", ratio_h=0.7, text_align=Qt.AlignCenter)
+        btn.setFixedSize(*self._BTN_SIZE)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.clicked.connect(lambda _=False, s=source: self._remove(s))
+        layout.addWidget(btn)
+        return row
+
+    def _remove(self, source: dict):
+        for index, existing in enumerate(self._sources):
+            if existing is source:
+                self._removed.append(self._sources.pop(index))
+                break
+        self._rebuild()
+
+
 class BindSourceDialog(QDialog):
     """来源绑定弹窗
 
@@ -218,14 +335,16 @@ class BindSourceDialog(QDialog):
         }
     """
 
-    def __init__(self, term: str, mw, parent=None):
+    def __init__(self, term: str, mw, parent=None, bound_sources: list | None = None):
         """Args:
             term: 当前选中的文字
             mw: StarDebateWindow 主窗口实例
+            bound_sources: 该词已绑定的来源（来自 custom_glossary[word]["sources"]）
         """
         super().__init__(parent)
         self._term = term
         self._mw = mw
+        self._bound_sources = list(bound_sources or [])
         self._speech_items: list[dict] = []  # 资料稿条目缓存
 
         self.setWindowTitle(f"为「{term}」添加来源绑定")
@@ -340,6 +459,11 @@ class BindSourceDialog(QDialog):
         btn_clear.clicked.connect(lambda: self._search_input.clear())
         search_layout.addWidget(btn_clear)
         content_layout.addLayout(search_layout)
+
+        # 已绑定来源（设计稿 D 区：插在可选来源之上）
+        self._bound_section = _BoundSourcesSection()
+        self._bound_section.set_sources(self._bound_sources)
+        content_layout.addWidget(self._bound_section)
 
         # 资料分组
         self._material_group = _SourceGroup(
@@ -593,4 +717,5 @@ class BindSourceDialog(QDialog):
         return {
             "explanation": explanation,
             "sources": sources,
+            "removed_sources": self._bound_section.removed_sources(),
         }

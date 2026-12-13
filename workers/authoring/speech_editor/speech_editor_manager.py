@@ -21,13 +21,14 @@ import os
 from PyQt5.QtWidgets import (
     QUndoStack,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QMenu, QDialog, QTextBrowser, QFrame,
+    QDialog, QTextBrowser, QFrame, QApplication,
 )
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QFontInfo
 
 from components.dialogs.popup_dialog import CustomDialog
 from components.theme.theme_colors import tc
+from components.widgets.context_menu import MenuItem, sep, show_menu
 from components.widgets.star_button import StarButton
 from components.widgets.title_bar import TitleBar
 from components.undo.undo_commands import TextEditCommandMerger
@@ -47,6 +48,10 @@ from .services.keyword_service import KeywordService
 from .services.speech_io_service import SpeechIOService
 from .services.hover_card_service import HoverCardService
 from .services.glossary_service import GlossaryService
+
+# 自定义索引词的长度口径：右键菜单取词、建索引、AI 扩写引用统一走此常量。
+# 历史上 20 / 30 / 50 三套阈值并存，导致同一段文字在不同入口被截成不同长度。
+MAX_TERM_LEN = 20
 
 
 
@@ -873,95 +878,153 @@ class SpeechEditorManager:
         )
 
     def _on_speech_context_menu(self, pos, side: str):
-        """编辑一辩稿时的右键菜单，支持添加/编辑/删除自定义词汇索引和来源绑定"""
+        """编辑一辩稿时的右键菜单。
+
+        结构（对齐 menu_spec.html 完整态）：
+            编辑动作 | 词汇索引（仅命中词） | AI 扩写（仅有选中） | 管理索引
+
+        修复项：
+            1. 右键点在未选中处时先把光标移过去，否则粘贴会落到旧光标位置；
+            2. 去掉了重复的“已有索引”禁用行与重复的绑定项，来源数内联进标签；
+            3. 词长阈值统一到 ``MAX_TERM_LEN``（原为 20/30/50 三套并存）；
+            4. 菜单载体改为 ``components.widgets.context_menu``，不再用无样式的 QMenu。
+        """
         edit = self._editor
+        if edit is None:
+            return
         custom_glossary = (
             self.custom_glossary_pro if side == "pro" else self.custom_glossary_con
         )
 
-        menu = QMenu(self._mw)
-        menu.setObjectName("speechContextMenu")
+        cursor = edit.textCursor()
+        if not cursor.hasSelection():
+            # Qt 原生右键会移动光标，自定义菜单必须自己补上
+            cursor_at = edit.cursorForPosition(pos)
+            edit.setTextCursor(cursor_at)
+        selected_text = cursor.selectedText().strip()
 
-        selected_text = edit.textCursor().selectedText().strip()
         if selected_text:
-            word = selected_text[:20].strip()
+            word = selected_text[:MAX_TERM_LEN].strip()
         else:
-            cursor = edit.cursorForPosition(pos)
-            text_pos = cursor.position()
-            word, _, _ = self._get_word_under_cursor(edit, text_pos)
-            word = word.strip()
+            word, _, _ = self._get_word_under_cursor(edit, edit.textCursor().position())
+            word = (word or "").strip()
+        has_word = 1 <= len(word) <= MAX_TERM_LEN
 
-        if word and 1 <= len(word) <= 20:
-            if word in custom_glossary:
-                act_label = menu.addAction(f"「{word}」已有索引")
-                act_label.setEnabled(False)
+        items = self._build_edit_menu_items(edit)
 
-                # 来源绑定（新增）
-                entry = custom_glossary[word]
+        if has_word:
+            items.append(sep())
+            entry = custom_glossary.get(word)
+            if entry is None:
+                items.append(
+                    MenuItem(
+                        "绑定资料/便签作为来源…",
+                        icon="link.svg",
+                        tooltip=f"为「{word}」创建索引并绑定资料或便签",
+                        on_click=lambda w=word, s=side: self._bind_source_for_term(w, s),
+                    )
+                )
+            else:
                 source_count = 0
                 if isinstance(entry, dict):
                     source_count = len(entry.get("sources", []))
-                action_bind = menu.addAction(
-                    f"绑定资料/便签" +
-                    (f"（{source_count} 个来源）" if source_count else "")
+                bind_label = (
+                    f"绑定资料/便签（{source_count} 个来源）…"
+                    if source_count
+                    else "绑定资料/便签…"
                 )
-                action_bind.triggered.connect(
-                    lambda: self._bind_source_for_term(word, side)
+                items.append(
+                    MenuItem(
+                        bind_label,
+                        icon="link.svg",
+                        tooltip=f"为「{word}」增加资料或便签来源",
+                        on_click=lambda w=word, s=side: self._bind_source_for_term(w, s),
+                    )
+                )
+                delete_tip = f"删除「{word}」的自定义索引"
+                if source_count:
+                    delete_tip += f"，同时解除 {source_count} 个来源绑定"
+                items.append(
+                    MenuItem(
+                        "删除索引",
+                        icon="trash.svg",
+                        tooltip=delete_tip,
+                        on_click=lambda w=word, s=side: self._delete_custom_glossary(w, s),
+                    )
                 )
 
-                # action_edit = menu.addAction(f"✏️ 编辑索引")
-                # action_edit.triggered.connect(
-                #     lambda: self._edit_custom_glossary(word, side)
-                # )
-
-                action_del = menu.addAction(f"删除索引")
-                action_del.triggered.connect(
-                    lambda: self._delete_custom_glossary(word, side)
-                )
-            # else:
-                # action_add = menu.addAction(f"为「{word}」添加索引(暂时关闭)")
-                # action_add.triggered.connect(
-                #     lambda: self._add_custom_glossary(word, side)
-                # )
-
-        menu.addSeparator()
-
-        if word and 1 <= len(word) <= 20:
-            # 即使不是已有的索引词也允许绑定来源（自动创建索引）
-            action_bind_new = menu.addAction(f"为「{word}」绑定资料/便签作为来源")
-            action_bind_new.triggered.connect(
-                lambda: self._bind_source_for_term(word, side)
-            )
-
-        if selected_text and len(selected_text) > 20:
-            # action_add_sel = menu.addAction(f"为选中文本添加自定义索引")
-            # action_add_sel.triggered.connect(
-            #     lambda: self._add_custom_glossary(selected_text[:30], side)
-            # )
-            # 对长选中文本也允许绑定
-            sel_word = selected_text[:30].strip()
-            action_bind_sel = menu.addAction(f"为选中文本绑定来源")
-            action_bind_sel.triggered.connect(
-                lambda: self._bind_source_for_term(sel_word, side)
-            )
-
-        total = len(custom_glossary)
-        action_manage = menu.addAction(f"管理自定义索引（共 {total} 条）")
-        action_manage.triggered.connect(lambda: self._manage_custom_glossary(side))
-
-        # AI扩写
-        menu.addSeparator()
         if selected_text:
-            expand_keyword = selected_text[:50].strip()
-            action_expand = menu.addAction(f"AI扩写「{expand_keyword}」")
-            action_expand.triggered.connect(
-                lambda: self._mw._on_ai_expand_request(edit, side, selected_text)
+            items.append(sep())
+            items.append(
+                MenuItem(
+                    f"AI 扩写「{selected_text}」",
+                    icon="analysis.svg",
+                    # 标签会被底座末尾省略，全文（含超长选区）靠 tooltip 兜
+                    tooltip=f"AI 扩写选中文本（{len(selected_text)} 字）",
+                    on_click=lambda t=selected_text: self._mw._on_ai_expand_request(
+                        edit, side, t
+                    ),
+                )
             )
-        else:
-            action_expand = menu.addAction("AI扩写")
-            action_expand.setEnabled(False)
 
-        menu.exec_(edit.viewport().mapToGlobal(pos))
+        items.append(sep())
+        items.append(
+            MenuItem(
+                f"管理自定义索引（共 {len(custom_glossary)} 条）",
+                icon="definition.svg",
+                on_click=lambda s=side: self._manage_custom_glossary(s),
+            )
+        )
+
+        show_menu(edit.viewport(), pos, items)
+
+    @staticmethod
+    def _build_edit_menu_items(edit) -> list:
+        """剪切/复制/粘贴/撤销/全选——补回被 CustomContextMenu 顶掉的编辑动作。"""
+        read_only = edit.isReadOnly()
+        has_selection = edit.textCursor().hasSelection()
+        clipboard_has_text = bool(QApplication.clipboard().text())
+        has_text = bool(edit.toPlainText())
+        can_undo = edit.document().isUndoAvailable()
+
+        return [
+            MenuItem(
+                "剪切",
+                icon="cut.svg",
+                shortcut="Ctrl+X",
+                enabled=has_selection and not read_only,
+                on_click=edit.cut,
+            ),
+            MenuItem(
+                "复制",
+                icon="copy.svg",
+                shortcut="Ctrl+C",
+                enabled=has_selection,
+                on_click=edit.copy,
+            ),
+            MenuItem(
+                "粘贴",
+                icon="paste.svg",
+                shortcut="Ctrl+V",
+                enabled=clipboard_has_text and not read_only,
+                on_click=edit.paste,
+            ),
+            sep(),
+            MenuItem(
+                "撤销",
+                icon="undo.svg",
+                shortcut="Ctrl+Z",
+                enabled=can_undo,
+                on_click=edit.undo,
+            ),
+            MenuItem(
+                "全选",
+                icon="select_all.svg",
+                shortcut="Ctrl+A",
+                enabled=has_text,
+                on_click=edit.selectAll,
+            ),
+        ]
 
     def _get_word_under_cursor(self, edit, pos: int) -> tuple:
         return self._glossary._get_word_under_cursor(edit, pos)

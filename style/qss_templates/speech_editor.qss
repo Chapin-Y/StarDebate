@@ -20,33 +20,11 @@
     border: none;
 }
 
-/* 一辩稿右键菜单 */
-#speechContextMenu {
-    background-color: @surface@;
-    border: 1px solid @border@;
-    border-radius: 6px;
-    padding: 6px;
-}
-
-#speechContextMenu::item {
-    padding: 8px 24px;
-    border-radius: 6px;
-    color: @text@;
-}
-
-#speechContextMenu::item:selected {
-    background-color: @overlay@;
-}
-
-#speechContextMenu::item:disabled {
-    color: @accent_blue_alt@;
-}
-
-#speechContextMenu::separator {
-    height: 1px;
-    background: @border@;
-    margin: 4px 8px;
-}
+/* 一辩稿右键菜单
+   已迁至 components/widgets/context_menu.py（自绘 RoundMenu，不读本文件）。
+   本模板被登记为 speechPage 子树的延迟样式，而菜单是挂主窗口下的独立 popup，
+   命中不了 #speechContextMenu —— 这正是旧菜单在深色主题下退回浅色 palette 的根因。
+   菜单外观改由 context_menu.menu_qss() + 自绘委托提供，勿在此恢复。 */
 
 
 /* 一辩稿编辑器主体 — Notion 深色 */
