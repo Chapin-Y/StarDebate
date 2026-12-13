@@ -23,33 +23,58 @@ from PyQt5.QtGui import QTextCursor
 class TextEditCommand(QUndoCommand):
     """封装文本编辑操作，支持 undo/redo。
 
-    保存编辑前的旧文本和编辑后的新文本，
-    撤销时恢复旧文本，重做时设置新文本。
+    保存编辑前的旧文本和编辑后的新文本，撤销时恢复旧文本，重做时设置新文本。
+
+    ⚠️ ``QUndoStack.push()`` 会**立刻调用一次 redo()**，但此刻文档已经是
+    new_text。旧实现在 redo 里无条件 ``setPlainText(new_text)`` +
+    ``movePosition(End)``，于是每次停止输入 500ms（合并定时器到点）就会：
+    全文被重写一遍（高亮/选区/滚动位置全丢）、光标被丢到文档末尾。
+    因此首次 redo 必须跳过（``applied=True``），只有用户真正重做时才重放。
     """
 
-    def __init__(self, editor, old_text, new_text, description="输入文字"):
+    def __init__(self, editor, old_text, new_text, description="输入文字",
+                 old_pos=None, new_pos=None, applied=True, merger=None):
         super().__init__(description)
         self._editor = editor
         self._old_text = old_text
         self._new_text = new_text
+        self._old_pos = old_pos
+        self._new_pos = new_pos
+        self._applied = applied
+        self._merger = merger
 
     def undo(self):
         """撤销：恢复旧文本。"""
-        if self._editor is None:
-            return
-        self._editor.setPlainText(self._old_text)
-        cursor = self._editor.textCursor()
-        cursor.movePosition(QTextCursor.End)
-        self._editor.setTextCursor(cursor)
+        self._apply(self._old_text, self._old_pos)
 
     def redo(self):
         """重做：设置新文本。"""
+        # 合并器推入时文档已是 new_text，再重放一遍只会把光标扔到末尾。
+        if self._applied:
+            self._applied = False
+            return
+        self._apply(self._new_text, self._new_pos)
+
+    def _apply(self, text, pos):
+        """把编辑器恢复成指定文本与光标位置。"""
         if self._editor is None:
             return
-        self._editor.setPlainText(self._new_text)
-        cursor = self._editor.textCursor()
-        cursor.movePosition(QTextCursor.End)
-        self._editor.setTextCursor(cursor)
+        ctx = self._merger.suspend() if self._merger is not None else None
+        if ctx is not None:
+            ctx.__enter__()
+        try:
+            # 文本已一致就不要再 setPlainText（会清掉用户自己的撤销栈与高亮）。
+            if self._editor.toPlainText() != text:
+                self._editor.setPlainText(text)
+            cursor = self._editor.textCursor()
+            if pos is None:
+                cursor.movePosition(QTextCursor.End)
+            else:
+                cursor.setPosition(max(0, min(int(pos), len(text))))
+            self._editor.setTextCursor(cursor)
+        finally:
+            if ctx is not None:
+                ctx.__exit__(None, None, None)
 
 
 class TextEditCommandMerger(QObject):
@@ -72,6 +97,7 @@ class TextEditCommandMerger(QObject):
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._push_command)
         self._old_text = ""
+        self._old_pos = None
         self._active = False
         self._suspend_count = 0
 
@@ -81,6 +107,7 @@ class TextEditCommandMerger(QObject):
             return
         self._active = True
         self._old_text = self._editor.toPlainText()
+        self._old_pos = self._editor.textCursor().position()
         self._editor.textChanged.connect(self._on_text_changed)
 
     def stop(self):
@@ -95,7 +122,12 @@ class TextEditCommandMerger(QObject):
             pass
         current = self._editor.toPlainText()
         if current != self._old_text:
-            cmd = TextEditCommand(self._editor, self._old_text, current)
+            cmd = TextEditCommand(
+                self._editor, self._old_text, current,
+                old_pos=self._old_pos,
+                new_pos=self._editor.textCursor().position(),
+                applied=True, merger=self,
+            )
             self._undo_stack.push(cmd)
 
     def suspend(self):
@@ -126,9 +158,17 @@ class TextEditCommandMerger(QObject):
             return
         new_text = self._editor.toPlainText()
         if new_text != self._old_text:
-            cmd = TextEditCommand(self._editor, self._old_text, new_text)
+            # applied=True：文档已是 new_text，push() 触发的首次 redo 不得重放，
+            # 否则全文被 setPlainText 重写、光标被丢到末尾（见 TextEditCommand）。
+            cmd = TextEditCommand(
+                self._editor, self._old_text, new_text,
+                old_pos=self._old_pos,
+                new_pos=self._editor.textCursor().position(),
+                applied=True, merger=self,
+            )
             self._undo_stack.push(cmd)
             self._old_text = new_text
+            self._old_pos = self._editor.textCursor().position()
 
     def __del__(self):
         self.stop()
@@ -158,6 +198,7 @@ class _MergerSuspend:
         # 重新同步锚点：suspend 期间的 setPlainText 不应进入 undo 栈
         if self._merger._active and self._merger._suspend_count == 0:
             self._merger._old_text = self._merger._editor.toPlainText()
+            self._merger._old_pos = self._merger._editor.textCursor().position()
         return False
 
 

@@ -1,12 +1,203 @@
-/* ============================================
-   一辩稿编辑器 — Notion 深色主题
-   ============================================ */
+/* ============================================================
+   一辩稿编辑器 — 稿纸流（设计稿 A 版）
+   行高基准：Row A 30 / B 30 / C 40 / D min400 / E 40 / F 32
+   所有颜色走 theme.json 占位符（@name@ 形式），禁止硬编码 hex。
+   字号统一走 pt 层级（正文 11.5pt / 次要 10pt / 提示 11pt）：
+   早期这里写死 11px，在全局 11pt 的体系里小了一大截，看不清。
+   ============================================================ */
 
 #speechPage {
     background-color: @base@;
 }
 
-/* 立场标签 */
+/* ── Row A：保存状态 chip（三态）────────────────────────── */
+#speechSaveChip {
+    border: 1px solid @border@;
+    border-radius: 12px;
+    background: transparent;
+    color: @subtext@;
+    font-size: 10pt;
+}
+
+#speechSaveChip[state="unsaved"] {
+    color: @accent_yellow@;
+    border-color: @accent_yellow@;
+}
+
+#speechSaveChip[state="saved"] {
+    color: @accent_green@;
+    border-color: @accent_green@;
+}
+
+/* ── Row B：立场 + HUD ───────────────────────────────── */
+#speechSideDot {
+    border-radius: 4px;
+    background-color: @accent_green@;
+}
+
+#speechSideDot[side="con"] {
+    background-color: @accent_red@;
+}
+
+#speechDocTitle {
+    font-size: 12pt;
+    font-weight: bold;
+    color: @text@;
+    background: transparent;
+    border: none;
+}
+
+/* 字体基线：全页文字统一走主界面字体（main.qss 的 QWidget 规则为
+   "HarmonyOS Sans SC"）。此前 HUD / 计数类写死 Cascadia Code 等宽字体，
+   与 chip、按钮、正文混在一起像三个系统，故此处显式与主界面对齐。
+   ⚠️ Qt 的 QSS font-family 不向子控件继承，但这些控件都有 objectName 规则，
+   直接写在本规则里即可命中，不依赖继承。 */
+#speechDocStats {
+    color: @subtext@;
+    font-family: "HarmonyOS Sans SC";
+    font-size: 10pt;
+    background: transparent;
+    border: none;
+}
+
+/* ── Row C：未加标题提示条 ───────────────────────────── */
+#speechNotice {
+    background-color: @surface@;
+    border: none;
+    border-left: 3px solid @accent_yellow@;
+    border-radius: 4px;
+}
+
+#speechNoticeText {
+    color: @text@;
+    font-size: 11pt;
+    background: transparent;
+}
+
+/* ── Row D：稿纸编辑区 ───────────────────────────────── */
+#speechEditor {
+    background-color: @base@;
+    color: @text@;
+    font-family: "HarmonyOS Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 11.5pt;
+    border: 1px solid @border@;
+    border-radius: 4px;
+    padding: 0px;
+    selection-background-color: @selected_bg@;
+    selection-color: @text@;
+}
+
+#speechEditor:focus {
+    border: 1px solid @border@;
+}
+
+#speechEditor QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 0;
+    border: none;
+}
+
+#speechEditor QScrollBar::handle:vertical {
+    background: @border@;
+    border-radius: 4px;
+    min-height: 28px;
+}
+
+#speechEditor QScrollBar::handle:vertical:hover {
+    background: @overlay@;
+}
+
+#speechEditor QScrollBar::add-line:vertical,
+#speechEditor QScrollBar::sub-line:vertical {
+    height: 0;
+    background: transparent;
+}
+
+#speechEditor QScrollBar::add-page:vertical,
+#speechEditor QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+
+#speechGutter {
+    background-color: @base@;
+    border: none;
+}
+
+/* ── Row E：查找栏 ───────────────────────────────────── */
+#speechFindBar {
+    background: transparent;
+    border: none;
+    border-top: 1px solid @border@;
+}
+
+#speechFindInput {
+    background-color: @base@;
+    color: @text@;
+    border: 1px solid @border@;
+    border-radius: 4px;
+    padding: 0 10px;
+    font-size: 10pt;
+}
+
+#speechFindInput:focus {
+    border: 1px solid @accent@;
+}
+
+#speechFindCount {
+    color: @subtext@;
+    font-family: "HarmonyOS Sans SC";
+    font-size: 10pt;
+    background: transparent;
+}
+
+#speechFindScope {
+    color: @subtext@;
+    font-size: 10pt;
+    background: transparent;
+    spacing: 6px;
+}
+
+#speechFindScope::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid @border@;
+    border-radius: 3px;
+    background-color: @base@;
+}
+
+#speechFindScope::indicator:checked {
+    background-color: @accent@;
+    border-color: @accent@;
+}
+
+/* ── Row F：作用域分段控件 ───────────────────────────── */
+#speechScopeSeg {
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 5px;
+}
+
+#speechScopeBtn {
+    background: transparent;
+    border: none;
+    border-radius: 3px;
+}
+
+#speechScopeCount {
+    color: @subtext@;
+    font-family: "HarmonyOS Sans SC";
+    font-size: 10pt;
+    background: transparent;
+}
+
+/* ── 空状态 ─────────────────────────────────────────── */
+#speechEmptyLabel {
+    color: @subtext@;
+    background: transparent;
+}
+
+/* 旧的立场标签（兼容保留：若仍有旧布局引用）*/
 #speechSideLabel {
     font-size: 16px;
     font-weight: bold;
@@ -14,38 +205,5 @@
     border: none;
 }
 
-/* 工具栏按钮行 */
-#speechToolbar {
-    background-color: transparent;
-    border: none;
-}
-
 /* 一辩稿右键菜单
-   已迁至 components/widgets/context_menu.py（自绘 RoundMenu，不读本文件）。
-   本模板被登记为 speechPage 子树的延迟样式，而菜单是挂主窗口下的独立 popup，
-   命中不了 #speechContextMenu —— 这正是旧菜单在深色主题下退回浅色 palette 的根因。
-   菜单外观改由 context_menu.menu_qss() + 自绘委托提供，勿在此恢复。 */
-
-
-/* 一辩稿编辑器主体 — Notion 深色 */
-#speechEditor {
-    background-color: @base@;
-    color: @text@;
-    border: 1px solid @border@;
-    border-radius: 6px;
-    padding: 10px;
-    selection-background-color: @accent_blue@;
-    selection-color: @white@;
-}
-#speechEditor:focus {
-    border: 1px solid @accent_blue@;
-}
-
-/* 字数统计 */
-#speechEditorWordCount {
-    font-family: "Cascadia Code", "Consolas", monospace;
-    color: #9399B2;
-    background: transparent;
-    border: none;
-}
-
+   已迁至 components/widgets/context_menu.py（自绘 RoundMenu，不读本文件）。 */

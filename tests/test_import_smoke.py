@@ -11,19 +11,6 @@ import pytest
 pytestmark = pytest.mark.qt
 
 
-def test_paragraph_manager_imports_without_qt():
-    """paragraph_manager 必须是纯 Python（无 Qt 依赖），否则无法离线单测。"""
-    import workers.authoring.speech_editor.paragraph_manager as pm
-
-    source = open(pm.__file__, "r", encoding="utf-8").read()
-    assert "PyQt5" not in source, "paragraph_manager 引入了 Qt，破坏可离线测试的前提"
-    assert callable(pm.split_content_to_paragraphs)
-    assert callable(pm.rebuild_content_from_paragraphs)
-    assert callable(pm.get_paragraph_context)
-    assert callable(pm.find_paragraph_by_id)
-    assert callable(pm.update_paragraph_text)
-
-
 def test_speech_editor_manager_imports_offscreen(qapp):
     from workers.authoring.speech_editor.speech_editor_manager import SpeechEditorManager
 
@@ -44,7 +31,6 @@ def test_manager_constructs_with_fake_mw(qapp):
     assert mgr.get_current_side() == "pro"
     assert mgr.get_paragraphs("pro") == []
     assert mgr.get_paragraphs("con") == []
-    assert mgr.keywords_pro == [] and mgr.keywords_con == []
     assert mgr.custom_glossary_pro == {} and mgr.custom_glossary_con == {}
     assert mgr._undo_stack is not None and mgr._undo_stack.count() == 0
 
@@ -58,13 +44,14 @@ def test_manager_side_label_matches_harness(qapp):
         assert SpeechEditorManager._side_label(side) == side_label(side)
 
 
-def test_debate_claw_import_path_still_resolves(qapp):
-    """plugins/debate_claw 依赖的模块路径必须保持可导入（对外契约）。"""
+def test_legacy_modules_are_gone(qapp):
+    """v6.9.0 起旧段落模型与关键词服务已彻底删除，导入必须失败。"""
     import importlib
 
-    mod = importlib.import_module("workers.authoring.speech_editor.paragraph_manager")
-    # debate_claw L1535 用的是整模块引用，L1436 用的是 from-import 单个函数
-    assert hasattr(mod, "find_paragraph_by_id")
-    assert hasattr(mod, "split_content_to_paragraphs")
-    assert hasattr(mod, "rebuild_content_from_paragraphs")
-    assert hasattr(mod, "get_paragraph_context")
+    for name in (
+        "workers.authoring.speech_editor.paragraph_manager",
+        "workers.authoring.speech_editor.services.keyword_service",
+        "workers.ai.structure.structure_worker",
+    ):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(name)

@@ -158,9 +158,10 @@ def build_manifest(project_dir: str) -> dict:
                 module_entry["issues"] = _record_issues(primary)
             entry["modules"].append(module_entry)
 
-        # framework / structure 内嵌在正方一辩稿中，单独登记为 embedded 模块
+        # framework 内嵌在正方一辩稿中，单独登记为 embedded 模块
+        # （v6.9.0 起结构树已下线为只读大纲，structure_tree 不再落盘）
         speech_pro = speech_path(root, "pro")
-        for module_id, field in (("framework", "framework"), ("structure", "structure_tree")):
+        for module_id, field in (("framework", "framework"),):
             entry["modules"].append({
                 "id": module_id,
                 "path": _rel(project_dir, speech_pro) if speech_pro else "",
@@ -227,7 +228,7 @@ def _record_issues(path: str) -> list[str]:
 def module_index(project_dir: str) -> dict[str, str]:
     """返回 ``{绝对路径: 模块ID}``，供项目树按 manifest 识别文件类型。
 
-    只登记真实文件模块；``framework``/``structure`` 等 embedded 模块跳过，
+    只登记真实文件模块；``framework`` 等 embedded 模块跳过，
     避免它们与宿主一辩稿争抢同一个路径。根文件映射为 ``basic``。
     """
     manifest = read_manifest(project_dir)

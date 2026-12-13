@@ -16,6 +16,7 @@ from workers.platform.common.robust_json import robust_json_parse
 from workers.platform.common.project_files import (
     empty_speech_record,
     ensure_speech_record,
+    speech_path,
     write_project_json,
 )
 
@@ -82,10 +83,14 @@ class FrameworkManager:
     # ── 文件路径辅助 ──
 
     def _get_save_path(self) -> str | None:
-        """获取框架保存路径（存入正方一辩稿文件）"""
+        """获取框架保存路径（存入正方一辩稿文件）
+
+        v6.9.0 起结构树不再持有文件名推导，统一走
+        ``project_files.speech_path``（含附属文件归一化）。
+        """
         try:
-            return self._mw._structure_mgr._get_speech_filename("pro")
-        except RuntimeError:
+            return speech_path(self._mw.current_debate_path, "pro")
+        except (RuntimeError, AttributeError):
             return None
 
     # ════════════════════════════════════════════
@@ -217,7 +222,7 @@ class FrameworkManager:
                     self._next_id = self._canvas._next_id
             except RuntimeError:
                 return  # 画布已销毁，不保存
-            # 一辩稿文件不存在时也必须写入完整五字段，禁止生成只含
+            # 一辩稿文件不存在时也必须写入完整字段，禁止生成只含
             # framework 的空壳文件。
             data = ensure_speech_record(data if file_exists else empty_speech_record())
             data["framework"] = {

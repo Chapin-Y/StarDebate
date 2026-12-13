@@ -71,7 +71,6 @@ MODULE_REGISTRY = {
     "accept_exam_pro":(7,  "正方接质",      "🛡",  "exam"),
     "accept_exam_con":(7,  "反方接质",      "🛡",  "exam"),
     "notes":          (1,  "便签",          "📋", "other"),
-    "structure":      (1,  "结构树",        "🌳", "structure"),
     "training":       (9,  "训练记录",      "🎯", "other"),
 }
 
@@ -124,7 +123,6 @@ class StardebateEditorManager:
                 - _cross_mgr (CrossExaminationManager)
                 - _accept_mgr (AcceptExaminationManager)
                 - _train_mgr (TrainingManager)
-                - _structure_mgr (StructureTreeManager)
         """
         self._mw = mw
         self._compiler = StardebateCompiler()
@@ -221,8 +219,13 @@ class StardebateEditorManager:
             }
 
         # 存入内存
+        modules = result["modules"]
+        # v6.9.0：结构树已下线为只读大纲，旧包里的 structure 模块直接丢弃，
+        # 避免重新打包时把双真相数据写回去。
+        if isinstance(modules, dict) and modules.pop("structure", None) is not None:
+            _monitor('variable_watch', 'open_file: 丢弃已下线的 structure 模块')
         self._open_files[file_path] = {
-            "modules": result["modules"],
+            "modules": modules,
             "meta": result["meta"],
             "password": password,
             "dirty_modules": set(),
@@ -370,12 +373,10 @@ class StardebateEditorManager:
                 text = mw._speech_mgr.edit_pro_speech.toPlainText()
                 modules["speech_pro"] = {
                     "content": text,
-                    "keywords": list(mw._speech_mgr.keywords_pro),
                     "custom_glossary": dict(mw._speech_mgr.custom_glossary_pro),
                 }
                 _monitor('variable_watch',
-                         f'collect: speech_pro → {len(text)} chars, '
-                         f'{len(mw._speech_mgr.keywords_pro)} keywords')
+                         f'collect: speech_pro → {len(text)} chars')
         except Exception:
             pass
 
@@ -385,12 +386,10 @@ class StardebateEditorManager:
                 text = mw._speech_mgr.edit_con_speech.toPlainText()
                 modules["speech_con"] = {
                     "content": text,
-                    "keywords": list(mw._speech_mgr.keywords_con),
                     "custom_glossary": dict(mw._speech_mgr.custom_glossary_con),
                 }
                 _monitor('variable_watch',
-                         f'collect: speech_con → {len(text)} chars, '
-                         f'{len(mw._speech_mgr.keywords_con)} keywords')
+                         f'collect: speech_con → {len(text)} chars')
         except Exception:
             pass
 
@@ -739,13 +738,6 @@ class StardebateEditorManager:
                 _monitor('variable_watch', f'open_module_editor: training → centre_stack[9]')
             except Exception:
                 mw.centre_stack.setCurrentIndex(9)
-
-        elif module_id == "structure":
-            try:
-                mw._structure_mgr.load_data(module_data)
-                _monitor('variable_watch', f'open_module_editor: structure → left panel')
-            except Exception:
-                pass
 
         elif module_id == "notes":
             mw.centre_stack.setCurrentIndex(1)

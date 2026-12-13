@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""阶段 1b 行为验证：五个 collaborator 接线正确且经由 manager 的 shim 可完整驱动
+"""阶段 1b 行为验证：四个 collaborator 接线正确且经由 manager 的 shim 可完整驱动
 
 覆盖计划阶段 1 手动回归清单里可自动化的部分（正反方切换、术语表缓存与高亮、
-关键词栏、字数统计、文件路径推导、悬浮卡片构建）。真正的 GUI 交互（弹窗、
-拖拽、AI 调用）不在本文件范围内。
+字数统计、文件路径推导、悬浮卡片构建）。真正的 GUI 交互（弹窗、拖拽、AI 调用）
+不在本文件范围内。
+
+v6.9.0 起关键词职责簇（KeywordService）已整体删除，不再出现在本文件。
 """
 
 import pytest
@@ -25,17 +27,15 @@ def mgr(qapp):
     return m
 
 
-def test_all_five_services_wired(mgr):
-    """五个职责簇都必须实例化，且 host 回指同一个 manager（无状态副本）。"""
+def test_all_services_wired(mgr):
+    """四个职责簇都必须实例化，且 host 回指同一个 manager（无状态副本）。"""
     from workers.authoring.speech_editor.services.glossary_service import GlossaryService
     from workers.authoring.speech_editor.services.hover_card_service import HoverCardService
-    from workers.authoring.speech_editor.services.keyword_service import KeywordService
     from workers.authoring.speech_editor.services.side_switch_service import SideSwitchService
     from workers.authoring.speech_editor.services.speech_io_service import SpeechIOService
 
     expected = {
         "_side_switch": SideSwitchService,
-        "_keyword": KeywordService,
         "_io": SpeechIOService,
         "_hover": HoverCardService,
         "_glossary": GlossaryService,
@@ -45,6 +45,11 @@ def test_all_five_services_wired(mgr):
         assert isinstance(svc, cls), f"{attr} 未实例化为 {cls.__name__}"
         assert svc._host is mgr, f"{attr}._host 未回指 manager"
 
+    # 关键词职责簇已整体下线：不得再有任何残留属性
+    assert not hasattr(mgr, "_keyword")
+    assert not hasattr(mgr, "keywords_pro")
+    assert not hasattr(mgr, "keywords_con")
+
 
 def test_shims_forward_to_services(mgr):
     """manager 上的同名 shim 必须把调用转发到对应 service（不是各自另实现一份）。"""
@@ -53,8 +58,6 @@ def test_shims_forward_to_services(mgr):
     for attr, methods in (
         ("_side_switch", ("_switch_side", "_save_current_and_switch",
                           "get_current_side", "_on_speech_count_update")),
-        ("_keyword", ("init_keyword_flows", "_refresh_keyword_bar", "_add_keyword_dialog",
-                      "_edit_keyword_dialog", "_delete_keyword", "_save_keywords_to_file")),
         ("_io", ("_load_speech_data", "load_speech_from_file", "_on_save_speech",
                  "load_stardebate_data", "get_current_data", "get_speech_filename",
                  "derive_debate_path", "import_speech_writer_text")),
@@ -93,24 +96,28 @@ def test_switch_side_updates_label_and_buttons(mgr):
     mgr._switch_side("con")
 
     assert mgr._current_side == "con"
-    assert mgr._lbl_side.text() == "🔴 反方一辩稿"
-    assert mgr._lbl_word.text() == f"{len('正方一辩稿正文')} 字"
+    assert mgr._lbl_side.text() == "反方一辩稿"
+    assert mgr._side_dot.property("side") == "con"
+    # HUD 改成「本节 … · 全文 N 字 · 约 m:ss」三段式
+    assert "全文" in mgr._lbl_word.text() and "约" in mgr._lbl_word.text()
 
     mgr._switch_side("pro")
     assert mgr._current_side == "pro"
-    assert mgr._lbl_side.text() == "🟢 正方一辩稿"
+    # v6.9.0 稿纸流：立场标题不再带 emoji，改用左侧色点表示正/反
+    assert mgr._lbl_side.text() == "正方一辩稿"
+    assert mgr._side_dot.property("side") == "pro"
 
 
 def test_get_current_data_follows_active_side(mgr):
     """get_current_data 取的是当前活跃侧（回归清单：保存前的数据装配）。"""
     mgr._editor.setPlainText("内容abc")
     mgr.custom_glossary_pro = {"术语": {"explanation": "解释", "sources": []}}
-    mgr.keywords_pro = ["关键词1"]
 
     data = mgr.get_current_data()
     assert data["content"] == "内容abc"
-    assert data["keywords"] == ["关键词1"]
     assert "术语" in data["custom_glossary"]
+    # v6.9.0：keywords / structure_tree / paragraphs 均已停写
+    assert set(data) == {"content", "custom_glossary"}
 
     mgr._current_side = "con"
     assert mgr.get_current_data()["custom_glossary"] == {}
@@ -162,36 +169,6 @@ def test_apply_and_schedule_glossary_highlights(mgr):
     assert mgr._glossary_scan_timer is not None
     assert mgr._glossary_scan_timer.interval() == 800
     assert mgr._glossary_scan_timer.isSingleShot()
-
-
-def test_keyword_bar_refresh_and_delete(mgr, monkeypatch, tmp_path):
-    """关键词栏刷新（UI 已移除 → 空操作不得报错）+ 数据层删除。"""
-    # 删除走 CustomDialog.question 二次确认；offscreen 下真弹窗会永久阻塞，
-    # 必须打桩成「确认」，同时把落盘路径切到 tmp_path 避免写 C:\fake。
-    from components.dialogs.popup_dialog import CustomDialog
-
-    asked = []
-    monkeypatch.setattr(
-        CustomDialog, "question",
-        staticmethod(lambda *a, **k: asked.append(a) or "yes"),
-        raising=False,
-    )
-    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
-
-    mgr.keywords_pro = [{"word": "关键词甲", "note": "A"},
-                        {"word": "关键词乙", "note": "B"}]
-    # _keyword_flow_pro 始终为 None（卡片栏已从编辑器移除），此处必须安全早退
-    assert mgr._keyword_flow_pro is None
-    mgr._refresh_keyword_bar("pro")
-
-    mgr._delete_keyword("pro", 0)
-    assert asked, "删除必须先弹确认"
-    assert [k["word"] for k in mgr.keywords_pro] == ["关键词乙"]
-    # 删除后必须把 keywords 字段落盘（只更新该字段，不动 content）
-    import json
-    saved_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
-    saved = json.loads(saved_path.read_text(encoding="utf-8"))
-    assert [k["word"] for k in saved["keywords"]] == ["关键词乙"]
 
 
 def test_hover_card_created_once_and_hidden(mgr):
@@ -247,7 +224,7 @@ def test_maybe_migrate_glossary_marks_deprecated_flag(mgr, monkeypatch):
 
 
 def test_save_and_reload_roundtrip(mgr, monkeypatch, tmp_path):
-    """回归清单：写稿 → 保存 → 重载，content / paragraphs / 索引 / 关键词 全保留。"""
+    """回归清单：写稿 → 保存 → 重载，content 与索引全保留。"""
     import json
 
     from components.dialogs.popup_dialog import CustomDialog
@@ -260,32 +237,32 @@ def test_save_and_reload_roundtrip(mgr, monkeypatch, tmp_path):
     body = "第一段内容\n\n第二段内容"
     mgr._editor.setPlainText(body)
     mgr.custom_glossary_pro = {"论点": {"explanation": "解释", "sources": []}}
-    mgr.keywords_pro = [{"word": "关键词甲", "note": ""}]
 
     mgr._on_save_speech("pro")
 
     saved_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
     saved = json.loads(saved_path.read_text(encoding="utf-8"))
     assert saved["content"] == body
-    assert saved["paragraphs"], "保存时必须自动段落化"
+    # v2 契约：段落 / 结构树 / 关键词都不再落盘，只存正文 + 索引 + schema_version
+    assert set(saved) == {"schema_version", "content", "custom_glossary"}
+    assert saved["schema_version"] == 2
     assert saved["custom_glossary"]["论点"]["explanation"] == "解释"
-    assert saved["keywords"][0]["word"] == "关键词甲"
 
     # 清空后重载，数据必须从文件回到编辑器与 model
     mgr._editor.clear()
     mgr.custom_glossary_pro = {}
-    mgr.keywords_pro = []
-    mgr.paragraphs_pro = []
     mgr._load_speech_data("pro")
 
     assert mgr._editor.toPlainText() == body
     assert mgr.custom_glossary_pro["论点"]["explanation"] == "解释"
-    assert mgr.keywords_pro[0]["word"] == "关键词甲"
-    assert mgr.paragraphs_pro
+    # 段落由正文实时派生：无标题行时退回「按空行分段 + para_N」（旧插件契约），
+    # 兼容槽位 paragraphs_pro/con 保持恒空
+    assert [p["id"] for p in mgr.get_paragraphs("pro")] == ["para_1", "para_2"]
+    assert mgr.paragraphs_pro == []
 
 
 def test_save_speech_preserves_framework_field(mgr, monkeypatch, tmp_path):
-    """P0：保存一辩稿只更新五个业务字段，不能覆盖思维导图 framework。"""
+    """P0：保存一辩稿只更新业务字段，不能覆盖思维导图 framework。"""
     import json
 
     from components.dialogs.popup_dialog import CustomDialog
@@ -299,10 +276,10 @@ def test_save_speech_preserves_framework_field(mgr, monkeypatch, tmp_path):
     framework = {"nodes": [{"id": 1, "text": "论点"}], "next_id": 2}
     speech_path.write_text(json.dumps({
         "content": "旧正文",
-        "paragraphs": [],
+        "paragraphs": [{"id": "para_1"}],
         "custom_glossary": {},
-        "structure_tree": [],
-        "keywords": [],
+        "structure_tree": [{"name": "旧章节"}],
+        "keywords": [{"word": "旧关键词"}],
         "framework": framework,
         "future_field": {"keep": True},
     }, ensure_ascii=False), encoding="utf-8")
@@ -314,6 +291,9 @@ def test_save_speech_preserves_framework_field(mgr, monkeypatch, tmp_path):
     assert saved["content"] == "新正文"
     assert saved["framework"] == framework, "保存一辩稿把 framework 覆盖掉了"
     assert saved["future_field"] == {"keep": True}, "未知字段应按原样保留"
+    # 已下线的三字段必须被清掉，不能因为「保留未知字段」而复活
+    for legacy_key in ("paragraphs", "structure_tree", "keywords"):
+        assert legacy_key not in saved, f"{legacy_key} 属于已下线链路，不得再落盘"
 
 
 def test_save_speech_text_fallback_keeps_raw_content(mgr, monkeypatch, tmp_path):
@@ -331,44 +311,13 @@ def test_save_speech_text_fallback_keeps_raw_content(mgr, monkeypatch, tmp_path)
     raw = "这是一份纯文本一辩稿"
     speech_path.write_text(raw, encoding="utf-8")
     mgr._editor.clear()
-    mgr.keywords_pro = []
 
     mgr._on_save_speech("pro")
 
     saved = json.loads(speech_path.read_text(encoding="utf-8"))
     assert saved["content"] == raw
-    assert set(saved) == {"content", "paragraphs", "custom_glossary", "structure_tree", "keywords"}
-
-
-def test_keyword_save_on_plain_text_keeps_content(mgr, tmp_path):
-    """P0：关键词保存遇到纯文本一辩稿时，保留正文并重建五字段。"""
-    import json
-
-    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
-    speech_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
-    raw = "纯文本正文"
-    speech_path.write_text(raw, encoding="utf-8")
-    mgr.keywords_pro = [{"word": "关键词", "note": "", "reference": ""}]
-
-    mgr._save_keywords_to_file("pro")
-
-    saved = json.loads(speech_path.read_text(encoding="utf-8"))
-    assert saved["content"] == raw, "关键词保存把纯文本正文覆盖掉了"
-    assert saved["keywords"][0]["word"] == "关键词"
-    assert set(saved) == {"content", "paragraphs", "custom_glossary", "structure_tree", "keywords"}
-
-
-def test_keyword_save_invalid_json_is_cancelled(mgr, tmp_path):
-    """一辩稿是合法 JSON 但不是对象时，关键词保存必须取消，不能覆盖。"""
-    mgr._mw.current_debate_path = str(tmp_path / "debate_20260101_010101.json")
-    speech_path = tmp_path / "debate_20260101_010101_正方一辩稿.json"
-    original = "[1, 2, 3]"
-    speech_path.write_text(original, encoding="utf-8")
-    mgr.keywords_pro = [{"word": "关键词"}]
-
-    mgr._save_keywords_to_file("pro")
-
-    assert speech_path.read_text(encoding="utf-8") == original
+    assert set(saved) == {"schema_version", "content", "custom_glossary"}, \
+        "v2 契约：只保留正文与索引，不再写 paragraphs / structure_tree / keywords"
 
 
 def test_import_speech_writer_text_and_stardebate_payload(mgr, monkeypatch):
@@ -384,15 +333,16 @@ def test_import_speech_writer_text_and_stardebate_payload(mgr, monkeypatch):
     assert mgr._editor.toPlainText() == "新内容"
     assert mgr._current_side == "pro"
 
-    # .stardebate 载入：con 侧数据落到 con 的 model 槽位
+    # .stardebate 载入：con 侧数据落到 con 的 model 槽位；旧包里的 keywords 被忽略
     mgr.load_stardebate_data("con", {
         "content": "反方一辩稿",
         "keywords": [{"word": "反驳", "note": ""}],
         "custom_glossary": {"反例": {"explanation": "E", "sources": []}},
     })
     assert mgr._current_side == "con"
-    assert mgr.keywords_con[0]["word"] == "反驳"
+    assert mgr._editor.toPlainText() == "反方一辩稿"
     assert "反例" in mgr.custom_glossary_con
+    assert not hasattr(mgr, "keywords_con")
 
 
 def test_custom_glossary_delete_data_path(mgr, monkeypatch):
@@ -468,26 +418,42 @@ def test_edit_custom_glossary_updates_explanation(mgr, monkeypatch):
 def test_paragraph_api_for_plugin(mgr):
     """插件集成面：get_paragraphs / get_paragraph_context_text / apply_paragraph_diff。
 
-    这三方法是 plugins/debate_claw 接受 AI diff 的唯一入口，阶段 2 明确要求
-    搬家后行为不变，因此直接对真实 manager 验证「取段落 → 改一段 → 重建全文」。
+    v6.9.0 起段落由正文 ``# 标题`` 行派生（id = 中文标题名），不再落盘 paragraphs，
+    也不再有 para_N / 结构树 slug。这里直接对真实 manager 验证
+    「取段落 → 改一节 → 标题行与其他节原样保留」。
     """
-    from workers.authoring.speech_editor.paragraph_manager import split_content_to_paragraphs
+    mgr._editor.setPlainText("# 开篇立论\n\n第一段\n\n# 结语\n\n第二段")
+    mgr._editor.refresh_outline()
+    mgr._on_outline_changed()
 
-    paras = split_content_to_paragraphs("第一段\n\n第二段", [])
-    mgr.paragraphs_pro = paras
+    paras = mgr.get_paragraphs("pro")
+    assert [p["id"] for p in paras] == ["开篇立论", "结语"]
 
-    assert mgr.get_paragraphs("pro") == paras
     ctx = mgr.get_paragraph_context_text("pro")
-    assert isinstance(ctx, str) and ctx.strip()
+    assert "[开篇立论]" in ctx
+    assert "第一段" not in ctx
 
-    target_id = paras[0]["id"]
-    content = mgr.apply_paragraph_diff("pro", target_id, ["改后的第一段"])
+    content = mgr.apply_paragraph_diff("pro", "开篇立论", ["改后的第一段"])
 
+    assert "# 开篇立论" in content and "# 结语" in content
     assert "改后的第一段" in content
     assert "第二段" in content
-    assert mgr.paragraphs_pro[0]["texts"] == ["改后的第一段"]
     assert mgr._editor.toPlainText() == content
     assert "段落" in mgr._mw.status_messages[-1]
+
+
+def test_apply_diff_rejects_unknown_id_without_touching_document(mgr):
+    """回归：旧 id（para_N / 结构树 slug）不能再用全文重建回退把大纲冲掉。"""
+    mgr._editor.setPlainText("# 开篇立论\n\n第一段\n\n# 结语\n\n第二段")
+    mgr._editor.refresh_outline()
+    mgr._on_outline_changed()
+    before = mgr._editor.toPlainText()
+
+    content = mgr.apply_paragraph_diff("pro", "para_1", ["改后的第一段"])
+
+    assert content == before
+    assert mgr._editor.toPlainText() == before
+    assert "未找到节" in mgr._mw.status_messages[-1]
 
 
 def test_undo_redo_roundtrip(mgr, qtbot):

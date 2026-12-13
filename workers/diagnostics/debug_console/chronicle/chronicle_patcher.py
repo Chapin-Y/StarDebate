@@ -270,7 +270,6 @@ def _install_worker_hooks(log_client, saved: dict):
         ("workers.authoring.speech_writer.speech_writer_worker", ["AISpeechWriterWorker"]),
         ("workers.ai.expand.ai_expand_worker", ["AIExpandWorker"]),
         ("workers.ai.framework.framework_worker", ["AIFrameworkWorker"]),
-        ("workers.ai.structure.structure_worker", ["StructureAnalysisWorker"]),
         ("workers.debate.training.train_question_worker", ["TrainQuestionWorker"]),
         ("workers.debate.training.train_eval_worker", ["TrainEvalWorker"]),
         ("workers.debate.training.exercise.exercise_topic_worker", ["DebateExerciseTopicWorker"]),

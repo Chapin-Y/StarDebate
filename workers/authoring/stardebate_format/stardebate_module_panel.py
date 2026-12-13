@@ -167,11 +167,6 @@ class ModuleCard(QFrame):
             count = len(data) if isinstance(data, list) else 0
             return self._truncate(f"共 {count} 个便签")
 
-        elif mid == "structure":
-            pro_count = len(data.get("pro", [])) if isinstance(data, dict) else 0
-            con_count = len(data.get("con", [])) if isinstance(data, dict) else 0
-            return self._truncate(f"正方 {pro_count} 节点 | 反方 {con_count} 节点")
-
         elif mid == "training":
             count = len(data) if isinstance(data, list) else 0
             return self._truncate(f"共 {count} 条训练记录")

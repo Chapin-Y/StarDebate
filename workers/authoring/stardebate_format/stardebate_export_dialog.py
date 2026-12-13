@@ -69,7 +69,6 @@ ALL_MODULES: list[tuple] = [
     ("speech_con", "反方一辩稿", GROUP_CORE, True),
     ("ref_doc_pro", "正方资料稿", GROUP_CORE, False),
     ("ref_doc_con", "反方资料稿", GROUP_CORE, False),
-    ("structure", "结构树", GROUP_CORE, False),
     ("notes", "便签数据", GROUP_CORE, False),
     ("analysis_pro", "正方AI分析", GROUP_ANALYSIS, False),
     ("analysis_con", "反方AI分析", GROUP_ANALYSIS, False),
@@ -955,14 +954,6 @@ class StardebateExportDialog(QWidget):
                 )
             elif mod_id == "notes":
                 data = _read("sticky_notes.json")
-            elif mod_id == "structure":
-                try:
-                    sp = mw._structure_mgr._get_data("pro")
-                    sc = mw._structure_mgr._get_data("con")
-                    if sp or sc:
-                        data = {"pro": sp, "con": sc}
-                except Exception:
-                    data = None
 
             if data is not None:
                 return len(json.dumps(data, ensure_ascii=False).encode("utf-8"))

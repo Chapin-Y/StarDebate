@@ -26,20 +26,11 @@ class _FakeFramework:
         return self._data
 
 
-class _FakeStructure:
-    def __init__(self):
-        self._structure_data = {"pro": [], "con": []}
-
-    def _get_data(self, side):
-        return self._structure_data.get(side, [])
-
-
 class _FakeMW:
     def __init__(self, root, nodes=None):
         self.current_debate_path = str(root)
         self.current_debate_data = {"pro": "正方", "con": "反方"}
         self._framework_mgr = _FakeFramework(nodes)
-        self._structure_mgr = _FakeStructure()
         self.displayed = []
 
     def _display_debate(self, path, data):
@@ -123,8 +114,8 @@ def test_restore_writes_canonical_names_and_merges_embedded_fields(tmp_path):
     modules = {
         "basic": {"pro": "正方", "con": "反方", "created": "20260526_131232"},
         "speech_pro": {"content": "正方正文"},
+        "speech_con": {"content": "反方正文"},
         "framework": [{"id": 1, "text": "论点"}],
-        "structure": {"pro": [{"name": "一"}], "con": [{"name": "二"}]},
         "ref_doc_pro": {"rows": [["资料"]]},
         "accept_exam_con": {"user_side": "反方", "rounds": []},
     }
@@ -147,8 +138,9 @@ def test_restore_writes_canonical_names_and_merges_embedded_fields(tmp_path):
     pro = json.loads(pro_path.read_text(encoding="utf-8"))
     assert pro["content"] == "正方正文"
     assert pro["framework"]["nodes"][0]["text"] == "论点"
-    assert pro["structure_tree"] == [{"name": "一"}]
+    # v6.9.0：结构树已下线为只读大纲，structure_tree 不再写回
+    assert "structure_tree" not in pro
 
     con = json.loads(con_path.read_text(encoding="utf-8"))
-    assert con["structure_tree"] == [{"name": "二"}]
-    assert con["content"] == ""
+    assert "structure_tree" not in con
+    assert con["content"] == "反方正文"

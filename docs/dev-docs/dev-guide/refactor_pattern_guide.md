@@ -76,7 +76,10 @@ def _switch_side(self, new_side: str):
 
 - shim 必须与原方法**同签名**（含默认值与类型注解），返回值的 shim 要 `return`。
 - 被外部（插件 / `self._mw` 链）按名调用的公开方法，shim 保留一个版本周期，并在 `plugin_dev_guide.md` 标 deprecated。
-- `paragraph_manager.py` 这类被插件直接 import 的模块：**路径、模块名、函数签名一律不动**（`plugins/debate_claw/main.py` 有 4 处引用，其中 1 处是整模块 `import ... as PM`）。
+- 被插件直接 import 的模块：**路径、模块名、函数签名一律不动**。
+  ⚠️ 历史案例已作废：`paragraph_manager.py` 曾被 `plugins/debate_claw/main.py` 直接 import，
+  v6.9.0 已整体删除（段落改由 `outline.py` 从正文 `# 标题` 行派生），插件改为调用
+  `speech_mgr.get_paragraphs(side)`。
 - 抽取后清理 manager 里已经无用的 import（AST 未使用扫描），否则会拖慢 `test_module_graph` 并掩盖真实依赖。
 
 ## 5. mixin 拆分范式（阶段 2）

@@ -59,6 +59,7 @@ class StarButton(QWidget):
         self._enabled = True
         self._external_font = None
         self._user_fixed_size = None
+        self._locked_height = None
 
         self.setCursor(cursor)
 
@@ -195,10 +196,15 @@ class StarButton(QWidget):
         elif self._ratio_mode == "v_only":
             h = h / rv if rv > 0 else h
 
-        return QSize(max(int(w), 20), max(int(h), 16))
+        # +4px 余量：int() 向下取整 + QSS 字体晚于 setFont 生效，留出安全边
+        return QSize(max(int(w) + 4, 20), max(int(h), 16))
 
     def _calc_margins(self, w: int, h: int):
-        """根据当前实际尺寸计算 layout contentsMargins。"""
+        """根据当前实际尺寸计算 layout contentsMargins。
+
+        占比 margin 只是美观值：一旦内容装不下（字体比预估大、高度被锁定），
+        margin 必须让位，否则 QLabel 会直接裁字而不是省略。
+        """
         rh = self._ratio_h
         rv = self._ratio_v
         mode = self._ratio_mode
@@ -206,18 +212,24 @@ class StarButton(QWidget):
         if mode in ("sync", "auto"):
             lr = int(w * (1 - rh) / 2)
             tb = int(h * (1 - rh) / 2)
-            return (lr, tb, lr, tb)
-        if mode == "hv":
+            margins = (lr, tb, lr, tb)
+        elif mode == "hv":
             lr = int(w * (1 - rh) / 2)
             tb = int(h * (1 - rv) / 2)
-            return (lr, tb, lr, tb)
-        if mode == "h_only":
+            margins = (lr, tb, lr, tb)
+        elif mode == "h_only":
             lr = int(w * (1 - rh) / 2)
-            return (lr, 0, lr, 0)
-        if mode == "v_only":
+            margins = (lr, 0, lr, 0)
+        elif mode == "v_only":
             tb = int(h * (1 - rv) / 2)
-            return (0, tb, 0, tb)
-        return (0, 0, 0, 0)
+            margins = (0, tb, 0, tb)
+        else:
+            margins = (0, 0, 0, 0)
+
+        content = self._content_size()
+        lr = min(margins[0], max(0, (w - content.width()) // 2))
+        tb = min(margins[1], max(0, (h - content.height()) // 2))
+        return (lr, tb, lr, tb)
 
     def _refresh_size(self):
         """重新计算尺寸并实际调整按钮高宽。
@@ -231,18 +243,29 @@ class StarButton(QWidget):
         if not self._auto_size or self._user_fixed_size:
             return
         s = self._button_size()
+        if self._locked_height:
+            s.setHeight(self._locked_height)
+            self.resize(s)
+            self.updateGeometry()
+            return
         self.setMinimumSize(1, 1)
         self.resize(s)
         self.updateGeometry()
 
+    def _hint_size(self) -> QSize:
+        s = self._button_size()
+        if self._locked_height:
+            s.setHeight(self._locked_height)
+        return s
+
     def sizeHint(self) -> QSize:
         if self._auto_size and not self._user_fixed_size:
-            return self._button_size()
+            return self._hint_size()
         return super().sizeHint()
 
     def minimumSizeHint(self) -> QSize:
         if self._auto_size and not self._user_fixed_size:
-            return self._button_size()
+            return self._hint_size()
         return super().minimumSizeHint()
 
     # ══════════════════════════════════════════════════════════════════
@@ -454,6 +477,24 @@ class StarButton(QWidget):
         else:
             s = self.size()
             self._user_fixed_size = QSize(s.width(), h)
+
+    def setFixedHeightAutoWidth(self, h: int):
+        """只锁高度，宽度始终按内容实时计算。
+
+        写死宽度是本项目反复踩的坑：QSS 的 ``* { font-size: 11pt }`` 晚于
+        setFont 生效，按点数估算的像素宽度会把文字直接裁掉（不省略）。
+        宽度交给 ``_button_size()`` 用实际字体度量反推，文字变长也不会截断。
+        """
+        self._locked_height = int(h)
+        self._user_fixed_size = None
+        super().setFixedHeight(int(h))
+        self._refresh_size()
+
+    def refit(self):
+        """按当前生效字体重新测量（polish / 主题切换 / 改字后调用）。"""
+        if self._user_fixed_size:
+            return
+        self._refresh_size()
 
     # ── 最小/最大尺寸 ──
 

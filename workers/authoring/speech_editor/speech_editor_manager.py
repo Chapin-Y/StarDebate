@@ -20,11 +20,13 @@ import os
 
 from PyQt5.QtWidgets import (
     QUndoStack,
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QDialog, QTextBrowser, QFrame, QApplication,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QDialog, QTextBrowser, QFrame, QApplication, QLineEdit, QCheckBox,
+    QButtonGroup,
 )
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont, QFontInfo
+from PyQt5.QtGui import QFont, QTextCursor, QKeySequence
+from PyQt5.QtWidgets import QShortcut
 
 from components.dialogs.popup_dialog import CustomDialog
 from components.theme.theme_colors import tc
@@ -32,19 +34,19 @@ from components.widgets.context_menu import MenuItem, sep, show_menu
 from components.widgets.star_button import StarButton
 from components.widgets.title_bar import TitleBar
 from components.undo.undo_commands import TextEditCommandMerger
-from components.resources.icon_loader import get_module_svg_icon
+from components.resources.icon_loader import load_common_icon
 
 from .speech_editor_widget import SpeechEditor
 from .speech_model import SpeechEditorModel, read_speech_record
 from .hover_card import HoverCard
-from .paragraph_manager import (
-    rebuild_content_from_paragraphs,
-    get_paragraph_context,
-    update_paragraph_text,
+from .outline import (
+    build_outline_context,
+    insert_titles_by_blank_lines,
+    outline_paragraphs,
+    parse_outline,
 )
 from .export_preview_dialog import ExportPreviewDialog
 from .services.side_switch_service import SideSwitchService
-from .services.keyword_service import KeywordService
 from .services.speech_io_service import SpeechIOService
 from .services.hover_card_service import HoverCardService
 from .services.glossary_service import GlossaryService
@@ -72,15 +74,18 @@ class SpeechEditorManager:
         self._centre_stack = centre_stack
 
         # ---- 数据层（正/反方持久状态的唯一归属）----
-        # 下面的 paragraphs_* / keywords_* / custom_glossary_* / _current_side
-        # 均以 property 代理到本模型，因此既有的读写代码与外部调用方
-        # （plugins/debate_claw 写入 paragraphs_pro、ui_assembly 捕获容器引用）
-        # 语义完全不变。
+        # 下面的 paragraphs_* / custom_glossary_* / _current_side 均以 property
+        # 代理到本模型，因此既有的读写代码与外部调用方（ui_assembly 捕获容器引用）
+        # 语义完全不变。keywords_* 已在 v6.9.0 整体下线。
         self.model = SpeechEditorModel()
+
+        # ---- 两侧正文缓存 ----
+        # 另一侧没有常驻编辑器（edit_pro_speech / edit_con_speech 是同一个控件），
+        # 它的正文只能住在这里；由 io 服务在载入 / 保存 / 切换时维护。
+        self._content_by_side: dict[str, str] = {}
 
         # ---- 职责簇（无状态协作对象，状态只住在 self.model 与本类控件上）----
         self._side_switch = SideSwitchService(self)
-        self._keyword = KeywordService(self)
         self._io = SpeechIOService(self)
         self._hover = HoverCardService(self)
         self._glossary = GlossaryService(self)
@@ -94,17 +99,35 @@ class SpeechEditorManager:
         self._btn_view: StarButton | None = None
         self._btn_ai: StarButton | None = None
         self._btn_export: StarButton | None = None
-        self._lbl_word: QLabel | None = None  # 字数统计
+        self._lbl_word: QLabel | None = None  # 字数统计（兼容别名，指向 HUD 标签）
         self._empty_placeholder: QWidget | None = None  # 空状态占位
+
+        # ---- 稿纸流新控件 ----
+        self._lbl_stats: QLabel | None = None      # 本节/全文/口播时长 HUD
+        self._chip_save: QLabel | None = None      # 保存状态 chip
+        self._side_dot: QLabel | None = None       # 立场色点
+        self._notice_bar: QWidget | None = None    # 未加标题提示条
+        self._notice_label: QLabel | None = None
+        self._find_bar: QWidget | None = None      # 查找栏
+        self._find_input = None
+        self._lbl_find_count: QLabel | None = None
+        self._chk_find_scope = None
+        self._scope_group = None
+        self._scope_buttons: dict = {}
+        self._lbl_scope: QLabel | None = None
+        self._ai_scope = "本节"                     # AI/统计作用域：整篇 / 本节 / 选中
+
+        # 自动写盘：停止输入 2s 后静默保存（与「切换文件时自动保存」是两件事）
+        self._autosave_on = True
+        self._autosave_timer = QTimer()
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.setInterval(2000)
+        self._autosave_timer.timeout.connect(self._on_autosave_timeout)
 
         # ---- 向后兼容别名（指向单编辑器）----
         self.edit_pro_speech: SpeechEditor | None = None
         self.edit_con_speech: SpeechEditor | None = None
         self.speech_tabs = None
-        self._keyword_bar_pro = None
-        self._keyword_bar_con = None
-        self._keyword_flow_pro = None
-        self._keyword_flow_con = None
         self._lbl_word_pro: QLabel | None = None
         self._lbl_word_con: QLabel | None = None
 
@@ -159,22 +182,6 @@ class SpeechEditorManager:
     @paragraphs_con.setter
     def paragraphs_con(self, value: list):
         self.model.set_paragraphs("con", value)
-
-    @property
-    def keywords_pro(self) -> list:
-        return self.model.keywords("pro")
-
-    @keywords_pro.setter
-    def keywords_pro(self, value: list):
-        self.model.set_keywords("pro", value)
-
-    @property
-    def keywords_con(self) -> list:
-        return self.model.keywords("con")
-
-    @keywords_con.setter
-    def keywords_con(self, value: list):
-        self.model.set_keywords("con", value)
 
     @property
     def custom_glossary_pro(self) -> dict:
@@ -330,6 +337,32 @@ class SpeechEditorManager:
     def refresh_hover_card_theme(self):
         self._hover.refresh_hover_card_theme()
 
+    def refresh_editor_theme(self):
+        """主题热切换后重刷高亮颜色与 gutter 绘制。"""
+        if self._editor is not None:
+            self._editor.refresh_theme()
+        if self._chip_save is not None:
+            self._set_chip_state(self._chip_save.property("state") or "idle")
+        # 主题切换会换字体/字号，按新字体重新量一遍控件宽度
+        self._refit_controls()
+
+    def apply_editor_preferences(self):
+        """从设置页同步行距、口播语速、标记隐藏与停笔自动保存。"""
+        editor = self._editor
+        if editor is None:
+            return
+        cfg = {}
+        try:
+            cfg = self._mw._app_cfg.load_full_config() or {}
+        except Exception:
+            cfg = {}
+        editor.set_line_height_preset(cfg.get("reading_line_height", "标准"))
+        editor.set_chars_per_minute(cfg.get("speech_reading_speed", 250))
+        editor.set_hide_marks(cfg.get("hide_heading_marks", True))
+        self._autosave_on = bool(cfg.get("auto_save_typing", True))
+        if not self._autosave_on and self._autosave_timer is not None:
+            self._autosave_timer.stop()
+
     def _on_hover_requested(self, term: str, start_pos: int, end_pos: int):
         self._hover._on_hover_requested(term, start_pos, end_pos)
 
@@ -355,129 +388,549 @@ class SpeechEditorManager:
     # ========== UI 构建 ==========
 
     def build_ui(self) -> QWidget:
-        """构建一辩稿编辑页面（centre_stack 第2页），返回 page_speech
+        """构建「稿纸流」一辩稿页面（centre_stack 第2页），返回 page_speech
 
-        页面结构：
-        ┌──────────────────────────────────────────┐
-        │ ← 返回辩论详情                           │  toolbar
-        ├──────────────────────────────────────────┤
-        │ 🟢 正方一辩稿              [字数]        │  立场标签
-        ├──────────────────────────────────────────┤
-        │                                          │
-        │          SpeechEditor 编辑区              │
-        │          （含空状态占位）                  │
-        │                                          │
-        ├──────────────────────────────────────────┤
-        │ [■保存■] [索引] [查看分析] [AI分析]      │  工具栏按钮
-        └──────────────────────────────────────────┘
+        行高与间距对齐设计稿 ``speech-editor-variants.html`` 的 A 版，
+        页面本身铺满中央区（不限宽）；控件高度取设计稿值，宽度一律按
+        实际生效字体实时测量，不写死像素（否则换字体/高 DPI 就裁字）。
+
+        ┌─────── #speechPage 铺满中央区, padding 16/12/16/12 ───────┐
+        │ Row A 30  返回 · 保存状态 · 查找 · 专注 · 索引         │
+        │ Row B 30  立场 · 本节/全文字数 · 口播时长             │
+        │ Row C 40  未加标题提示条（条件）                       │
+        │ Row D     稿纸编辑区（序号槽 40px + 正文，min 400）     │
+        │ Row E 40  查找栏（条件）                              │
+        │ Row F 32  保存 · AI 作用域 · 本次字数 · 分析/导出      │
+        └───────────────────────────────────────────────────┘
         """
-        from PyQt5.QtWidgets import QWidget as _QW
-
         page_speech = QWidget()
         page_speech.setObjectName("speechPage")
         speech_layout = QVBoxLayout(page_speech)
-        speech_layout.setSpacing(10)
-        speech_layout.setContentsMargins(10, 10, 10, 10)
+        speech_layout.setSpacing(8)
+        speech_layout.setContentsMargins(16, 12, 16, 12)
 
-        # ---- 顶部工具栏 ----
-        speech_toolbar = QHBoxLayout()
-        speech_toolbar.setSpacing(8)
+        speech_layout.addLayout(self._build_row_a())
+        speech_layout.addLayout(self._build_row_b())
 
-        self.btn_back_to_detail = StarButton("← 返回辩论详情", ratio_h=0.75, text_align=Qt.AlignLeft)
+        self._notice_bar = self._build_notice_bar()
+        speech_layout.addWidget(self._notice_bar)
+
+        speech_layout.addWidget(self._build_editor_area(), 1)
+
+        self._find_bar = self._build_find_bar()
+        speech_layout.addWidget(self._find_bar)
+
+        speech_layout.addLayout(self._build_row_f())
+
+        self._centre_stack.addWidget(page_speech)
+        self._page = page_speech
+        self._wire_shortcuts()
+        self.apply_editor_preferences()
+        QTimer.singleShot(0, self._refresh_notice_bar)
+        # QSS 字体晚于 setFont 生效，polish 后必须再量一次，否则按钮仍按
+        # 构造期字体算宽度，文字会被裁掉（见规则 05：禁按点数估算像素）。
+        QTimer.singleShot(0, self._refit_controls)
+        return page_speech
+
+    def _refit_controls(self):
+        """polish / 主题切换后按当前生效字体重新测量所有自适应控件。"""
+        page = getattr(self, "_page", None)
+        if page is None:
+            return
+        for btn in page.findChildren(StarButton):
+            refit = getattr(btn, "refit", None)
+            if refit is not None:
+                refit()
+        for label in (
+            getattr(self, "_chip_save", None),
+            getattr(self, "_lbl_find_count", None),
+        ):
+            if label is not None:
+                label.updateGeometry()
+
+    # ── Row A：工具条 ───────────────────────────────────
+
+    def _build_row_a(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+
+        self.btn_back_to_detail = StarButton(
+            "返回辩论详情", ratio_h=0.75, text_align=Qt.AlignLeft
+        )
+        self.btn_back_to_detail.setIcon(load_common_icon("back.svg", size=14))
+        self.btn_back_to_detail.setFixedHeightAutoWidth(30)
         self.btn_back_to_detail.clicked.connect(
             lambda: self._centre_stack.setCurrentIndex(1)
         )
+        row.addWidget(self.btn_back_to_detail)
+        row.addStretch()
 
-        speech_toolbar.addWidget(self.btn_back_to_detail)
-        speech_toolbar.addStretch()
+        # 保存状态 chip：未修改 / 未保存 / 已保存
+        self._chip_save = QLabel("未修改")
+        self._chip_save.setObjectName("speechSaveChip")
+        # 宽度下限取设计稿 92，实际随文字变长（不能写死，否则换字体就裁字）
+        self._chip_save.setMinimumWidth(92)
+        self._chip_save.setFixedHeight(24)
+        self._chip_save.setAlignment(Qt.AlignCenter)
+        self._chip_save.setProperty("state", "idle")
+        row.addWidget(self._chip_save)
 
-        # ---- 立场标签行 ----
-        label_row = QHBoxLayout()
-        label_row.setSpacing(8)
-        self._lbl_side = QLabel("🟢 正方一辩稿")
-        self._lbl_side.setObjectName("speechSideLabel")
-        self._lbl_side.setFont(QFont("Microsoft YaHei", 14, QFont.Bold))
-        label_row.addWidget(self._lbl_side)
-        label_row.addStretch()
+        self._btn_find = self._make_tool_button("查找", "search.svg", 88)
+        self._btn_find.clicked.connect(lambda: self._toggle_find_bar())
+        row.addWidget(self._btn_find)
 
-        edit_font = QFont("Cascadia Code", 11)
-        if QFontInfo(edit_font).family() != "Cascadia Code":
-            edit_font = QFont("Consolas", 11)
-        self._lbl_word = QLabel("0 字")
-        self._lbl_word.setObjectName("speechEditorWordCount")
-        self._lbl_word.setFont(edit_font)
-        label_row.addWidget(self._lbl_word)
+        self._btn_focus = self._make_tool_button("专注", "focus.svg", 72, checkable=True)
+        self._btn_focus.toggled.connect(self._on_focus_toggled)
+        row.addWidget(self._btn_focus)
 
-        # ---- 向后兼容别名 ----
-        self._lbl_word_pro = self._lbl_word
-        self._lbl_word_con = self._lbl_word
+        self._btn_glossary = self._make_tool_button(
+            "索引", "index.svg", 72, checkable=True, checked=True
+        )
+        self._btn_glossary.setToolTip("切换辩论词汇索引标记\n开启后索引词显示淡黄底与点状下划线")
+        self._btn_glossary.clicked.connect(self._toggle_glossary)
+        row.addWidget(self._btn_glossary)
+        return row
 
-        # ---- 编辑器 ----
+    def _make_tool_button(self, text, svg_name, width, checkable=False, checked=False):
+        """工具按钮：高度锁 30，宽度取 max(设计稿宽度, 文字实际所需)。"""
+        btn = StarButton(
+            text, ratio_h=0.75, text_align=Qt.AlignLeft,
+            checkable=checkable, checked=checked, icon_size=14,
+        )
+        icon = load_common_icon(svg_name, size=14)
+        if icon is not None:
+            btn.setIcon(icon)
+        btn.setFixedHeightAutoWidth(30)
+        btn.setMinimumWidth(width)
+        return btn
+
+    # ── Row B：标题行 + 统计 ────────────────────────────
+
+    def _build_row_b(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+
+        self._side_dot = QLabel()
+        self._side_dot.setObjectName("speechSideDot")
+        self._side_dot.setFixedSize(8, 8)
+        self._side_dot.setProperty("side", "pro")
+        row.addWidget(self._side_dot)
+
+        self._lbl_side = QLabel("正方一辩稿")
+        self._lbl_side.setObjectName("speechDocTitle")
+        row.addWidget(self._lbl_side)
+        row.addStretch()
+
+        self._lbl_stats = QLabel("本节 —  ·  全文 0 字  ·  约 0:00")
+        self._lbl_stats.setObjectName("speechDocStats")
+        row.addWidget(self._lbl_stats)
+
+        # 向后兼容：旧代码读 _lbl_word
+        self._lbl_word = self._lbl_stats
+        self._lbl_word_pro = self._lbl_stats
+        self._lbl_word_con = self._lbl_stats
+        return row
+
+    # ── Row C：未加标题提示条 ───────────────────────────
+
+    def _build_notice_bar(self) -> QWidget:
+        bar = QFrame()
+        bar.setObjectName("speechNotice")
+        bar.setFixedHeight(40)
+        bar.setVisible(False)
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(12, 0, 12, 0)
+        layout.setSpacing(8)
+
+        icon = QLabel()
+        icon.setObjectName("speechNoticeIcon")
+        icon.setFixedSize(15, 15)
+        warn = load_common_icon("warning.svg", size=15)
+        if warn is not None:
+            icon.setPixmap(warn.pixmap(15, 15))
+        layout.addWidget(icon)
+
+        self._notice_label = QLabel("检测到正文未加标题")
+        self._notice_label.setObjectName("speechNoticeText")
+        layout.addWidget(self._notice_label)
+        layout.addStretch()
+
+        self._btn_split_titles = StarButton("按空行分段", ratio_h=0.75)
+        self._btn_split_titles.setFixedHeightAutoWidth(26)
+        self._btn_split_titles.setMinimumWidth(96)
+        self._btn_split_titles.clicked.connect(self._apply_blank_line_titles)
+        layout.addWidget(self._btn_split_titles)
+
+        self._btn_ignore_notice = StarButton("忽略", ratio_h=0.75)
+        self._btn_ignore_notice.setFixedHeightAutoWidth(26)
+        self._btn_ignore_notice.setMinimumWidth(56)
+        self._btn_ignore_notice.clicked.connect(lambda: bar.setVisible(False))
+        layout.addWidget(self._btn_ignore_notice)
+        return bar
+
+    # ── Row D：稿纸编辑区 ───────────────────────────────
+
+    def _build_editor_area(self) -> QWidget:
         self._editor = SpeechEditor()
         self._merger = TextEditCommandMerger(self._editor, self._undo_stack, self._editor)
         self._merger.start()
         self._editor.setObjectName("speechEditor")
-        self._editor.setPlaceholderText("请先创建一辩稿...")
+        self._editor.setPlaceholderText("用 # 标题 分节，例如：\n# 开篇立论\n\n主席、评委、各位观众，大家好。")
         self._editor.setContextMenuPolicy(Qt.CustomContextMenu)
         self._editor.customContextMenuRequested.connect(
             lambda pos: self._on_speech_context_menu(pos, self._current_side)
         )
-        self._editor.textChanged.connect(
-            lambda: self._on_speech_count_update(self._current_side)
-        )
 
-        # ---- 向后兼容别名 ----
+        self._editor.textChanged.connect(self._on_editor_changed)
+        self._editor.outline_changed.connect(self._on_outline_changed)
+        self._editor.cursorPositionChanged.connect(self._update_scope_label)
+        self._editor.selectionChanged.connect(self._update_scope_label)
+
+        # 向后兼容别名
         self.edit_pro_speech = self._editor
         self.edit_con_speech = self._editor
 
-        # ---- 空状态占位 ----
-        self._build_empty_placeholder()
+        # 左栏结构树退化为「只读大纲」：由正文标题行驱动，点击跳转
+        structure_mgr = getattr(self._mw, "_structure_mgr", None)
+        if structure_mgr is not None and hasattr(structure_mgr, "set_outline_provider"):
+            structure_mgr.set_outline_provider(self._outline_for_side)
+            structure_mgr.set_outline_jump_handler(self._on_outline_jump)
+        return self._editor
 
-        # ---- 按钮行 ----
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(8)
+    def _outline_for_side(self, side: str):
+        """给左栏大纲提供当前侧的正文大纲；非当前侧返回 None（用缓存）。"""
+        if self._editor is None or side != self._current_side:
+            return None
+        return self._editor.outline()
 
-        self._btn_save = StarButton("保存", checkable=False, ratio_h=0.75, text_align=Qt.AlignLeft, accent=tc("accent_blue"))
+    def _on_outline_jump(self, section_id: str):
+        if self._editor is not None:
+            self._editor.goto_section(section_id)
+
+    # ── Row E：查找栏 ───────────────────────────────────
+
+    def _build_find_bar(self) -> QWidget:
+        bar = QFrame()
+        bar.setObjectName("speechFindBar")
+        bar.setFixedHeight(40)
+        bar.setVisible(False)
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setSpacing(8)
+
+        self._find_input = QLineEdit()
+        self._find_input.setObjectName("speechFindInput")
+        self._find_input.setFixedSize(240, 30)
+        self._find_input.setPlaceholderText("查找…")
+        self._find_input.textChanged.connect(self._on_find_text_changed)
+        self._find_input.returnPressed.connect(lambda: self._find_step(forward=True))
+        layout.addWidget(self._find_input)
+
+        self._btn_find_prev = StarButton("", ratio_h=0.75, icon_size=13)
+        self._btn_find_prev.setIcon(load_common_icon("chevron_up.svg", size=13))
+        self._btn_find_prev.setFixedSize(24, 24)
+        self._btn_find_prev.setToolTip("上一个")
+        self._btn_find_prev.clicked.connect(lambda: self._find_step(forward=False))
+        layout.addWidget(self._btn_find_prev)
+
+        self._btn_find_next = StarButton("", ratio_h=0.75, icon_size=13)
+        self._btn_find_next.setIcon(load_common_icon("chevron_down.svg", size=13))
+        self._btn_find_next.setFixedSize(24, 24)
+        self._btn_find_next.setToolTip("下一个")
+        self._btn_find_next.clicked.connect(lambda: self._find_step(forward=True))
+        layout.addWidget(self._btn_find_next)
+
+        self._lbl_find_count = QLabel("0/0")
+        self._lbl_find_count.setObjectName("speechFindCount")
+        self._lbl_find_count.setMinimumWidth(34)
+        layout.addWidget(self._lbl_find_count)
+
+        self._chk_find_scope = QCheckBox("仅本节")
+        self._chk_find_scope.setObjectName("speechFindScope")
+        self._chk_find_scope.setChecked(True)
+        self._chk_find_scope.toggled.connect(lambda _: self._on_find_text_changed())
+        layout.addWidget(self._chk_find_scope)
+
+        layout.addStretch()
+        self._btn_find_close = StarButton("", ratio_h=0.75, icon_size=13)
+        self._btn_find_close.setIcon(load_common_icon("close.svg", size=13))
+        self._btn_find_close.setFixedSize(28, 28)
+        self._btn_find_close.setToolTip("关闭查找")
+        self._btn_find_close.clicked.connect(lambda: self._toggle_find_bar(False))
+        layout.addWidget(self._btn_find_close)
+        return bar
+
+    # ── Row F：底部操作行 ───────────────────────────────
+
+    def _build_row_f(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+
+        self._btn_save = StarButton(
+            "保存", ratio_h=0.75, accent=tc("accent_blue")
+        )
+        self._btn_save.setFixedHeightAutoWidth(32)
+        self._btn_save.setMinimumWidth(96)
         self._btn_save.clicked.connect(lambda: self._on_save_speech(self._current_side))
+        row.addWidget(self._btn_save)
 
-        btn_glossary = StarButton("索引", ratio_h=0.75, text_align=Qt.AlignLeft)
-        btn_glossary.setToolTip("切换辩论词汇索引高亮\n开启后，鼠标悬停术语将显示解释")
-        btn_glossary.clicked.connect(self._toggle_glossary)
-        self._btn_glossary = btn_glossary
+        # AI / 统计作用域：整篇 · 本节 · 选中（互斥由 _on_scope_changed 控制，
+        # StarButton 不是 QAbstractButton，不能用 QButtonGroup 托管）
+        self._scope_group = None
+        seg = QFrame()
+        seg.setObjectName("speechScopeSeg")
+        seg.setMinimumWidth(216)
+        seg.setFixedHeight(30)
+        seg_layout = QHBoxLayout(seg)
+        seg_layout.setContentsMargins(3, 3, 3, 3)
+        seg_layout.setSpacing(2)
+        self._scope_buttons = {}
+        for index, name in enumerate(("整篇", "本节", "选中")):
+            btn = StarButton(name, ratio_h=0.6, checkable=True, checked=(name == "本节"))
+            btn.setObjectName("speechScopeBtn")
+            btn.setFixedHeightAutoWidth(22)
+            btn.clicked.connect(lambda n=name: self._on_scope_changed(n))
+            seg_layout.addWidget(btn)
+            self._scope_buttons[name] = btn
+        self._ai_scope = "本节"
+        row.addWidget(seg)
 
-        btn_view = StarButton("查看分析", ratio_h=0.75, text_align=Qt.AlignLeft)
+        self._lbl_scope = QLabel("本次约 0 字")
+        self._lbl_scope.setObjectName("speechScopeCount")
+        row.addWidget(self._lbl_scope)
+        row.addStretch()
+
+        btn_view = StarButton("查看分析", ratio_h=0.75)
+        btn_view.setFixedHeightAutoWidth(32)
+        btn_view.setMinimumWidth(104)
         btn_view.clicked.connect(lambda: self._mw._analysis_mgr.view_analysis(self._current_side))
         self._btn_view = btn_view
+        row.addWidget(btn_view)
 
-        btn_ai = StarButton("AI分析", ratio_h=0.75, text_align=Qt.AlignLeft)
+        btn_ai = StarButton("AI分析", ratio_h=0.75)
+        btn_ai.setFixedHeightAutoWidth(32)
+        btn_ai.setMinimumWidth(88)
         btn_ai.clicked.connect(lambda: self._mw._analysis_mgr.start_analysis(self._current_side))
         self._btn_ai = btn_ai
+        row.addWidget(btn_ai)
 
-        btn_export = StarButton(
-            "预览导出",
-            ratio_h=0.75,
-            text_align=Qt.AlignLeft,
-            icon=get_module_svg_icon("export"),
-        )
-        btn_export.clicked.connect(self._on_open_export_preview)
+        btn_export = StarButton("预览导出", ratio_h=0.75)
+        btn_export.setFixedHeightAutoWidth(32)
+        btn_export.setMinimumWidth(104)
         btn_export.setToolTip("预览一辩稿导出效果并导出为 .docx / .pdf")
+        btn_export.clicked.connect(self._on_open_export_preview)
         self._btn_export = btn_export
+        row.addWidget(btn_export)
+        return row
 
-        btn_row.addWidget(self._btn_save)
-        btn_row.addStretch()
-        btn_row.addWidget(btn_glossary)
-        btn_row.addWidget(btn_view)
-        btn_row.addWidget(btn_ai)
-        btn_row.addWidget(btn_export)
+    def _wire_shortcuts(self):
+        """Ctrl+S 保存 / Ctrl+F 查找 / Ctrl+Shift+F 专注 / Alt+↑↓ 整节移动。"""
+        for seq, handler in (
+            ("Ctrl+S", lambda: self._on_save_speech(self._current_side)),
+            ("Ctrl+F", lambda: self._toggle_find_bar(True)),
+            ("Ctrl+Shift+F", lambda: self._btn_focus.toggle()),
+        ):
+            shortcut = QShortcut(QKeySequence(seq), self._editor)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(handler)
 
-        # ---- 组装 ----
-        speech_layout.addLayout(speech_toolbar)
-        speech_layout.addLayout(label_row)
-        speech_layout.addWidget(self._editor, stretch=1)
-        speech_layout.addLayout(btn_row)
+        for seq, delta in (("Alt+Up", -1), ("Alt+Down", 1)):
+            shortcut = QShortcut(QKeySequence(seq), self._editor)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda d=delta: self._move_section(d))
 
-        self._centre_stack.addWidget(page_speech)
-        return page_speech
+    # ── 编辑器事件 ─────────────────────────────────────
+
+    def _on_editor_changed(self):
+        """编辑内容变化：字数、脏标记、自动写盘、AI 作用域。"""
+        side = self._current_side
+        self._on_speech_count_update(side)
+        self._update_scope_label()
+        self._set_chip_state("unsaved")
+        self._refresh_notice_bar()
+        if self._autosave_on and self._autosave_timer is not None:
+            self._autosave_timer.start()
+
+    def _on_outline_changed(self):
+        """大纲变化：刷 HUD / 作用域字数，并把最新大纲推给左栏只读面板。
+
+        v6.9.0 起段落不再回写模型缓存（``paragraphs_pro/con`` 只是恒空的兼容槽位），
+        取段落一律走 ``get_paragraphs()`` 的大纲派生。
+        """
+        if self._editor is None:
+            return
+        self._update_hud()
+        self._update_scope_label()
+        self._notify_outline_panel()
+
+    def _update_hud(self):
+        if self._editor is None or self._lbl_stats is None:
+            return
+        outline = self._editor.outline()
+        section = self._editor.current_section()
+        section_name = section.name if section else "—"
+        self._lbl_stats.setText(
+            f"本节 {section_name}  ·  全文 {outline.total_chars} 字  ·  "
+            f"约 {outline.duration(self._editor.chars_per_minute)}"
+        )
+
+    def _update_scope_label(self):
+        if self._editor is None or self._lbl_scope is None:
+            return
+        chars = self._editor.section_scope_chars(self._ai_scope)
+        self._lbl_scope.setText(f"本次约 {chars} 字")
+        self._update_hud()
+
+    def _on_scope_changed(self, name: str):
+        self._ai_scope = name
+        for label, btn in self._scope_buttons.items():
+            btn.setChecked(label == name)
+        self._update_scope_label()
+
+    def ai_context_scope(self) -> tuple:
+        """返回 (作用域名, 本次要投喂的正文)，供 AI 面板构造 prompt。"""
+        if self._editor is None:
+            return self._ai_scope, ""
+        return self._ai_scope, self._editor.scope_text(self._ai_scope)
+
+    def _on_focus_toggled(self, checked: bool):
+        if self._editor is not None:
+            self._editor.set_focus_mode(checked)
+
+    def _move_section(self, delta: int):
+        if self._editor is None:
+            return
+        if self._editor.move_current_section(delta):
+            self._mw._update_status("已移动当前节" if delta > 0 else "已上移当前节")
+            self._set_chip_state("unsaved")
+            if self._autosave_timer is not None:
+                self._autosave_timer.start()
+
+    # ── 保存状态 ───────────────────────────────────────
+
+    def _set_chip_state(self, state: str):
+        if self._chip_save is None:
+            return
+        texts = {"idle": "未修改", "unsaved": "● 未保存", "saved": "✓ 已保存"}
+        self._chip_save.setText(texts.get(state, "未修改"))
+        self._chip_save.setProperty("state", state)
+        self._chip_save.style().unpolish(self._chip_save)
+        self._chip_save.style().polish(self._chip_save)
+
+    def _on_autosave_timeout(self):
+        if not self._autosave_on or self._editor is None or not self._mw.current_debate_path:
+            return
+        self._io._on_save_speech(self._current_side, silent=True)
+        self._set_chip_state("saved")
+
+    def mark_saved(self):
+        self._set_chip_state("saved")
+
+    # ── 未加标题提示条 ─────────────────────────────────
+
+    def _refresh_notice_bar(self):
+        if self._notice_bar is None or self._editor is None:
+            return
+        outline = self._editor.outline()
+        text = self._editor.toPlainText().strip()
+        if not outline.has_headings and text:
+            blocks = max(1, len([b for b in text.split("\n\n") if b.strip()]))
+            self._notice_label.setText(f"检测到 {blocks} 段正文未加标题")
+            self._notice_bar.setVisible(True)
+        else:
+            self._notice_bar.setVisible(False)
+
+    def _apply_blank_line_titles(self):
+        if self._editor is None:
+            return
+        new_text = insert_titles_by_blank_lines(self._editor.toPlainText())
+        self._replace_document(new_text)
+        self._mw._update_status("已按空行分段写入标题行")
+
+    def _replace_document(self, new_text: str):
+        """整体替换正文但保留一次撤销（走 QUndo 栈而不是 setPlainText）。"""
+        if self._editor is None or new_text == self._editor.toPlainText():
+            return
+        cursor = self._editor.textCursor()
+        cursor.beginEditBlock()
+        cursor.select(QTextCursor.Document)
+        cursor.insertText(new_text)
+        cursor.endEditBlock()
+        self._editor.setTextCursor(cursor)
+        self._editor.refresh_outline()
+        self._refresh_notice_bar()
+
+    def _notify_outline_panel(self):
+        """把最新大纲推给左栏结构树（只读大纲视图）。"""
+        try:
+            manager = self._mw._structure_mgr
+            if hasattr(manager, "refresh_from_outline"):
+                manager.refresh_from_outline(self._editor.outline())
+        except Exception:
+            pass
+
+    # ── 查找 ───────────────────────────────────────────
+
+    def _toggle_find_bar(self, show: bool | None = None):
+        if self._find_bar is None:
+            return
+        visible = (not self._find_bar.isVisible()) if show is None else bool(show)
+        self._find_bar.setVisible(visible)
+        if visible:
+            cursor = self._editor.textCursor()
+            if cursor.hasSelection():
+                self._find_input.setText(cursor.selectedText())
+            self._find_input.setFocus()
+            self._find_input.selectAll()
+            self._on_find_text_changed()
+        else:
+            self._editor.setFocus()
+
+    def _find_scope_range(self) -> tuple:
+        text = self._editor.toPlainText()
+        if not self._chk_find_scope.isChecked():
+            return 0, len(text)
+        section = self._editor.current_section()
+        if section is None:
+            return 0, len(text)
+        return section.body_start, section.char_end
+
+    def _on_find_text_changed(self):
+        needle = self._find_input.text()
+        if not needle:
+            self._lbl_find_count.setText("0/0")
+            return
+        text = self._editor.toPlainText()
+        start, end = self._find_scope_range()
+        count = text.count(needle, start, end) if start < end else 0
+        self._lbl_find_count.setText(f"0/{count}" if count else "0/0")
+
+    def _find_step(self, forward: bool):
+        needle = self._find_input.text()
+        if not needle:
+            return
+        text = self._editor.toPlainText()
+        start, end = self._find_scope_range()
+        cursor = self._editor.textCursor()
+        if forward:
+            idx = text.find(needle, max(cursor.selectionEnd(), start), end)
+            if idx == -1:
+                idx = text.find(needle, start, end)
+        else:
+            idx = text.rfind(needle, start, max(cursor.selectionStart() - 1, start))
+            if idx == -1:
+                idx = text.rfind(needle, start, end)
+        if idx == -1:
+            self._lbl_find_count.setText("0/0")
+            return
+        hit = QTextCursor(self._editor.document())
+        hit.setPosition(idx)
+        hit.setPosition(idx + len(needle), QTextCursor.KeepAnchor)
+        self._editor.setTextCursor(hit)
+        self._editor.centerCursor()
+        total = text.count(needle, start, end) if start < end else 0
+        index = text.count(needle, start, idx) + 1
+        self._lbl_find_count.setText(f"{index}/{total}")
 
     def _build_empty_placeholder(self):
         """构建空状态占位提示（当无一辩稿文件时显示）"""
@@ -640,9 +1093,6 @@ class SpeechEditorManager:
 
     # ========== 初始化后回调 ==========
 
-    def init_keyword_flows(self, flow_pro=None, flow_con=None):
-        self._keyword.init_keyword_flows(flow_pro, flow_con)
-
     def setup_signal_connections(self):
         """连接信号（词汇索引高亮刷新 + 悬浮卡片）"""
         if self._editor is None:
@@ -795,16 +1245,12 @@ class SpeechEditorManager:
                     if isinstance(data.get("custom_glossary"), dict)
                     else {}
                 )
-                kws = data.get("keywords", [])
-                self.keywords_pro = kws if isinstance(kws, list) else []
             else:
                 self.custom_glossary_con = (
                     data.get("custom_glossary", {})
                     if isinstance(data.get("custom_glossary"), dict)
                     else {}
                 )
-                kws = data.get("keywords", [])
-                self.keywords_con = kws if isinstance(kws, list) else []
 
             # 加载编辑器内容
             self._editor.blockSignals(True)
@@ -812,9 +1258,6 @@ class SpeechEditorManager:
             self._editor.blockSignals(False)
 
             self._apply_glossary_highlights(self._editor)
-            self._mw._structure_mgr.load_data(side)
-            if self._mw._structure_mgr.current_side == side:
-                self._mw._structure_mgr._refresh_tree(side)
             self._switch_side(side)
             self._on_speech_count_update(side)
             self._centre_stack.setCurrentIndex(self.CENTRE_STACK_INDEX)
@@ -837,15 +1280,6 @@ class SpeechEditorManager:
                 )
             self._editor.setPlainText(data.get("pro_speech") or data.get("content", ""))
             self._apply_glossary_highlights(self._editor)
-            self._mw._structure_mgr.load_legacy_data(data)
-            kws = data.get("keywords", {})
-            if isinstance(kws, dict):
-                self.keywords_pro = (
-                    kws.get("pro", []) if isinstance(kws.get("pro"), list) else []
-                )
-                self.keywords_con = (
-                    kws.get("con", []) if isinstance(kws.get("con"), list) else []
-                )
             self._switch_side("pro")
             self._centre_stack.setCurrentIndex(self.CENTRE_STACK_INDEX)
             self._mw._update_status(f"已加载一辩稿(旧格式): {fname}")
@@ -856,23 +1290,18 @@ class SpeechEditorManager:
     # ========== 词汇索引管理 ==========
 
     def _toggle_glossary(self):
-        """切换词汇索引开关"""
+        """切换词汇索引开关（不再改写文档，只让高亮器生效/失效）。"""
         self._glossary_enabled = not self._glossary_enabled
         edit = self._editor
+        if edit is None:
+            return
         if self._glossary_enabled:
             self._apply_glossary_highlights(edit)
         else:
-            text = edit.toPlainText()
-            saved_pos = edit.textCursor().position()
-            edit._begin_batch_update()
-            edit.blockSignals(True)
-            edit.setPlainText(text)
-            edit.blockSignals(False)
-            cursor = edit.textCursor()
-            cursor.setPosition(min(saved_pos, len(text)))
-            edit.setTextCursor(cursor)
-            edit._end_batch_update()
+            edit.set_glossary_terms({})
             edit.set_bound_terms_cache([])
+        if self._btn_glossary is not None:
+            self._btn_glossary.setChecked(self._glossary_enabled)
         self._mw._update_status(
             f"词汇索引: {'开启' if self._glossary_enabled else '关闭'}"
         )
@@ -1058,23 +1487,6 @@ class SpeechEditorManager:
     def _manage_clear_all(self, side: str, parent_dialog: QDialog):
         self._glossary._manage_clear_all(side, parent_dialog)
 
-    # ========== 关键词卡片管理 ==========
-
-    def _refresh_keyword_bar(self, side: str):
-        self._keyword._refresh_keyword_bar(side)
-
-    def _add_keyword_dialog(self, side: str):
-        self._keyword._add_keyword_dialog(side)
-
-    def _edit_keyword_dialog(self, side: str, idx: int):
-        self._keyword._edit_keyword_dialog(side, idx)
-
-    def _delete_keyword(self, side: str, idx: int):
-        self._keyword._delete_keyword(side, idx)
-
-    def _save_keywords_to_file(self, side: str):
-        self._keyword._save_keywords_to_file(side)
-
     # ── .stardebate 编辑器集成 ────────────────────────────────────
 
     def load_stardebate_data(self, side: str, data: dict):
@@ -1086,57 +1498,158 @@ class SpeechEditorManager:
     def get_current_side(self) -> str:
         return self._side_switch.get_current_side()
 
+    # ── 两侧正文 / 大纲（AI 投喂与 diff 的唯一入口）──
+
+    def _monitor(self, monitor_type: str, message: str, *, target: str = "",
+                 value: str = "", success: bool = True):
+        """向起居注投递一条监视日志（失败静默，绝不影响主流程）。"""
+        try:
+            from workers.diagnostics.debug_console.debug_monitor_manager import (
+                DebugMonitorManager,
+            )
+            mgr = DebugMonitorManager.instance()
+            if mgr and mgr.is_monitor_enabled(monitor_type):
+                mgr._emit_monitor_log(
+                    monitor_type, message, target=target, value=value,
+                    success=success,
+                )
+        except Exception:
+            pass
+
+    def side_content(self, side: str) -> str:
+        """按 side 取正文。
+
+        当前侧永远读编辑器（未保存的修改也要能被 AI 看到）；另一侧读缓存，
+        缓存缺失时回落到磁盘。缓存由 io 服务在载入 / 保存 / 切换时维护。
+        """
+        editor = self._editor
+        if editor is not None and side == self._current_side:
+            return editor.toPlainText()
+        cached = self._content_by_side.get(side)
+        if cached is not None:
+            return cached
+        text = self._io.read_side_content(side)
+        self._content_by_side[side] = text
+        self._monitor(
+            "variable_watch",
+            f"另一侧正文回填磁盘 side={side} len={len(text)}",
+            target="_content_by_side", value=side,
+        )
+        return text
+
+    def side_outline(self, side: str):
+        """按 side 取大纲：当前侧用编辑器实时解析，另一侧由缓存正文解析。"""
+        editor = self._editor
+        if editor is not None and side == self._current_side:
+            return editor.outline()
+        return parse_outline(self.side_content(side))
+
     # ── 段落公共 API（供 debate_claw 插件等外部模块使用）──
 
     def get_paragraphs(self, side: str) -> list:
-        """获取指定侧的段落数据。
+        """获取指定侧的段落数据（由大纲派生，不再走等分启发式）。
 
         Args:
             side: "pro" 或 "con"
 
         Returns:
-            list[dict]: paragraphs 数组，格式见 paragraph_manager.py
+            list[dict]: paragraphs 数组，形状与旧插件契约一致
         """
-        return self.paragraphs_pro if side == "pro" else self.paragraphs_con
+        return outline_paragraphs(self.side_outline(side))
 
     def get_paragraph_context_text(self, side: str) -> str:
-        """获取段落结构的 AI 上下文摘要文本。"""
-        paras = self.get_paragraphs(side)
-        return get_paragraph_context(paras)
+        """获取 AI 常驻上下文（大纲级，不包含正文）。
+
+        两侧统一走 outline：一节一行（id + 名称 + 字数 + 时长），
+        正文由 ``read_speech_paragraph(id)`` 按需读取。
+        """
+        editor = self._editor
+        current_id = ""
+        if editor is not None and side == self._current_side:
+            section = editor.current_section()
+            current_id = section.id if section else ""
+        cpm = editor.chars_per_minute if editor is not None else 250
+        outline = self.side_outline(side)
+        self._monitor(
+            "ai_watch",
+            f"AI 大纲投喂 side={side} 节数={len(outline.sections)}",
+            target="get_paragraph_context_text", value=side,
+            success=bool(outline.sections),
+        )
+        return build_outline_context(outline, cpm, current_id=current_id)
+
+    def read_speech_paragraph(self, paragraph_id: str, side: str = "") -> str:
+        """AI 工具接口：按 id 读取单节正文（不带标题行、不带 ``#``）。"""
+        side = side or self._current_side
+        section = self.side_outline(side).find(paragraph_id)
+        body = section.body.strip() if section is not None else ""
+        self._monitor(
+            "ai_watch",
+            f"AI 读取单节 side={side} id={paragraph_id} 命中={section is not None}",
+            target="read_speech_paragraph", value=paragraph_id,
+            success=section is not None,
+        )
+        return body
 
     def apply_paragraph_diff(
         self, side: str, paragraph_id: str, new_texts: list,
     ) -> str:
-        """接受 AI diff 后更新指定段落并重建 content 文本。
+        """接受 AI diff 后更新指定节的正文（保留 ``# 标题`` 行）。
+
+        v6.9.0 之前这里用 ``rebuild_content_from_paragraphs`` 重建全文，
+        而段落模型不含标题行，会直接把大纲结构冲掉。现在改为只替换目标节的
+        body 区间，标题行、其他节与尾部空白全部原样保留。
 
         Args:
             side: "pro" 或 "con"
-            paragraph_id: 目标段落 id/slug
+            paragraph_id: 目标节 id
             new_texts: 替换后的子段落数组 (list[str])
 
         Returns:
-            str: 重建后的完整 content 文本
+            str: 替换后的完整 content 文本
         """
-        if side == "pro":
-            paragraphs = self.paragraphs_pro
-        else:
-            paragraphs = self.paragraphs_con
+        edit = self._editor
+        if edit is None:
+            self._monitor(
+                "ai_watch", "AI diff 应用失败：编辑器未初始化",
+                target="apply_paragraph_diff", value=paragraph_id, success=False,
+            )
+            return ""
+        if side != self._current_side:
+            # 另一侧没有常驻编辑器，不能把当前侧文档当成它的正文改写。
+            self._mw._update_status(f"请先切换到{self._side_label(side)}再应用修改")
+            self._monitor(
+                "ai_watch",
+                f"AI diff 跳过：side={side} 非当前侧（当前 {self._current_side}）",
+                target="apply_paragraph_diff", value=paragraph_id, success=False,
+            )
+            return self.side_content(side)
 
-        updated = update_paragraph_text(paragraphs, paragraph_id, new_texts)
-        if side == "pro":
-            self.paragraphs_pro = updated
-        else:
-            self.paragraphs_con = updated
+        new_body = "\n\n".join(t.strip() for t in new_texts if str(t).strip())
+        text = edit.toPlainText()
+        section = edit.outline().find(paragraph_id)
+        if section is None:
+            # 旧 id（para_N / 结构树 slug）不再支持：段落模型不含标题行，
+            # 用它重建全文会把大纲整个冲掉。宁可不改，也不能破坏文档。
+            self._mw._update_status(f"未找到节「{paragraph_id}」，已跳过本次修改")
+            self._monitor(
+                "ai_watch", f"AI diff 未命中节 id={paragraph_id}",
+                target="apply_paragraph_diff", value=paragraph_id, success=False,
+            )
+            return text
 
-        # 重建 content
-        content = rebuild_content_from_paragraphs(updated)
+        tail_sep = "\n\n" if section.char_end < len(text) else ""
+        new_text = (
+            text[:section.body_start]
+            + (new_body + tail_sep if new_body else "")
+            + text[section.char_end:]
+        )
 
-        # 同步到编辑器
-        edit = self.edit_pro_speech if side == "pro" else self.edit_con_speech
-        edit.setPlainText(content)
-        self._apply_glossary_highlights(edit)
-
+        self._replace_document(new_text)
         label = self._side_label(side)
         self._mw._update_status(f"已更新{label}一辩稿段落 [{paragraph_id}]")
-
-        return content
+        self._monitor(
+            "ai_watch", f"AI diff 已应用 side={side} id={paragraph_id}",
+            target="apply_paragraph_diff", value=paragraph_id,
+        )
+        return new_text

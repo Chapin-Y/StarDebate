@@ -19,7 +19,6 @@ from workers.platform.common.project_files import (
     speech_path,
     write_project_json,
 )
-from ..paragraph_manager import split_content_to_paragraphs
 from ..speech_model import read_speech_record
 
 if TYPE_CHECKING:  # 避免与 manager 形成运行时循环 import
@@ -32,24 +31,36 @@ class SpeechIOService:
     def __init__(self, host: "_HostCls"):
         self._host = host
 
+    def read_side_content(self, side: str) -> str:
+        """从磁盘读一侧正文，**不触碰编辑器**。
+
+        另一侧没有常驻编辑器（``edit_pro_speech`` / ``edit_con_speech`` 是同一个
+        控件），AI 投喂与段落 diff 只能靠它拿到真实正文。文件缺失 / 非法时一律
+        返回空串，绝不抛错打断调用方。
+        """
+        speech_file = self.get_speech_filename(side)
+        if not speech_file or not os.path.isfile(speech_file):
+            return ""
+        data, status = read_speech_record(speech_file)
+        if status in ("invalid", "error"):
+            return ""
+        return data.get("content", "") or ""
+
     def _load_speech_data(self, side: str):
-        """从对应侧独立文件加载一辩稿数据到编辑框，同时加载自定义词汇索引和结构树"""
+        """从对应侧独立文件加载一辩稿数据到编辑框，同时加载自定义词汇索引。
+
+        v6.9.0 起段落与结构树都不再落盘：段落由正文 ``# 标题`` 行实时派生，
+        左栏大纲直接读编辑器，载入路径不再触碰结构树管理器。
+        """
         speech_file = self.get_speech_filename(side)
 
         # 清空当前侧数据
         if side == "pro":
             self._host.custom_glossary_pro.clear()
-            self._host.keywords_pro.clear()
             self._host.paragraphs_pro.clear()
         else:
             self._host.custom_glossary_con.clear()
-            self._host.keywords_con.clear()
             self._host.paragraphs_con.clear()
-
-        # 加载结构树数据
-        self._host._mw._structure_mgr.load_data(side)
-        if self._host._mw._structure_mgr.current_side == side:
-            self._host._mw._structure_mgr._refresh_tree(side)
 
         if speech_file and os.path.isfile(speech_file):
             data, status = read_speech_record(speech_file)
@@ -57,6 +68,7 @@ class SpeechIOService:
                 label = self._host._side_label(side)
                 self._host._mw._update_status(f"{label}一辩稿加载失败: 文件内容不是有效的一辩稿")
                 self._host._editor.clear()
+                self._host._content_by_side[side] = ""
                 return
             if status == "text_fallback":
                 label = self._host._side_label(side)
@@ -65,9 +77,11 @@ class SpeechIOService:
                 )
 
             # 阻止 textChanged 触发
+            content = data.get("content", "") or ""
+            self._host._content_by_side[side] = content
             self._host._editor.blockSignals(True)
             with self._host._get_merger(side).suspend():
-                self._host._editor.setPlainText(data.get("content", ""))
+                self._host._editor.setPlainText(content)
             self._host._editor.blockSignals(False)
 
             # 加载自定义词汇索引
@@ -78,29 +92,20 @@ class SpeechIOService:
                 else:
                     self._host.custom_glossary_con = custom_glossary
 
-            # 加载关键词卡片数据（仅供存储，UI已移除）
-            kws = data.get("keywords", [])
-            if isinstance(kws, list):
-                if side == "pro":
-                    self._host.keywords_pro = kws
-                else:
-                    self._host.keywords_con = kws
+            # 加载段落数据：v2 起段落不落盘，一律由标题行实时解析
+            self._host._editor.refresh_outline()
+            self._host._on_outline_changed()
 
-            # 加载段落数据
-            loaded_paras = data.get("paragraphs", [])
-            if isinstance(loaded_paras, list) and loaded_paras:
-                if side == "pro":
-                    self._host.paragraphs_pro = loaded_paras
-                else:
-                    self._host.paragraphs_con = loaded_paras
-            else:
-                content = self._host._editor.toPlainText().strip()
-                leaf_slugs = self._host._mw._structure_mgr.get_leaf_slugs(side)
-                auto_paras = split_content_to_paragraphs(content, leaf_slugs)
-                if side == "pro":
-                    self._host.paragraphs_pro = auto_paras
-                else:
-                    self._host.paragraphs_con = auto_paras
+            # blockSignals 期间同时跳过了 textChanged / blockCountChanged，
+            # 排版与左槽序号都得等文档布局完成后再补一次——否则首帧序号会整个
+            # 画不出来（以前是靠合并器 500ms 后那次意外重写意外带出来的）。
+            _editor = self._host._editor
+
+            def _settle_after_load():
+                _editor._relayout_blocks()
+                _editor.refresh_outline()
+
+            QTimer.singleShot(0, _settle_after_load)
 
             self._host._apply_glossary_highlights(self._host._editor)
             # 补回被 blockSignals 跳过的字数统计
@@ -109,11 +114,19 @@ class SpeechIOService:
             QTimer.singleShot(100, lambda s=side: self._host._maybe_migrate_glossary(s))
             return
         self._host._editor.clear()
+        self._host._content_by_side[side] = ""
 
-    def _on_save_speech(self, side: str):
-        """保存指定侧一辩稿（含自定义词汇索引和结构树）"""
+    def _on_save_speech(self, side: str, silent: bool = False):
+        """保存指定侧一辩稿。
+
+        Args:
+            side: pro / con。
+            silent: True 表示自动写盘（不弹成功弹窗、不刷重状态栏），
+                仅用于「停笔 2s 自动保存」路径。
+        """
         if not self._host._mw.current_debate_path:
-            CustomDialog.warning(self._host._mw, "提示", "当前没有关联的辩论文件")
+            if not silent:
+                CustomDialog.warning(self._host._mw, "提示", "当前没有关联的辩论文件")
             return
 
         speech_file = self.get_speech_filename(side)
@@ -124,10 +137,8 @@ class SpeechIOService:
         custom_glossary = (
             self._host.custom_glossary_pro if side == "pro" else self._host.custom_glossary_con
         )
-        structure_data = self._host._mw._structure_mgr._get_data(side)
-        keywords = self._host.keywords_pro if side == "pro" else self._host.keywords_con
 
-        # 读取旧记录：保存只更新五个业务字段，保留 framework 等未知字段，
+        # 读取旧记录：保存只更新业务字段，保留 framework 等未知字段，
         # 避免"先存框架、再存一辩稿"时把思维导图覆盖掉。
         existing, load_status = read_speech_record(speech_file)
         if load_status in ("invalid", "error"):
@@ -136,17 +147,17 @@ class SpeechIOService:
             )
             return
 
-        # ── 自动生成/更新 paragraphs ──
-        content = self._host._editor.toPlainText().strip() if self._host._editor else ""
+        # ── 段落只算不存（v2 契约：正文是唯一真相）──
+        # 按 side 取正文：当前侧读编辑器（未保存的修改也要落盘），另一侧读缓存 /
+        # 磁盘——直接读编辑器会把当前侧正文写进另一侧的文件里。
+        content = self._host.side_content(side).strip()
         # 纯文本脏文件：若编辑器为空（未载入），保留原文，避免保存动作清空正文。
         if load_status == "text_fallback" and not content:
             content = (existing.get("content") or "").strip()
-        leaf_slugs = self._host._mw._structure_mgr.get_leaf_slugs(side)
-        paragraphs = split_content_to_paragraphs(content, leaf_slugs)
-        if side == "pro":
-            self._host.paragraphs_pro = paragraphs
-        else:
-            self._host.paragraphs_con = paragraphs
+        if self._host._editor is not None and side == self._host._current_side:
+            self._host._editor.refresh_outline()
+            self._host._on_outline_changed()
+        paragraphs = self._host.get_paragraphs(side)
 
         if load_status == "json":
             speech_data = dict(existing)
@@ -154,43 +165,47 @@ class SpeechIOService:
             speech_data = ensure_speech_record({"content": existing.get("content", "")})
         else:
             speech_data = empty_speech_record()
+        # v2：旧文件里的 paragraphs 是同一份正文的第二份副本，保存时清掉；
+        # structure_tree / keywords 属于已下线的双真相链路，一并停写。
+        for legacy_key in ("paragraphs", "structure_tree", "keywords"):
+            speech_data.pop(legacy_key, None)
         speech_data.update({
+            "schema_version": 2,
             "content": content,
-            "paragraphs": paragraphs,
             "custom_glossary": custom_glossary,
-            "structure_tree": structure_data,
-            "keywords": keywords,
         })
 
         try:
             write_project_json(speech_file, speech_data)
-            # 刷新树控件
-            project_path = self._host._mw._get_current_project_path()
-            if project_path:
-                self._host._mw._build_tree_from_path(project_path)
-            glossary_count = len(custom_glossary)
-            struct_count = len(structure_data)
-            kw_count = len(keywords)
-            para_count = len(paragraphs)
-            self._host._mw._update_status(
-                f"{label}一辩稿已保存（{glossary_count} 条索引, "
-                f"{struct_count} 个章节, {kw_count} 个关键词, "
-                f"{para_count} 个段落）: "
-                f"{os.path.basename(speech_file)}"
-            )
-            CustomDialog.information(
-                self._host._mw, "保存成功",
-                f"{label}一辩稿已保存\n"
-                f"自定义索引：{glossary_count} 条\n"
-                f"结构树章节：{struct_count} 个\n"
-                f"关键词卡片：{kw_count} 个\n"
-                f"结构化段落：{para_count} 段"
-            )
+            self._host._content_by_side[side] = content
+            if not silent:
+                # 刷新树控件
+                project_path = self._host._mw._get_current_project_path()
+                if project_path:
+                    self._host._mw._build_tree_from_path(project_path)
+                glossary_count = len(custom_glossary)
+                para_count = len(paragraphs)
+                self._host._mw._update_status(
+                    f"{label}一辩稿已保存（{glossary_count} 条索引, "
+                    f"{para_count} 个段落）: "
+                    f"{os.path.basename(speech_file)}"
+                )
+                CustomDialog.information(
+                    self._host._mw, "保存成功",
+                    f"{label}一辩稿已保存\n"
+                    f"自定义索引：{glossary_count} 条\n"
+                    f"结构化段落：{para_count} 段"
+                )
+            if hasattr(self._host, "mark_saved"):
+                self._host.mark_saved()
         except OSError as e:
-            CustomDialog.error(
-                self._host._mw, "保存失败",
-                f"无法保存{label}一辩稿:\n{str(e)}"
-            )
+            if not silent:
+                CustomDialog.error(
+                    self._host._mw, "保存失败",
+                    f"无法保存{label}一辩稿:\n{str(e)}"
+                )
+            else:
+                self._host._mw._update_status(f"自动保存失败: {e}")
 
     def derive_debate_path(self, speech_file: str, suffix: str | None = None):
         """从一辩稿文件路径反推真实辩论主文件并缓存到 mw。
@@ -220,7 +235,7 @@ class SpeechIOService:
         """获取当前活跃侧的编辑器数据，用于保存到 .stardebate。
 
         Returns:
-            dict or None: {"content": str, "keywords": list, "custom_glossary": dict}
+            dict or None: {"content": str, "custom_glossary": dict}
         """
         side = self._host._current_side
         if side == "pro":
@@ -228,7 +243,6 @@ class SpeechIOService:
                 return None
             return {
                 "content": self._host.edit_pro_speech.toPlainText(),
-                "keywords": self._host.keywords_pro,
                 "custom_glossary": self._host.custom_glossary_pro,
             }
         else:
@@ -236,7 +250,6 @@ class SpeechIOService:
                 return None
             return {
                 "content": self._host.edit_con_speech.toPlainText(),
-                "keywords": self._host.keywords_con,
                 "custom_glossary": self._host.custom_glossary_con,
             }
 
@@ -282,17 +295,19 @@ class SpeechIOService:
             if status == "text_fallback":
                 self._host._mw._update_status("一辩稿不是合法 JSON，已按纯文本载入")
             if status in ("json", "text_fallback"):
-                self._host._editor.setPlainText(data.get("content", ""))
+                content = data.get("content", "") or ""
+                self._host._content_by_side[side] = content
+                self._host._editor.setPlainText(content)
 
     def load_stardebate_data(self, side: str, data: dict):
         """从 .stardebate 文件加载一辩稿数据到编辑器。
 
         Args:
             side: "pro" 或 "con"
-            data: {"content": "", "keywords": [...], "custom_glossary": {...}
+            data: {"content": "", "custom_glossary": {...}}
         """
+        self._host._content_by_side[side] = data.get("content", "") or ""
         if side == "pro":
-            self._host.keywords_pro = data.get("keywords", []) if isinstance(data.get("keywords"), list) else []
             self._host.custom_glossary_pro = (
                 data.get("custom_glossary", {})
                 if isinstance(data.get("custom_glossary"), dict)
@@ -301,11 +316,7 @@ class SpeechIOService:
             if self._host.edit_pro_speech:
                 self._host.edit_pro_speech.setPlainText(data.get("content", ""))
                 self._host._apply_glossary_highlights(self._host.edit_pro_speech)
-            self._host._refresh_keyword_bar("pro")
-            if self._host.speech_tabs:
-                self._host.speech_tabs.setCurrentIndex(0)
         else:
-            self._host.keywords_con = data.get("keywords", []) if isinstance(data.get("keywords"), list) else []
             self._host.custom_glossary_con = (
                 data.get("custom_glossary", {})
                 if isinstance(data.get("custom_glossary"), dict)
@@ -314,9 +325,6 @@ class SpeechIOService:
             if self._host.edit_con_speech:
                 self._host.edit_con_speech.setPlainText(data.get("content", ""))
                 self._host._apply_glossary_highlights(self._host.edit_con_speech)
-            self._host._refresh_keyword_bar("con")
-            if self._host.speech_tabs:
-                self._host.speech_tabs.setCurrentIndex(1)
 
         self._host._current_side = side
         self._host._centre_stack.setCurrentIndex(self._host.CENTRE_STACK_INDEX)

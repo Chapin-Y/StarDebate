@@ -458,6 +458,12 @@ info = api.get_debate_info()
 
 获取一方的一辩稿全文。
 
+> ⚠️ **v6.9.0 行为修正**：正/反方共用**同一个编辑器控件**（`edit_pro_speech` /
+> `edit_con_speech` 只是别名），直接读控件会把当前侧正文当成另一侧返回。
+> 现在内部走 `_speech_mgr.side_content(side)`：**当前侧读编辑器实时正文**，
+> **另一侧读内存缓存 / 磁盘文件**，两侧返回的内容真正不同。
+> 另一侧文件不存在时返回空串。
+
 ```python
 # side 参数: "pro"（正方）或 "con"（反方）
 pro_text = api.get_speech_content("pro")
@@ -904,28 +910,25 @@ else:
     print("当前一辩稿文件中未保存框架数据")
 ```
 
-#### `api.get_structure_data() -> dict`
+#### `api.get_structure_data() -> dict` ⚠️ 已废弃（v6.9.0）
 
-获取一辩稿的结构数据（章节+关键词）。
+v6.9.0 起结构树退化为**只读大纲**（由正文 `# 标题` 行实时派生），不再持有任何结构数据。
+该方法仅保留签名以免旧插件 `AttributeError`，**永远返回 `{}`**。
 
 ```python
-struct = api.get_structure_data()
-# {
-#     "pro": {
-#         "sections": [...],   # 正方章节
-#         "keywords": [...]    # 正方关键词
-#     },
-#     "con": {...}
-# }
+struct = api.get_structure_data()   # 恒为 {}
 ```
 
-#### `api.get_keywords(side: str = "pro") -> list`
+需要段落 / 大纲时请改用 `mw._speech_mgr.get_paragraphs(side)`（由正文标题行派生），
+或用 `api.get_speech_content(side)` 自行按 `# 标题` 行解析。
 
-获取某一方的关键词列表。
+#### `api.get_keywords(side: str = "pro") -> list` ⚠️ 已废弃（v6.9.0）
+
+v6.9.0 起关键词 UI 与数据链路整体下线（`keyword_service` / `KeywordCard` 已删除）。
+该方法仅保留签名，**永远返回 `[]`**；需要关键词的插件请自行维护词表。
 
 ```python
-keywords = api.get_keywords("pro")
-# [{"word": "人工智能", "note": "核心概念", "reference": "见文献A"}, ...]
+keywords = api.get_keywords("pro")   # 恒为 []
 ```
 
 ---
@@ -3811,12 +3814,16 @@ def on_some_action():
 | `workers/authoring/speech_editor/speech_editor_manager.py` | 管理器（编排层：UI 构建 + 段落 API） |
 | `icon/index/has_material.svg` | 有来源绑定的词前小图标 |
 
-> **阶段 1b 重构（2026-12）**：五簇业务逻辑已抽到
+> **阶段 1b 重构（2026-12）**：业务逻辑已抽到
 > `workers/authoring/speech_editor/services/`（`glossary_service` / `hover_card_service` /
-> `keyword_service` / `speech_io_service` / `side_switch_service`），状态统一住在
+> `speech_io_service` / `side_switch_service`），状态统一住在
 > `speech_model.py` 的 `SpeechEditorModel`。`SpeechEditorManager` 上的同名方法保留为
 > 一行转发 shim，一个版本周期内 deprecated；插件请继续只调用本文列出的公开 API，
 > 不要直接实例化 `services/` 内部协作类（其构造参数、方法名均为内部契约）。
+>
+> **v6.9.0 变更**：关键词职责簇 `keyword_service` 已整体删除（含 `KeywordCard` /
+> `AddKeywordButton` 与 `keywords` 落盘字段）；旧段落模型 `paragraph_manager.py`
+> 与结构树 AI 分析 `structure_worker.py` 一并删除，段落一律由 `outline.py` 派生。
 
 ### 4.24 启动安全加载 (v4.8.0 新增)
 
@@ -4425,8 +4432,8 @@ AI 模型通过在输出流中插入标记来请求权限：
 **Markdown 剥离（一辩稿专用）**：
 - 检测写入路径是否为 `speech_pro.json` / `speech_con.json`
 - 自动剥离 `#` `**` `` ` `` `>` `-` `---` 等 Markdown 符号，保留纯文本内容
-- 将纯文本包装为完整 JSON 格式 `{"content": "...", "custom_glossary": {...}, "structure_tree": [...], "keywords": [...]}`
-- 尽量保留原文件中的自定义词汇索引、结构树和关键词数据
+- 将纯文本包装为 JSON 格式 `{"content": "...", "custom_glossary": {...}}`
+- 只保留原文件中的自定义词汇索引 `custom_glossary`；v6.9.0 起不再写 `structure_tree` / `keywords`，旧文件里的这两项直接丢弃
 
 **通用 JSON 包装**：
 - 如果写入目标为其他 `.json` 文件且内容不是合法 JSON，自动包装为 `{"content": "..."}` 防止下游 `json.load()` 崩溃
@@ -4593,41 +4600,46 @@ AI 在 Markdown 回复中以 `[DIFF]...[/DIFF]` 标记块输出修改建议：
 | `+ ` (加号+空格) | 新增的修改后行 | 绿色半透明背景 |
 | ` ` (空格) 或无前缀 | 上下文行（不变） | 无背景变化 |
 
-#### 段落 ID 系统（v5.1）
+#### 段落 ID 系统（v6.9.0 起改由标题行派生）
 
-一辩稿 JSON 中新增 `paragraphs` 字段，每个段落有唯一 id，AI 通过此 id 定位修改目标：
+⚠️ **v6.9.0 契约变更**：`paragraphs` 字段**不再落盘**（保存时会被清掉），
+段落一律由正文里的 `# 标题` / `## 标题` 行实时解析。AI 通过标题名 id 定位修改目标：
 
-```json
-{
-  "content": "完整一辩稿正文...",
-  "paragraphs": [
-    {
-      "id": "opening",
-      "slug": "opening",
-      "node_name": "开场引入",
-      "texts": ["主席、评委、各位观众...", "今天我方的立场是..."]
-    },
-    {
-      "id": "definition",
-      "slug": "definition",
-      "node_name": "定义阐释",
-      "texts": ["首先从定义上看..."]
-    }
-  ]
-}
+```
+# 开篇立论
+
+主席、评委、各位观众...
+
+## 核心争议
+
+归属问题是第一个分水岭。
 ```
 
 **ID 来源规则：**
-- 有结构树时 → 使用树节点的 `slug` 字段（如 `opening`, `definition`）
-- 无结构树时 → 自动编号 `para_1`, `para_2`...
-- 用户可通过结构树右键菜单「编辑段落ID (slug)」自定义
+- id = 标题文本去掉空白与中英文标点后的结果（保留中文），如 `开篇立论`、`核心争议`
+- 同名标题自动追加 `-2`、`-3`
+- 整篇没有标题行时 → 退回按空行分段，id 为 `para_1`, `para_2`...
+- 正文开头（首个标题行之前）的内容归为 `前言`
+
+**旧 id（结构树 slug / `para_N`）不再支持**：段落模型不含标题行，
+用它重建全文会把大纲整个冲掉，因此 `apply_paragraph_diff` 遇到未命中 id 时
+**拒绝修改**并提示「未找到节」，绝不静默改写文档。
+
+**AI 侧配套接口**（均由 `SpeechEditorManager` 提供）：
+
+| 方法 | 说明 |
+|------|------|
+| `get_paragraph_context_text(side)` | 只给大纲（每节 id / 名称 / 字数 / 时长），**不给正文** |
+| `read_speech_paragraph(id, side="")` | 按 id 取单节正文（不含标题行、不含 `#`） |
+| `get_paragraphs(side)` | 旧插件契约形状的段落数组（由大纲派生） |
+| `apply_paragraph_diff(side, id, new_texts)` | 只替换目标节 body，标题行与其他节原样保留 |
 
 #### 渲染行为
 
 - Diff 卡片内嵌于 AI 气泡内部，与 `_AutoTB`(文本)、`_TableCard`(表格) 并列
 - 每张卡片包含元数据头（含段落标签）、可滚动内容区、底部操作按钮
 - **操作按钮：**
-  - **接受** — 用修改后的版本替换原文；若有关联段落 ID 则同步更新一辩稿段落数据并重建 content，卡片变绿色"已应用"
+  - **接受** — 用修改后的版本替换原文；若有关联段落 ID 则同步更新该节正文（标题行与其他节原样保留），卡片变绿色"已应用"
   - **拒绝** — 保留原文，卡片变灰色"已忽略"
   - **全部接受** — 当前气泡内所有 Diff 卡片一次性全部接受
 - **三态切换**：已接受/已拒绝状态均可撤销，重新切回待定
@@ -4641,7 +4653,7 @@ from plugins.debate_claw.workers.diff_widget import parse_diff_blocks, strip_dif
 blocks = parse_diff_blocks(ai_reply_text)
 # blocks = [
 #   {"title": "段落优化", "additions": 2, "deletions": 1,
-#    "paragraph": "opening",        # ← v5.1: 段落 ID
+#    "paragraph": "开篇立论",        # ← v6.9.0: 标题名 id
 #    "lines": [(_LineType.DELETED, "..."), (_LineType.ADDED, "..."), ...]},
 # ]
 
@@ -4656,7 +4668,7 @@ card = DiffCard(
     deletions=blocks[0]["deletions"],
     lines=blocks[0]["lines"],
     colors=_detect_html_colors(),  # 使用主题色
-    paragraph_id=blocks[0].get("paragraph"),  # v5.1: 段落 ID
+    paragraph_id=blocks[0].get("paragraph"),  # v6.9.0: 标题名 id
 )
 ```
 
@@ -4667,9 +4679,9 @@ card = DiffCard(
 | `plugins/debate_claw/workers/diff_widget.py` | DiffCard 组件实现 + 解析函数（支持 `段落` 字段） |
 | `plugins/debate_claw/theme/debate_claw.qss` | 深色主题 DiffCard QSS |
 | `plugins/debate_claw/theme/debate_claw_light.qss` | 浅色主题 DiffCard QSS |
-| `workers/authoring/speech_editor/paragraph_manager.py` | 段落切分/重建算法（v5.1 新增） |
-| `workers/authoring/speech_editor/speech_editor_manager.py` | 一辩稿编辑器（集成 paragraphs 保存/加载） |
-| `workers/ai/structure/structure_manager.py` | 结构树管理器（节点新增 `slug` 字段 + 右键编辑） |
+| `workers/authoring/speech_editor/outline.py` | 大纲解析 / 段落派生 / AI 大纲上下文（v6.9.0 起，段落唯一来源） |
+| `workers/authoring/speech_editor/speech_editor_manager.py` | 一辩稿编辑器（两侧正文/大纲统一入口） |
+| `workers/ai/structure/structure_manager.py` | 一辩稿只读大纲面板（v6.9.0 起：只渲染 + 跳转，无编辑、无数据落盘） |
 
 #### AI System Prompt 指导
 
@@ -6106,9 +6118,9 @@ def analyze_keywords():
     pro_text = api.get_speech_content("pro")
     con_text = api.get_speech_content("con")
 
-    # 获取预设关键词
-    pro_keywords = api.get_keywords("pro")
-    con_keywords = api.get_keywords("con")
+    # v6.9.0 起 api.get_keywords() 已废弃（恒返回 []），词表请插件自行维护
+    pro_keywords = [{"word": w} for w in MY_KEYWORDS]
+    con_keywords = [{"word": w} for w in MY_KEYWORDS]
 
     def count_keywords(text, keywords):
         result = {}
@@ -6398,8 +6410,8 @@ api.get_notes()                # -> list
 # ── 框架/结构 ──
 api.get_framework_data()            # -> list
 api.get_speech_framework_params(side="pro")  # -> dict  (v1.7.0 🆕)
-api.get_structure_data()            # -> dict
-api.get_keywords(side)              # -> list
+api.get_structure_data()            # -> {}   ⚠️ v6.9.0 起已废弃（结构树只读大纲）
+api.get_keywords(side)              # -> []   ⚠️ v6.9.0 起已废弃（关键词下线）
 
 # ── API 配置 ──
 api.get_api_config()           # -> dict  (Key 已屏蔽)
@@ -6663,7 +6675,7 @@ primary_ciphertext 解密后:
 | accept_exam_pro | 正方接质 | accept_exam files |
 | accept_exam_con | 反方接质 | accept_exam files |
 | notes | 便签数据 | sticky_notes.json |
-| structure | 结构树 | structure_mgr data |
+| ~~structure~~ | 结构树（v6.9.0 已下线） | 导入时直接丢弃 |
 | training | 训练记录 | train_*.json |
 
 ### 5.5 插件集成 API

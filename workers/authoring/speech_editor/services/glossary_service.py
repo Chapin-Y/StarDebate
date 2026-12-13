@@ -186,81 +186,38 @@ class GlossaryService:
                 self._host._mw._update_status(f"已为「{word}」添加自定义索引")
 
     def _apply_glossary_highlights(self, edit):
-        """扫描文本框，为自定义词汇索引添加高亮（accent 色 + 加粗）"""
+        """把自定义词汇索引交给 QSyntaxHighlighter 上色（不再改写文档）。
+    
+        旧实现用 ``setPlainText`` + ``mergeCharFormat`` 重刷格式，既会清掉
+        撤销栈与光标，又会经由 ``textChanged`` 触发 800ms 重入高亮。
+        现在只传一份词表给高亮器，文档内容零变动。
+        """
         if not self._host._glossary_enabled:
-            edit.setToolTip("")
+            edit.set_glossary_terms({})
+            edit.set_bound_terms_cache([])
             return
-
-        if edit is self._host.edit_con_speech:
-            custom_glossary = self._host.custom_glossary_con
-        else:
-            custom_glossary = self._host.custom_glossary_pro
-        # 单编辑器模式：根据当前 side 获取对应词汇表
+    
         if edit is self._host._editor:
             custom_glossary = (
                 self._host.custom_glossary_pro if self._host._current_side == "pro"
                 else self._host.custom_glossary_con
             )
-
-        if not custom_glossary:
-            edit.set_bound_terms_cache([])
-            return
-
-        text = edit.toPlainText()
-
-        # 新格式：accent 色 + 加粗（去掉下划线）
-        accent_color = QColor(tc("accent"))
-        fmt_base = QTextCharFormat()
-        fmt_base.setFontWeight(QFont.Bold)
-        fmt_base.setForeground(accent_color)
-
-        edit._begin_batch_update()
-        saved_cursor_pos = edit.textCursor().position()
-
-        # 重置格式
-        edit.blockSignals(True)
-        edit.setPlainText(text)
-
-        # 重新应用格式（全程 blockSignals，防止 mergeCharFormat 误触 textChanged）
-        for term, entry in custom_glossary.items():
+        elif edit is self._host.edit_con_speech:
+            custom_glossary = self._host.custom_glossary_con
+        else:
+            custom_glossary = self._host.custom_glossary_pro
+    
+        words = {}
+        for term, entry in (custom_glossary or {}).items():
             if not term:
                 continue
-
-            # 获取解释文字（兼容新旧格式）
-            if isinstance(entry, str):
-                explanation = entry
-            else:
-                explanation = entry.get("explanation", "")
-
-            term_len = len(term)
-            idx = 0
-            while True:
-                idx = text.find(term, idx)
-                if idx == -1:
-                    break
-                fmt = QTextCharFormat(fmt_base)
-                if explanation:
-                    fmt.setToolTip(
-                        self._host._wrap_tooltip_text(f"{term}: {explanation}")
-                    )
-                cursor = QTextCursor(edit.document())
-                cursor.setPosition(idx)
-                cursor.movePosition(
-                    QTextCursor.Right, QTextCursor.KeepAnchor, term_len
-                )
-                cursor.mergeCharFormat(fmt)
-                idx += term_len
-
-        edit.blockSignals(False)
-
-        cursor = edit.textCursor()
-        cursor.setPosition(min(saved_cursor_pos, len(text)))
-        edit.setTextCursor(cursor)
-        edit._end_batch_update()
-
-        # 更新索引缓存（供 paintEvent 绘制图标）
+            explanation = entry if isinstance(entry, str) else entry.get("explanation", "")
+            words[term] = explanation
+    
+        edit.set_glossary_terms(words)
         cache = self._build_bound_terms_cache(self._host._current_side)
         edit.set_bound_terms_cache(cache)
+    
 
     def _bind_source_for_term(self, word: str, side: str):
         """弹出绑定弹窗，将资料/便签绑定到指定词汇"""

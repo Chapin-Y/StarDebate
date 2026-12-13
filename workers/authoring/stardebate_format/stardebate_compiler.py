@@ -643,17 +643,6 @@ def collect_debate_data(mw, selected_modules: set) -> dict:
             data['notes'] = d
             _monitor('variable_watch', f'collect_debate_data: notes')
 
-    # ── 结构树 ──
-    if 'structure' in selected_modules:
-        try:
-            struct_pro = mw._structure_mgr._get_data('pro') if hasattr(mw._structure_mgr, '_get_data') else None
-            struct_con = mw._structure_mgr._get_data('con') if hasattr(mw._structure_mgr, '_get_data') else None
-            if struct_pro or struct_con:
-                data['structure'] = {'pro': struct_pro, 'con': struct_con}
-                _monitor('variable_watch', 'collect_debate_data: structure')
-        except Exception:
-            pass
-
     # ── 训练记录 ──
     if 'training' in selected_modules and project_dir:
         import glob as _glob
@@ -741,9 +730,6 @@ def plan_restore_paths(mw, modules: dict, selected_modules: set, project_dir: st
 
     if 'framework' in selected_modules and 'framework' in modules:
         _add(speech_path(debate_file, 'pro'))
-    if 'structure' in selected_modules and 'structure' in modules:
-        _add(speech_path(debate_file, 'pro'))
-        _add(speech_path(debate_file, 'con'))
     if 'cross_exam' in selected_modules and 'cross_exam' in modules:
         _add(related_path(debate_file, '_质询模拟'))
 
@@ -801,7 +787,7 @@ def restore_debate_data(mw, modules: dict, selected_modules: set, project_dir: s
             return None
 
     def _merge_record(path: str, updates: dict) -> bool:
-        """把字段合并进一辩稿 JSON；文件不存在时按完整五字段初始化。"""
+        """把字段合并进一辩稿 JSON；文件不存在时按完整字段初始化。"""
         existing = _read_json(path)
         record = ensure_speech_record(existing if existing is not None else empty_speech_record())
         record.update(updates)
@@ -912,28 +898,6 @@ def restore_debate_data(mw, modules: dict, selected_modules: set, project_dir: s
         if _write_json(path, modules['notes']):
             success_count += 1
         else:
-            fail_count += 1
-
-    # ── 结构树（同样落盘到对应一辩稿）──
-    if 'structure' in selected_modules and 'structure' in modules:
-        try:
-            sd = modules['structure']
-            if isinstance(sd, dict):
-                for side in ('pro', 'con'):
-                    tree = sd.get(side)
-                    if tree:
-                        path = speech_path(debate_file, side)
-                        if path:
-                            _merge_record(path, {'structure_tree': tree})
-                try:
-                    if sd.get('pro'):
-                        mw._structure_mgr._structure_data['pro'] = sd['pro']
-                    if sd.get('con'):
-                        mw._structure_mgr._structure_data['con'] = sd['con']
-                except Exception:
-                    pass
-                success_count += 1
-        except Exception:
             fail_count += 1
 
     # ── 训练记录 ──

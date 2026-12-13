@@ -564,24 +564,17 @@ class UIAssemblyMixin:
         self.speech_tabs = None  # Tab 已移除
         self.btn_back_to_detail = self._speech_mgr.btn_back_to_detail
 
-        self._speech_mgr.init_keyword_flows()
-
-        self._keyword_bar_pro = None
-        self._keyword_bar_con = None
         self._lbl_word_pro = self._speech_mgr._lbl_word
         self._lbl_word_con = self._speech_mgr._lbl_word
 
         self._custom_glossary_pro = self._speech_mgr.custom_glossary_pro
         self._custom_glossary_con = self._speech_mgr.custom_glossary_con
-        self._keywords_pro = self._speech_mgr.keywords_pro
-        self._keywords_con = self._speech_mgr.keywords_con
 
         self._on_create_speech = self._speech_mgr._on_create_speech
         self._load_speech_data = self._speech_mgr._load_speech_data
         self._on_speech_count_update = self._speech_mgr._on_speech_count_update
         self._on_save_speech = self._speech_mgr._on_save_speech
         self._import_speech_writer_text = self._speech_mgr.import_speech_writer_text
-        self._refresh_keyword_bar = lambda s: None  # 已移除
 
         # 一辩稿详情页按钮连接（需要在 speech_mgr 创建后）
         detail_page = self.centre_stack.widget(1)

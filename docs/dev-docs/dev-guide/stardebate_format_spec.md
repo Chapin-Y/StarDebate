@@ -169,16 +169,18 @@ IF has_password == 1:
         "created": "20260606_203000",
         "format": { ... }
     },
-    "speech_pro": { "content": "...", "keywords": [...] },
+    "speech_pro": { "content": "...", "custom_glossary": {...} },
     "speech_con": { ... },
     "ref_doc_pro": { "rows": [...] },
     "framework": [ { "id": 1, "text": "...", "node_type": "..." } ],
     "cross_exam": { "rounds": [...] },
     "notes": [...],
-    "structure": { "pro": [...], "con": [...] },
     "training": [ { "_filename": "train_xxx.json", ... } ]
 }
 ```
+
+> **v6.9.0 起**：导出不再包含 `structure` 模块；导入旧包时该模块被直接丢弃，
+> 不会写回一辩稿（结构树已退化为由正文 `# 标题` 行派生的只读大纲）。
 
 ---
 
@@ -187,7 +189,7 @@ IF has_password == 1:
 | module_id | 名称 | JSON 结构 |
 |-----------|------|-----------|
 | `basic` | 辩论基本信息 | `{pro, con, pro_args, con_args, created, format}` |
-| `speech_pro` | 正方一辩稿 | `{content, keywords, custom_glossary, ...}` |
+| `speech_pro` | 正方一辩稿 | `{content, custom_glossary}` |
 | `speech_con` | 反方一辩稿 | 同上 |
 | `ref_doc_pro` | 正方资料稿 | `{rows: [[...], ...]}` |
 | `ref_doc_con` | 反方资料稿 | 同上 |
@@ -198,7 +200,7 @@ IF has_password == 1:
 | `accept_exam_pro` | 正方接质 | `{messages, scores, ...}` |
 | `accept_exam_con` | 反方接质 | 同上 |
 | `notes` | 便签数据 | `[{id, text, color, pinned}, ...]` |
-| `structure` | 结构树 | `{pro: [...], con: [...]}` |
+| ~~structure~~ | 结构树（v6.9.0 已下线） | 导出不再产生，导入时丢弃 |
 | `training` | 训练记录 | `[{_filename, ...}, ...]` |
 
 ---

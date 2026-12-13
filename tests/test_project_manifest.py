@@ -61,7 +61,8 @@ def test_build_manifest_groups_and_marks_suspicious(tmp_path):
     assert modules["speech_pro"]["suspicious"] is True
     assert modules["framework"]["embedded_in"] == "speech_pro"
     assert modules["framework"]["exists"] is True
-    assert modules["structure"]["exists"] is True
+    # v6.9.0：结构树已下线为只读大纲，manifest 不再登记 structure 内嵌模块
+    assert "structure" not in modules
 
     project_modules = {m["id"]: m for m in manifest["project_modules"]}
     assert project_modules["notes"]["exists"] is True

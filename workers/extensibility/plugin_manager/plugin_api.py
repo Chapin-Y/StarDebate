@@ -187,11 +187,32 @@ class PluginSafeAPI:
         }
 
     def get_speech_content(self, side: str = "pro") -> str:
-        """获取一方的一辩稿内容"""
+        """获取一方的一辩稿内容。
+
+        ⚠️ ``edit_pro_speech`` / ``edit_con_speech`` 只是同一个编辑器控件的两个
+        别名，直接读控件会把**当前侧**的正文当成另一侧返回。优先走
+        ``_speech_mgr.side_content(side)``：它按 side 区分「当前侧读编辑器」与
+        「另一侧读缓存 / 磁盘」。
+        """
+        mgr = getattr(self.mw, "_speech_mgr", None)
+        if mgr is not None and hasattr(mgr, "side_content"):
+            try:
+                return mgr.side_content(side) or ""
+            except Exception:
+                pass
+        # 兜底：只有请求侧就是当前侧时才允许读控件，否则宁可不返也不能返错内容
         editor = getattr(self.mw, f"edit_{side}_speech", None)
-        if editor:
-            return editor.toPlainText()
-        return ""
+        if editor is None:
+            return ""
+        current = ""
+        if mgr is not None and hasattr(mgr, "get_current_side"):
+            try:
+                current = mgr.get_current_side() or ""
+            except Exception:
+                current = ""
+        if current and current != side:
+            return ""
+        return editor.toPlainText()
 
     def get_analysis_result(self, side: str = "pro") -> dict:
         """获取 AI 分析结果"""
@@ -555,11 +576,16 @@ class PluginSafeAPI:
         }
 
     def get_structure_data(self) -> dict:
-        return getattr(self.mw, "_struct_data", {})
+        """[已废弃] v6.9.0 起结构树退化为只读大纲，不再持有任何结构数据。
+
+        保留签名以免旧插件 AttributeError；永远返回空字典。
+        大纲请改用 ``get_speech_outline(side)``（若可用）或直接读正文 ``# 标题`` 行。
+        """
+        return {}
 
     def get_keywords(self, side: str = "pro") -> list:
-        attr = f"_keywords_{side}"
-        return list(getattr(self.mw, attr, []))
+        """[已废弃] v6.9.0 起关键词 UI 与数据整体下线，永远返回空列表。"""
+        return []
 
     # ============================================================
     #  UI 操作（安全限制内）

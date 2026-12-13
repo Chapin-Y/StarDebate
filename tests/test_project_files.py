@@ -75,9 +75,10 @@ def test_debate_root_excludes_meta_derived_and_training(tmp_path):
 def test_empty_speech_record_complete_and_fresh():
     first = empty_speech_record()
     second = empty_speech_record()
-    assert set(first) == {"content", "paragraphs", "custom_glossary", "structure_tree", "keywords"}
+    # v6.9.0：paragraphs / structure_tree / keywords 已停写，只剩正文与索引
+    assert set(first) == {"content", "custom_glossary"}
     assert first is not second
-    assert first["paragraphs"] is not second["paragraphs"]
+    assert first["custom_glossary"] is not second["custom_glossary"]
 
 
 def test_atomic_write_leaves_no_temp_file(tmp_path):

@@ -25,10 +25,16 @@ class SideSwitchService:
         return self._host.model.current_side
 
     def _on_speech_count_update(self, side: str):
-        """实时更新标题行右侧的字数统计"""
-        if self._host._lbl_word and self._host._editor:
-            count = len(self._host._editor.toPlainText())
-            self._host._lbl_word.setText(f"{count} 字")
+        """刷新标题行右侧的 HUD（本节 / 全文 / 口播时长）。"""
+        host = self._host
+        if getattr(host, "_editor", None) is None:
+            return
+        if hasattr(host, "_update_hud"):
+            host._update_hud()
+            return
+        if host._lbl_word:
+            count = len(host._editor.toPlainText())
+            host._lbl_word.setText(f"{count} 字")
 
     def _save_current_and_switch(self, new_side: str):
         """根据设置决定自动保存或弹窗询问，然后切换立场"""
@@ -61,14 +67,18 @@ class SideSwitchService:
             self._switch_side(new_side)
 
     def _switch_side(self, new_side: str):
-        """切换到指定立场，更新编辑器数据和所有UI"""
+        """切换到指定立场，更新编辑器数据和所有 UI。"""
         self._host._current_side = new_side
 
-        # 更新立场标签
-        emoji = self._host._side_emoji(new_side)
+        # 立场标题 + 色点（不再用 emoji 当作功能图标）
         label_text = self._host._side_label(new_side)
         if self._host._lbl_side:
-            self._host._lbl_side.setText(f"{emoji} {label_text}一辩稿")
+            self._host._lbl_side.setText(f"{label_text}一辩稿")
+        dot = getattr(self._host, "_side_dot", None)
+        if dot is not None:
+            dot.setProperty("side", new_side)
+            dot.style().unpolish(dot)
+            dot.style().polish(dot)
 
         # 更新按钮连接的 side
         if self._host._btn_save:

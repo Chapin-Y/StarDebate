@@ -47,14 +47,15 @@ KNOWN_SUFFIXES: tuple[tuple[str, str], ...] = (
 MANIFEST_NAME = "project.manifest.json"
 NOTES_NAME = "sticky_notes.json"
 
-# 一辩稿 JSON 的完整字段集合；任何写一辩稿的模块（框架/结构树/编辑器）
-# 都必须至少保留这些字段，避免生成"只有 framework"的空壳文件。
+# 一辩稿 JSON 的完整字段集合；任何写一辩稿的模块（框架 / 编辑器）都必须至少
+# 保留这些字段，避免生成"只有 framework"的空壳文件。
+#
+# v6.9.0 起只剩余两个字段：段落由正文 ``# 标题`` 行实时派生（不落盘），
+# 结构树退化为只读大纲（``structure_tree`` 停写），关键词 UI 与数据整体下线
+# （``keywords`` 停写）。旧文件里的这三个字段在下次保存时被清掉。
 SPEECH_RECORD_KEYS: tuple[str, ...] = (
     "content",
-    "paragraphs",
     "custom_glossary",
-    "structure_tree",
-    "keywords",
 )
 
 _SIDE_LABELS = {"pro": "正方", "con": "反方"}
@@ -64,15 +65,12 @@ def empty_speech_record() -> dict:
     """返回一份空的一辩稿记录（每次新对象，避免共享可变默认值）。"""
     return {
         "content": "",
-        "paragraphs": [],
         "custom_glossary": {},
-        "structure_tree": [],
-        "keywords": [],
     }
 
 
 def ensure_speech_record(data: dict | None) -> dict:
-    """补齐一辩稿五字段；已有合法字段保持不变。"""
+    """补齐一辩稿字段；已有合法字段保持不变。"""
     record = data if isinstance(data, dict) else {}
     for key, value in empty_speech_record().items():
         record.setdefault(key, value)

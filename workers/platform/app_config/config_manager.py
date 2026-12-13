@@ -665,10 +665,16 @@ class AppConfigManager:
                 self._mw._title_bar.refresh_theme_colors()
             except Exception:
                 pass
-        # 刷新一辩稿悬浮卡片颜色（跟随新主题）
-        if hasattr(self._mw, '_speech_editor_mgr'):
+        # 刷新一辩稿悬浮卡片 + 稿纸高亮颜色（跟随新主题）
+        # 注：主窗口上的属性名是 _speech_mgr，历史上这里写的是 _speech_editor_mgr，
+        # 导致 try/except 静默跳过了主题刷新。两个名字都兼容。
+        speech_mgr = getattr(self._mw, '_speech_mgr', None) or \
+            getattr(self._mw, '_speech_editor_mgr', None)
+        if speech_mgr is not None:
             try:
-                self._mw._speech_editor_mgr.refresh_hover_card_theme()
+                speech_mgr.refresh_hover_card_theme()
+                if hasattr(speech_mgr, 'refresh_editor_theme'):
+                    speech_mgr.refresh_editor_theme()
             except Exception:
                 pass
         # 刷新更新日志卡片配色（跟随新主题）

@@ -2,7 +2,7 @@
 """.stardebate 导出对话框（v2）交互契约回归。
 
 覆盖 PDF 方案里最容易回退的几条硬约束：
-  1. 14 项分两组各 7 项，且默认只勾「辩论信息 + 正反一辩稿」；
+  1. 13 项分两组（核心 6 + 分析 7），且默认只勾「辩论信息 + 正反一辩稿」；
   2. 保护方式默认内置密钥，切密码加密后密码面板展开、切回清空；
   3. 主按钮是唯一实底按钮，未选路径/密码不合格时置灰；
   4. 密码 6-32 位、两次一致才放行，状态行合并「一致性 + 强度」。
@@ -47,12 +47,14 @@ def dialog(qapp, monkeypatch, tmp_path):
 # ── 结构 ────────────────────────────────────────────────────────────────
 
 def test_modules_split_into_two_groups(dialog):
-    assert len(dialog._rows) == len(ALL_MODULES) == 14
+    # v6.9.0：structure 模块已下线，导出项由 14 项减为 13 项（核心 6 + 分析 7）
+    assert len(dialog._rows) == len(ALL_MODULES) == 13
 
     core = [m[0] for m in ALL_MODULES if m[2] == GROUP_CORE]
     analysis = [m[0] for m in ALL_MODULES if m[2] == GROUP_ANALYSIS]
-    assert len(core) == 7
+    assert len(core) == 6
     assert len(analysis) == 7
+    assert "structure" not in set(core) | set(analysis)
     assert set(core) | set(analysis) == set(dialog._rows)
 
 
@@ -163,8 +165,8 @@ def test_footer_summary_reflects_selection(dialog):
     assert dialog._lbl_footer_stat.text().startswith("0 项")
 
     dialog._select_all()
-    assert dialog._lbl_scope_count.text() == "已选 14 / 14 项"
-    assert dialog._lbl_footer_stat.text().startswith("14 项")
+    assert dialog._lbl_scope_count.text() == "已选 13 / 13 项"
+    assert dialog._lbl_footer_stat.text().startswith("13 项")
 
 
 # ── 端到端导出（不弹真实弹窗）────────────────────────────────────
