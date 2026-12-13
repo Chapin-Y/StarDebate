@@ -1,7 +1,7 @@
 """
 SvgRenderer LRU 缓存管理
 
-缓存键: (svg_path, size, primary_hex, accent_hex, mode)
+缓存键: (svg_path, size, primary_hex, accent_hex, mode, dpr)
 缓存值: QPixmap
 """
 import os

@@ -1,10 +1,13 @@
 """自定义按钮 — StarButton 通用组件，替代 Qt QPushButton。
 
 特性: 6 种排布 / 5 种占比模式 / 自动尺寸 / 竖排 / 可勾选 / QSS 样式兼容。
+      图标默认按文字字高自动定尺寸，SVG 路径按 DPR 矢量渲染。
 """
 
+import os
+
 from PyQt5.QtWidgets import (
-    QWidget, QHBoxLayout, QVBoxLayout, QLabel,
+    QWidget, QHBoxLayout, QVBoxLayout, QLabel, QApplication,
 )
 from PyQt5.QtCore import Qt, QSize, QRectF, pyqtSignal
 from PyQt5.QtGui import (
@@ -24,7 +27,8 @@ class StarButton(QWidget):
     def __init__(
         self, text: str = "", parent=None,
         *,
-        icon=None, icon_size: int = 24,
+        icon=None, icon_size: int | None = None,
+        icon_color: str | None = None,
         layout_mode: str = "h_left",
         text_vertical: bool = False,
         text_align=Qt.AlignCenter,
@@ -41,8 +45,13 @@ class StarButton(QWidget):
 
         self._text = text
         self._icon = None
+        self._icon_source = None          # ("path", svg_path) 或 QIcon
         self._icon_pixmap = None
-        self._icon_size = icon_size
+        self._icon_color = icon_color
+        self._icon_size_auto = icon_size is None
+        self._icon_size = 24 if icon_size is None else int(icon_size)
+        self._icon_dpr = None
+        self._icon_visible = True
         self._layout_mode = layout_mode
         self._text_vertical = text_vertical
         self._text_align = text_align
@@ -111,6 +120,8 @@ class StarButton(QWidget):
         self._text_label.setStyleSheet("QLabel { background: transparent; border: none; }")
         self._text_label.setAlignment(self._text_align)
         self._sync_label_font()
+        if self._icon_size_auto:
+            self._icon_size = self._auto_icon_side()
         self._update_text_display()
 
         ac = Qt.AlignCenter
@@ -139,17 +150,105 @@ class StarButton(QWidget):
         else:
             self._text_label.setText(self._text)
 
+    def _auto_icon_side(self) -> int:
+        """图标边长基准：一个汉字的行高（fm.height()），下限 12px。"""
+        return max(12, self._text_label.fontMetrics().height())
+
+    def _current_dpr(self) -> float:
+        """取当前窗口的 devicePixelRatio，未入窗口时退回主屏。"""
+        try:
+            win = self.window()
+            if win is not None:
+                return max(1.0, float(win.devicePixelRatioF()))
+        except Exception:
+            pass
+        try:
+            app = QApplication.instance()
+            if app is not None and app.primaryScreen() is not None:
+                return max(1.0, float(app.primaryScreen().devicePixelRatio()))
+        except Exception:
+            pass
+        return 1.0
+
+    def _resolve_icon_color(self) -> str:
+        """路径图标着色：icon_color > accent 白 > 主题 mono 色键。"""
+        if self._icon_color:
+            key = str(self._icon_color)
+            if key.startswith("#"):
+                return key
+            return tc(key, tc("text"))
+        if self._accent:
+            return "#FFFFFF"
+        try:
+            from components.graphics.svg_renderer import SvgRenderer
+            key = SvgRenderer.get_color_map().mono_color_key
+            if key:
+                return tc(key, tc("text"))
+        except Exception:
+            pass
+        return tc("text")
+
+    def _render_icon_pixmap(self):
+        """按最终像素尺寸×DPR 渲染图标；返回带 devicePixelRatio 的 QPixmap。"""
+        if self._icon_source is None:
+            return None
+        size = max(1, int(self._icon_size))
+        dpr = self._current_dpr()
+        if isinstance(self._icon_source, tuple) and self._icon_source[0] == "path":
+            path = self._icon_source[1]
+            if not os.path.isfile(path):
+                return None
+            try:
+                from components.graphics.svg_renderer import SvgRenderer
+                return SvgRenderer.render(
+                    path, size, mode="mono",
+                    color=self._resolve_icon_color(),
+                    device_pixel_ratio=dpr,
+                )
+            except Exception:
+                return None
+        icon = self._icon_source
+        real = max(1, int(round(size * dpr)))
+        pix = icon.pixmap(real, real)
+        if pix.isNull():
+            return None
+        if pix.width() != real or pix.height() != real:
+            pix = pix.scaled(real, real, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        pix.setDevicePixelRatio(dpr)
+        return pix
+
     def _update_icon_display(self):
-        if self._icon_pixmap is not None:
-            s = self._icon_size
-            self._icon_label.setPixmap(
-                self._icon_pixmap.scaled(s, s, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
-            self._icon_label.setFixedSize(s, s)
-            self._icon_label.show()
-        else:
+        """渲染并放置图标：物理像素按 DPR 渲染，逻辑尺寸固定为 icon_size。"""
+        if (not self._icon_visible or self._icon_source is None
+                or self._layout_mode == "text_only"):
             self._icon_label.clear()
             self._icon_label.hide()
+            return
+        pix = self._render_icon_pixmap()
+        if pix is None or pix.isNull():
+            self._icon_label.clear()
+            self._icon_label.hide()
+            return
+        self._icon_pixmap = pix
+        self._icon_dpr = pix.devicePixelRatio()
+        s = max(1, int(self._icon_size))
+        self._icon_label.setPixmap(pix)
+        self._icon_label.setFixedSize(s, s)
+        self._icon_label.show()
+
+    def _sync_icon_metrics(self):
+        """字体或 DPR 变化时重算图标边长并重绘（showEvent 调用）。"""
+        if self._icon_source is None:
+            return
+        changed = False
+        if self._icon_size_auto:
+            side = self._auto_icon_side()
+            if side != self._icon_size:
+                self._icon_size = side
+                changed = True
+        if changed or self._icon_dpr != self._current_dpr():
+            self._update_icon_display()
+            self._refresh_size()
 
     # ══════════════════════════════════════════════════════════════════
     #  尺寸计算
@@ -165,9 +264,10 @@ class StarButton(QWidget):
             tw = fm.horizontalAdvance(self._text) if self._text else 0
             th = fm.height() if self._text else 0
 
-        iw = self._icon_size if self._icon_pixmap else 0
-        ih = self._icon_size if self._icon_pixmap else 0
-        sp = 4 if (self._text and self._icon_pixmap) else 0
+        has_icon = self._icon_source is not None and self._icon_visible
+        iw = self._icon_size if has_icon else 0
+        ih = self._icon_size if has_icon else 0
+        sp = 4 if (self._text and has_icon) else 0
 
         if self._layout_mode == "text_only":
             return QSize(tw, th)
@@ -316,6 +416,11 @@ class StarButton(QWidget):
         path.addRoundedRect(rect, 6.0, 6.0)
         painter.fillPath(path, bg)
 
+    def showEvent(self, event):
+        """显示时按实际字体（QSS 生效后）与窗口 DPR 校准图标。"""
+        super().showEvent(event)
+        self._sync_icon_metrics()
+
     def resizeEvent(self, event):
         """重新计算占比 margins。"""
         super().resizeEvent(event)
@@ -377,35 +482,62 @@ class StarButton(QWidget):
     # ── 图标 ──
 
     def setIcon(self, icon):
-        """接受 QIcon、QPixmap、文件路径。"""
+        """接受 QIcon、QPixmap、文件路径（.svg 走矢量渲染，按 DPR 保证清晰）。"""
+        self._icon_source = None
         if isinstance(icon, str):
-            pix = QPixmap(icon)
-            if not pix.isNull():
+            if icon.lower().endswith(".svg"):
+                self._icon_source = ("path", icon)
                 self._icon = QIcon(icon)
-                self._icon_pixmap = pix
+            else:
+                pix = QPixmap(icon)
+                if not pix.isNull():
+                    self._icon_source = QIcon(pix)
+                    self._icon = self._icon_source
         elif isinstance(icon, QIcon):
-            self._icon = icon
-            self._icon_pixmap = icon.pixmap(QSize(self._icon_size, self._icon_size))
+            if not icon.isNull():
+                self._icon_source = icon
+                self._icon = icon
         elif isinstance(icon, QPixmap):
-            self._icon = QIcon(icon)
-            self._icon_pixmap = icon
-        if self._icon_pixmap is not None and not self._icon_pixmap.isNull():
-            self._update_icon_display()
-            self._refresh_size()
+            if not icon.isNull():
+                self._icon_source = QIcon(icon)
+                self._icon = self._icon_source
+        self._update_icon_display()
+        if (self._icon is None or self._icon.isNull()) and self._icon_pixmap is not None:
+            self._icon = QIcon(self._icon_pixmap)
+        self._refresh_size()
 
     def icon(self) -> QIcon:
         return self._icon
 
     def setIconSize(self, size):
-        if isinstance(size, QSize):
-            self._icon_size = min(size.width(), size.height())
+        """None → 恢复按字高自动；数字 → 固定边长。"""
+        if size is None:
+            self._icon_size_auto = True
+            self._icon_size = self._auto_icon_side()
         else:
-            self._icon_size = int(size)
+            self._icon_size_auto = False
+            if isinstance(size, QSize):
+                self._icon_size = min(size.width(), size.height())
+            else:
+                self._icon_size = int(size)
         self._update_icon_display()
         self._refresh_size()
 
     def iconSize(self) -> QSize:
         return QSize(self._icon_size, self._icon_size)
+
+    def setIconVisible(self, visible: bool):
+        """显示/隐藏图标（文字与图标之间的间距随之重算）。"""
+        self._icon_visible = bool(visible)
+        self._update_icon_display()
+        self._refresh_size()
+
+    def refresh_icon(self):
+        """按当前主题色与 DPR 重渲图标（主题切换后调用）。"""
+        if self._icon_size_auto:
+            self._icon_size = self._auto_icon_side()
+        self._update_icon_display()
+        self._refresh_size()
 
     # ── 可勾选 ──
 
@@ -445,6 +577,9 @@ class StarButton(QWidget):
     def setFont(self, font):
         self._external_font = QFont(font) if isinstance(font, QFont) else font
         self._sync_label_font()
+        if self._icon_size_auto:
+            self._icon_size = self._auto_icon_side()
+        self._update_icon_display()
         self._refresh_size()
         super().setFont(font)
 
@@ -494,6 +629,11 @@ class StarButton(QWidget):
         """按当前生效字体重新测量（polish / 主题切换 / 改字后调用）。"""
         if self._user_fixed_size:
             return
+        if self._icon_size_auto:
+            side = self._auto_icon_side()
+            if side != self._icon_size:
+                self._icon_size = side
+                self._update_icon_display()
         self._refresh_size()
 
     # ── 最小/最大尺寸 ──

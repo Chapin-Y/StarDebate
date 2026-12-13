@@ -2694,8 +2694,8 @@ def build_panel():
 ```python
 btn = api.create_button(
     text="搜索",                # 按钮文字
-    icon=None,                  # 图标（QIcon/QPixmap/文件路径）
-    icon_size=24,               # 图标边长（px）
+    icon=None,                  # 图标（QIcon/QPixmap/SVG 文件路径）
+    icon_size=None,             # 图标边长（px）；None=自动对齐文字字高（推荐）
     layout_mode="h_left",       # ★ 排布模式
     text_vertical=False,        # 竖排文字
     text_align="left",          # 文字对齐: "left"/"center"/"right"
@@ -2719,6 +2719,11 @@ btn = api.create_button(
 | `v_bottom` | 图标下、文字上 | 竖排 |
 | `text_only` | 仅文字 | `[搜索]` |
 | `icon_only` | 仅图标 | `[🔍]` |
+
+> **图标尺寸与清晰度（v6.8.0-beta.6+）**：
+> - `icon` 传 **SVG 文件路径**时，StarButton 会按当前主题色 + 屏幕 DPR 矢量渲染，任意缩放下都清晰；传 QIcon/QPixmap 则按原图使用（不再二次缩放，但清晰度取决于源图分辨率）。
+> - `icon_size=None`（默认）时，图标盒为正方形、边长 = 按钮文字字高（`QFontMetrics.height()`，12pt≈17px），与一个汉字天然等高；需要固定大小时显式传 `icon_size`。
+> - 路径图标的颜色跟随主题：普通按钮取主题 mono 色，`accent` 实色按钮默认白色；主题切换后需调用 `btn.refresh_icon()` 重渲染。
 
 **占比模式 (`ratio_mode`)：**
 
@@ -5428,6 +5433,8 @@ btn = api.create_button(
 | `ratio_h` | `0.75`~`0.85` | 文字区域占按钮宽度比例 |
 | `text_align` | `"left"` 或 `"center"` | 工具栏按钮推荐 left |
 | `accent` | `None` 或主题色 | 透明按钮用 None，主要操作按钮用主题色 |
+| `icon` | SVG 文件路径 | 传路径才会按主题色 + DPR 矢量渲染，比预设 QIcon 清晰 |
+| `icon_size` | `None`（默认） | 自动取文字字高；仅当需要与设计稿固定尺寸时才显式传值 |
 
 #### 8.12.3 与 QSS 的关系
 

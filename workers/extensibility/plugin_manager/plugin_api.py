@@ -1346,7 +1346,7 @@ class PluginSafeAPI:
     def create_button(
         self, text: str = "",
         *,
-        icon=None, icon_size: int = 24,
+        icon=None, icon_size: int | None = None,
         layout_mode: str = "h_left",
         text_vertical: bool = False,
         text_align="left",
@@ -1362,8 +1362,8 @@ class PluginSafeAPI:
 
         Args:
             text: 按钮文字
-            icon: 图标（QIcon/QPixmap/文件路径）
-            icon_size: 图标边长（px）
+            icon: 图标（QIcon/QPixmap/SVG 文件路径；传路径时按主题色矢量渲染）
+            icon_size: 图标边长（px）；None=自动对齐文字字高（推荐），显式传值则固定
             layout_mode: 排布模式 — "h_left"(默认)/"h_right"/"v_top"/"v_bottom"/"text_only"/"icon_only"
             text_vertical: 是否竖排文字
             text_align: 文字对齐 — "left"/"center"/"right"

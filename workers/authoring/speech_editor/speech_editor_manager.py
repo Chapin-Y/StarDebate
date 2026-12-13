@@ -34,7 +34,7 @@ from components.widgets.context_menu import MenuItem, sep, show_menu
 from components.widgets.star_button import StarButton
 from components.widgets.title_bar import TitleBar
 from components.undo.undo_commands import TextEditCommandMerger
-from components.resources.icon_loader import load_common_icon
+from components.resources.icon_loader import load_common_icon, common_icon_path
 
 from .speech_editor_widget import SpeechEditor
 from .speech_model import SpeechEditorModel, read_speech_record
@@ -345,6 +345,16 @@ class SpeechEditorManager:
             self._set_chip_state(self._chip_save.property("state") or "idle")
         # 主题切换会换字体/字号，按新字体重新量一遍控件宽度
         self._refit_controls()
+        # 路径图标按新主题色重渲（StarButton 内部矢量渲染）
+        for btn in (getattr(self, "btn_back_to_detail", None),
+                    getattr(self, "_btn_find", None),
+                    getattr(self, "_btn_focus", None),
+                    getattr(self, "_btn_glossary", None),
+                    getattr(self, "_btn_find_prev", None),
+                    getattr(self, "_btn_find_next", None),
+                    getattr(self, "_btn_find_close", None)):
+            if btn is not None:
+                btn.refresh_icon()
 
     def apply_editor_preferences(self):
         """从设置页同步行距、口播语速、标记隐藏与停笔自动保存。"""
@@ -457,7 +467,9 @@ class SpeechEditorManager:
         self.btn_back_to_detail = StarButton(
             "返回辩论详情", ratio_h=0.75, text_align=Qt.AlignLeft
         )
-        self.btn_back_to_detail.setIcon(load_common_icon("back.svg", size=14))
+        back_path = common_icon_path("back.svg")
+        if os.path.isfile(back_path):
+            self.btn_back_to_detail.setIcon(back_path)
         self.btn_back_to_detail.setFixedHeightAutoWidth(30)
         self.btn_back_to_detail.clicked.connect(
             lambda: self._centre_stack.setCurrentIndex(1)
@@ -497,9 +509,9 @@ class SpeechEditorManager:
             text, ratio_h=0.75, text_align=Qt.AlignLeft,
             checkable=checkable, checked=checked, icon_size=14,
         )
-        icon = load_common_icon(svg_name, size=14)
-        if icon is not None:
-            btn.setIcon(icon)
+        icon_path = common_icon_path(svg_name)
+        if os.path.isfile(icon_path):
+            btn.setIcon(icon_path)
         btn.setFixedHeightAutoWidth(30)
         btn.setMinimumWidth(width)
         return btn
@@ -627,14 +639,18 @@ class SpeechEditorManager:
         layout.addWidget(self._find_input)
 
         self._btn_find_prev = StarButton("", ratio_h=0.75, icon_size=13)
-        self._btn_find_prev.setIcon(load_common_icon("chevron_up.svg", size=13))
+        _prev_icon = common_icon_path("chevron_up.svg")
+        if os.path.isfile(_prev_icon):
+            self._btn_find_prev.setIcon(_prev_icon)
         self._btn_find_prev.setFixedSize(24, 24)
         self._btn_find_prev.setToolTip("上一个")
         self._btn_find_prev.clicked.connect(lambda: self._find_step(forward=False))
         layout.addWidget(self._btn_find_prev)
 
         self._btn_find_next = StarButton("", ratio_h=0.75, icon_size=13)
-        self._btn_find_next.setIcon(load_common_icon("chevron_down.svg", size=13))
+        _next_icon = common_icon_path("chevron_down.svg")
+        if os.path.isfile(_next_icon):
+            self._btn_find_next.setIcon(_next_icon)
         self._btn_find_next.setFixedSize(24, 24)
         self._btn_find_next.setToolTip("下一个")
         self._btn_find_next.clicked.connect(lambda: self._find_step(forward=True))
@@ -653,7 +669,9 @@ class SpeechEditorManager:
 
         layout.addStretch()
         self._btn_find_close = StarButton("", ratio_h=0.75, icon_size=13)
-        self._btn_find_close.setIcon(load_common_icon("close.svg", size=13))
+        _close_icon = common_icon_path("close.svg")
+        if os.path.isfile(_close_icon):
+            self._btn_find_close.setIcon(_close_icon)
         self._btn_find_close.setFixedSize(28, 28)
         self._btn_find_close.setToolTip("关闭查找")
         self._btn_find_close.clicked.connect(lambda: self._toggle_find_bar(False))

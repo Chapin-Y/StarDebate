@@ -99,14 +99,15 @@ class SvgRenderer:
             primary_c = None
             accent_c = None
 
-        # 缓存键
+        # 缓存键（含 DPR：不同缩放比渲染出的物理像素不同，不能复用）
+        ratio = float(device_pixel_ratio or cls._get_dpr())
         px = primary_c.name() if primary_c else "none"
         ax = accent_c.name() if accent_c else "none"
         if isinstance(size, int):
             sz_key = size
         else:
             sz_key = (size.width(), size.height())
-        cache_key = (svg_path, sz_key, px, ax, actual_mode)
+        cache_key = (svg_path, sz_key, px, ax, actual_mode, round(ratio, 3))
 
         # 查缓存
         if use_cache:
@@ -116,7 +117,7 @@ class SvgRenderer:
 
         # 渲染
         result = cls._do_render(svg_path, size, actual_mode,
-                                primary_c, accent_c, device_pixel_ratio)
+                                primary_c, accent_c, ratio)
 
         # 写缓存
         if use_cache and result:

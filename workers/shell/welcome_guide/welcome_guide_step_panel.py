@@ -19,7 +19,7 @@ from components.resources.res_path import get_resource_root
 from workers.platform.changelog import ChangelogView
 from .welcome_guide_components import (
     ClickableCard, GuideStepCard, GuideCheckBox, WelcomeVersionBadge,
-    render_svg_themed,
+    render_svg_themed, resolve_icon_path,
 )
 
 
@@ -126,6 +126,7 @@ class WelcomeGuideStepPanel(QFrame):
             card.refresh_theme()
         self._render_check_icon()
         self._chk.refresh_theme()
+        self._sync_nav_icons()
         for btn in (self._btn_close, self._btn_skip, self._btn_prev, self._btn_next):
             btn.update()
         self.update()
@@ -204,16 +205,26 @@ class WelcomeGuideStepPanel(QFrame):
         self._btn_skip.clicked.connect(self._on_skip)
         btn_ly.addWidget(self._btn_skip)
         btn_ly.addStretch()
-        self._btn_prev = StarButton("← 上一步", layout_mode="text_only")
+        self._btn_prev = StarButton(
+            "上一步", layout_mode="h_left",
+            icon=resolve_icon_path("back.svg") or None, icon_color="text",
+        )
         self._btn_prev.setObjectName("smallBtnStar")
+        self._btn_prev.setIconSize(14)
         self._btn_prev.clicked.connect(self._on_prev)
         btn_ly.addWidget(self._btn_prev)
-        self._btn_next = StarButton("下一步 →", layout_mode="text_only", accent=tc("accent"))
+        self._btn_next = StarButton(
+            "下一步", layout_mode="h_right", accent=tc("accent"),
+            icon=resolve_icon_path("next.svg") or None, icon_color="#FFFFFF",
+        )
         self._btn_next.setObjectName("primaryBtnStar")
-        self._btn_next.setFixedHeight(36)
+        self._btn_next.setIconSize(14)
+        self._btn_next.setFixedHeightAutoWidth(36)
         self._btn_next.clicked.connect(self._on_next)
         btn_ly.addWidget(self._btn_next)
         layout.addLayout(btn_ly)
+
+        self._sync_nav_icons()
 
     # ── 步骤页 ──────────────────────────────────────────────────
 
@@ -391,11 +402,18 @@ class WelcomeGuideStepPanel(QFrame):
         else:
             self._check_icon.setText("✓")
 
+    def _sync_nav_icons(self):
+        """按当前主题重渲导航按钮箭头（路径图标由 StarButton 内部矢量渲染）。"""
+        self._btn_prev.refresh_icon()
+        self._btn_next.refresh_icon()
+        self._btn_next.setIconVisible(self._current_step != self._total_steps - 1)
+
     def _update_step(self):
         self._stack.setCurrentIndex(self._current_step)
         self._indicator.setText(f"步骤 {self._current_step + 1}/{self._total_steps}")
         self._btn_prev.setVisible(self._current_step > 0)
-        self._btn_next.setText("完成" if self._current_step == self._total_steps - 1 else "下一步 →")
+        self._btn_next.setText("完成" if self._current_step == self._total_steps - 1 else "下一步")
+        self._btn_next.setIconVisible(self._current_step != self._total_steps - 1)
         titles = ["欢迎使用 StarDebate", "核心功能速览", "快速上手", "更新日志", "完成设置"]
         if self._current_step < len(titles):
             self._title_lbl.setText(titles[self._current_step])
