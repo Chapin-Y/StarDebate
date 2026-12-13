@@ -174,9 +174,8 @@
     border-color: @accent_blue@;
 }
 
-#vcsSearchInput::placeholder {
-    color: @muted@;
-}
+/* placeholder 颜色由 components/theme/placeholder_color.py 通过控件 palette 设置，
+   QSS 的 ::placeholder 在 Qt5 无效，主题切换时由 refresh_theme() 重新写入 */
 
 #vcsCommitInput {
     background-color: @surface@;
@@ -190,10 +189,6 @@
 
 #vcsCommitInput:focus {
     border-color: @accent_blue@;
-}
-
-#vcsCommitInput::placeholder {
-    color: @muted@;
 }
 
 /* ── 时间线 ─────────────────────────────────────────── */

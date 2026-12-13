@@ -28,6 +28,7 @@ from components.dialogs.popup_dialog import CustomDialog
 from components.graphics.svg_renderer import SvgRenderer
 from components.resources.icon_loader import load_common_icon, common_icon_path
 from components.resources.res_path import resolve_resource
+from components.theme.placeholder_color import apply_placeholder_color
 from components.theme.theme_colors import tc
 from components.widgets.shadow_container import ShadowContainer
 from components.widgets.star_button import StarButton
@@ -418,6 +419,7 @@ class VersionControlWindow(QDialog):
         self._search_input.setObjectName("vcsSearchInput")
         self._search_input.setPlaceholderText("搜索说明 / 版本号")
         self._search_input.setFixedSize(150, 28)
+        apply_placeholder_color(self._search_input)
         self._search_input.textChanged.connect(self._on_filter_changed)
         hlay.addWidget(self._search_input)
         lay.addWidget(head)
@@ -430,6 +432,7 @@ class VersionControlWindow(QDialog):
         self._commit_input.setObjectName("vcsCommitInput")
         self._commit_input.setPlaceholderText("提交说明：例如「二辩稿定稿」")
         self._commit_input.setFixedHeight(34)
+        apply_placeholder_color(self._commit_input)
         self._commit_input.returnPressed.connect(self._on_commit)
         crlay.addWidget(self._commit_input, 1)
 
@@ -552,6 +555,16 @@ class VersionControlWindow(QDialog):
         self._auto_note.setWordWrap(True)
         self._auto_note.hide()
         clay.addWidget(self._auto_note)
+
+        # 自动存档详情里 diff 视图被隐藏，布局中就没有能吸收剩余高度的项，
+        # QVBoxLayout 会把多出来的高度均分给 Preferred 策略的 QLabel：
+        # 标题/meta/分区标签被拉成等高的大块（蓝竖条被拉长、文字间距过大）。
+        # 用一块只在「无 diff」时显示的撑板独占剩余高度。
+        self._detail_spacer = QWidget()
+        self._detail_spacer.setObjectName("vcsDetailSpacer")
+        self._detail_spacer.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._detail_spacer.hide()
+        clay.addWidget(self._detail_spacer, 1)
 
         scroll.setWidget(content)
         lay.addWidget(scroll, 1)
@@ -867,6 +880,9 @@ class VersionControlWindow(QDialog):
     def refresh_theme(self):
         """主题切换后重载本地 QSS，并重绘图标/详情里的动态颜色。"""
         self.setStyleSheet(_load_qss())
+        # placeholder 颜色不受 QSS 控制，必须按控件 palette 重新写入
+        apply_placeholder_color(self._search_input)
+        apply_placeholder_color(self._commit_input)
         try:
             self._title_bar.refresh_theme_colors()
         except Exception:
@@ -910,6 +926,7 @@ class VersionControlWindow(QDialog):
         self._restore_btn.setEnabled(True)
         self._set_detail_dot(auto=(kind == "checkpoint"), visible=True)
         self._auto_note.hide()
+        self._detail_spacer.hide()
         self._file_list.clear()
         self._diff_view.clear()
 
@@ -935,6 +952,7 @@ class VersionControlWindow(QDialog):
                 "恢复不会丢失现有内容：当前状态会先被保存为一个版本，"
                 "可继续推送到远程。")
             self._auto_note.show()
+            self._detail_spacer.show()
             self._file_section.setText("快照包含的文件")
             self._diff_section.hide()
             self._diff_view.hide()
@@ -1067,6 +1085,7 @@ class VersionControlWindow(QDialog):
         self._diff_view.show()
         self._diff_view.clear()
         self._auto_note.hide()
+        self._detail_spacer.hide()
         self._restore_btn.setEnabled(False)
 
     def _collapse_detail(self):
