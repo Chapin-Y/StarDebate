@@ -32,6 +32,13 @@ config/stardebate_index.json
 config/stardebate_format_config.json
 config/storage_settings.json
 
+# ── Runtime State (本机运行态，不入库) ─────────────
+config/debug_console.json
+config/debug_monitor.json
+config/log_settings.json
+config/installed_extensions.json
+docs/log/*.db
+
 # ── 本机密钥与网页版登录态（绝不入库）─────────────
 # .api_key_store 是旧 Fernet 方案的密钥文件；与密文同时入库等于零加密
 config/.api_key_store
@@ -62,7 +69,6 @@ github_pages/
 docs/dev-docs/log/
 docs/dev-docs/Skill/
 docs/log/debug_*.log
-docs/log/native.db
 
 # ── Runtime data (PyQtWebEngine 等随机器安装，体积大) ──
 data/
@@ -78,19 +84,27 @@ Thumbs.db
 
 # ── Docs Subdirectories (local dev records) ────
 docs/dev-docs/bug_fix_records/
-docs/dev-docs/log/
-docs/dev-docs/Skill/
 docs/dev-docs/release-ops/
 
-# ── Web Pages (moved to docs/, local only) ──────
-web/
+# ── Web Pages (root page output, local only) ─────
+/web/
 
 # ── User Data (not included in source repo) ──
 extensions/
 custom_formats/
 plugins/
 .debug_webai/
-custom_formats/
+
+# ── Temp probes / scratch output (root only) ─────
+/tmp_*
+
+# ── Test / lint tool artifacts ───────────────────
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
 
 # ── Startup profiling temp outputs ─────────────────
 tools/proto_panels_*.txt
