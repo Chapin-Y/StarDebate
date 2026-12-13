@@ -86,31 +86,21 @@ class UIAssemblyMixin:
         # ── 中间内容区域：QSplitter ──────────────────────────────────
         splitter = QSplitter(Qt.Horizontal)
         splitter.setHandleWidth(2)
+        self._hsplitter = splitter
 
-        # ── 左侧面板：项目树 ──────────────────────────────────────────
+        # ── 左侧面板：项目浏览器（标题行 + 搜索行 + 语义树）─────────
         tree_panel = QFrame()
-        tree_panel.setMinimumWidth(550)
         tree_panel.setObjectName("treePanel")
+        # 设计稿 2026-12-13：最小 480 / 默认 720（用户反馈 360 下标题被截，要求至少两倍）
+        tree_panel.setMinimumWidth(480)
         self._tree_panel = tree_panel
         tree_layout = QVBoxLayout(tree_panel)
         tree_layout.setContentsMargins(10, 10, 10, 10)
-        tree_layout.setSpacing(6)
+        tree_layout.setSpacing(0)
 
-        tree_title = QLabel("项目浏览器")
-        tree_title.setObjectName("treeTitle")
-
-        self.project_tree = QTreeWidget()
-        self.project_tree.setObjectName("projectTree")
-        self.project_tree.setHeaderHidden(True)
-        self.project_tree.setIndentation(16)
-        self.project_tree.setAnimated(True)
-        self.project_tree.setCursor(Qt.PointingHandCursor)
-        self.project_tree.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.project_tree.customContextMenuRequested.connect(self._project_explorer.on_context_menu)
-        self._project_explorer.populate_tree()
-
-        tree_layout.addWidget(tree_title)
-        tree_layout.addWidget(self.project_tree)
+        # 标题行/搜索行/树/空状态 均由 ProjectExplorerManager 统一装配
+        self._project_explorer.build_panel(tree_layout)
+        QTimer.singleShot(0, self._restore_left_panel_width)
 
         # ── 结构树面板（StructureTreeManager）────────────────────────
         self._structure_mgr = StructureTreeManager(self)
@@ -651,8 +641,7 @@ class UIAssemblyMixin:
         self.btn_ai_framework.clicked.connect(self._framework_mgr.start_ai_framework)
         self._btn_toggle_plugins.clicked.connect(self._toggle_plugins_panel)
 
-        # 树控件
-        self.project_tree.itemClicked.connect(self._project_explorer.on_item_clicked)
+        # 树控件（点击已在 build_panel 内连接）
 
         # 词汇索引信号（委托 speech_mgr）
         self._speech_mgr.setup_signal_connections()
@@ -776,3 +765,72 @@ class UIAssemblyMixin:
         if hasattr(self, '_dl_size_label') and self._dl_size_label:
             self._dl_size_label.setText("")
             self._dl_size_label.setVisible(False)
+
+    # ══════════════════════════════════════════════════════════
+    #  左侧项目浏览器面板宽度（默认 360，可拖拽并记入 config）
+    # ══════════════════════════════════════════════════════════
+
+    PE_PANEL_DEFAULT_W = 720
+    PE_PANEL_MIN_W = 480
+    PE_PANEL_MAX_W = 1200
+
+    def _restore_left_panel_width(self):
+        """把左栏宽度恢复为 config 里的值（首次为 720），只在启动时执行一次。"""
+        try:
+            width = int(self._app_cfg.load_full_config().get(
+                "pe_panel_width", self.PE_PANEL_DEFAULT_W
+            ))
+        except Exception:
+            width = self.PE_PANEL_DEFAULT_W
+        # 一次性迁移：360 是旧默认值（窄栏会把标题截成「一辩稿 · …」）
+        if width == 360:
+            width = self.PE_PANEL_DEFAULT_W
+        width = max(self.PE_PANEL_MIN_W, min(width, self.PE_PANEL_MAX_W))
+
+        splitter = getattr(self, "_hsplitter", None)
+        if splitter is None or splitter.count() < 2:
+            return
+        sizes = splitter.sizes()
+        if not sizes or sizes[0] <= 0:
+            return
+        delta = width - sizes[0]
+        if abs(delta) < 4:
+            self._bind_left_panel_width(splitter)
+            return
+        sizes[0] = width
+        # 差额从中央面板扣/补（索引 3，见 Splitter 组装），不动隐藏面板
+        center_idx = 3
+        if 0 <= center_idx < len(sizes):
+            sizes[center_idx] = max(360, sizes[center_idx] - delta)
+        splitter.setSizes(sizes)
+        self._bind_left_panel_width(splitter)
+
+    def _bind_left_panel_width(self, splitter):
+        """拖拽后把左栏宽度写回 config（1.2s 防抖，避免高频 IO）。"""
+        if getattr(self, "_pe_width_timer", None) is None:
+            self._pe_width_timer = QTimer(self)
+            self._pe_width_timer.setSingleShot(True)
+            self._pe_width_timer.setInterval(1200)
+            self._pe_width_timer.timeout.connect(self._save_left_panel_width)
+        try:
+            splitter.splitterMoved.disconnect(self._on_left_panel_resized)
+        except TypeError:
+            pass
+        splitter.splitterMoved.connect(self._on_left_panel_resized)
+
+    def _on_left_panel_resized(self, *_args):
+        timer = getattr(self, "_pe_width_timer", None)
+        if timer is not None:
+            timer.start()
+
+    def _save_left_panel_width(self):
+        splitter = getattr(self, "_hsplitter", None)
+        if splitter is None or splitter.count() < 1:
+            return
+        width = splitter.sizes()[0]
+        if width < self.PE_PANEL_MIN_W:
+            return
+        try:
+            self._app_cfg.save_config(pe_panel_width=int(width))
+        except Exception:
+            pass

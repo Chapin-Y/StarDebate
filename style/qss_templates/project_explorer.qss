@@ -1,0 +1,133 @@
+/* ============================================
+   项目浏览器（语义树）— project_explorer.qss
+   设计稿：项目浏览器_视觉设计稿.html（2026-12-13）
+   色值一律走 @key@ 占位符，禁止硬编码 hex。
+   行高/缩进由代码控制（QTreeWidget.setIconSize / setIndentation），
+   这里只管颜色、字号、圆角与交互态。
+   ============================================ */
+
+/* ---------- 标题行（32px）---------- */
+#peHeader,
+#peTitleRow,
+#peSearchRow {
+    background-color: transparent;
+}
+
+#treeTitle {
+    font-size: 13pt;
+    font-weight: 600;
+    color: @text@;
+    background-color: transparent;
+    padding: 0px;
+}
+
+#peIconBtn {
+    background-color: transparent;
+    border: none;
+    border-radius: 4px;
+}
+
+#peIconBtn:hover {
+    background-color: @overlay@;
+}
+
+/* 「显示全部文件」按下态：必须有可见反馈 */
+#peIconBtn:checked {
+    background-color: @overlay@;
+}
+
+/* ---------- 搜索行 ---------- */
+/* 注意：main.qss 的全局 `QLineEdit { padding: 6px 4px }` 会把上下内边距带进来，
+   只写 padding-left/right 时实测 minimumSizeHint 高达 38px，曾把输入框裁掉 8px。
+   这里必须显式写完整 padding，并且不写 min/max-height（高度由代码按实测反推）。 */
+#peSearch {
+    font-size: 10pt;
+    color: @text@;
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 4px;
+    padding: 2px 6px;
+}
+
+#peSearch:focus {
+    border: 1px solid @accent_blue@;
+}
+
+/* ---------- 树本体 ---------- */
+#projectTree {
+    font-size: 10pt;
+    background-color: transparent;
+    border: none;
+}
+
+#projectTree::item {
+    padding: 0px 4px;
+    border-radius: 4px;
+    min-height: 26px;
+}
+
+#projectTree::item:hover {
+    background-color: @overlay@;
+}
+
+/* 选中态：文字用 text 保对比度，强调交给左侧 2px 竖条（2026-12-13 用户要求：紫色换蓝色） */
+#projectTree::item:selected {
+    background-color: @selected_bg@;
+    color: @text@;
+    border-left: 2px solid @accent_blue@;
+}
+
+/* ---------- 空状态 / 搜索无结果 ---------- */
+#peStack,
+#peStatusPage {
+    background-color: transparent;
+}
+
+#peStatusTitle {
+    font-size: 12pt;
+    font-weight: 600;
+    color: @text@;
+    background-color: transparent;
+}
+
+#peStatusDesc {
+    font-size: 10pt;
+    color: @subtext@;
+    background-color: transparent;
+}
+
+/* 空状态的两个 CTA：尺寸由 button_auto_size 实测反推，这里只管外观 */
+#pePrimaryBtn,
+#peSecondaryBtn {
+    font-size: 10pt;
+    color: @text@;
+    background-color: @base@;
+    border: 1px solid @border@;
+    border-radius: 4px;
+}
+
+#pePrimaryBtn {
+    color: @accent_blue@;
+    border: 1px solid @accent_blue@;
+}
+
+#pePrimaryBtn:hover,
+#peSecondaryBtn:hover {
+    background-color: @overlay@;
+}
+
+#pePrimaryBtn:pressed,
+#peSecondaryBtn:pressed {
+    background-color: @selected_bg@;
+}
+
+/* ---------- 结构树标题行的「更多」按钮（按钮行重排后新增）---------- */
+#structMoreBtn {
+    background-color: transparent;
+    border: none;
+    border-radius: 4px;
+}
+
+#structMoreBtn:hover {
+    background-color: @overlay@;
+}

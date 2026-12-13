@@ -43,31 +43,7 @@ QLabel {
     border-radius: 6px;
 }
 
-/* 项目浏览器标题 */
-#treeTitle {
-    font-size: 12pt;
-    font-weight: bold;
-    color: @text@;
-    background-color: transparent;
-    padding: 0px;
-}
-
-/* 项目浏览器树控件 */
-#projectTree {
-    font-size: 10pt;
-}
-#projectTree::item {
-    padding: 5px 4px;
-    border-radius: 4px;
-    min-height: 24px;
-}
-#projectTree::item:hover {
-    background-color: @overlay@;
-}
-#projectTree::item:selected {
-    background-color: @selected_bg@;
-    color: @accent_blue@;
-}
+/* 项目浏览器标题与树样式已迁到 project_explorer.qss（2026-12-13 语义树重做） */
 
 /* ========== Tab 控件 ========== */
 QTabWidget::pane {

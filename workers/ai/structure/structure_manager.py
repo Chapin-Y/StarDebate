@@ -13,6 +13,7 @@ from components.widgets.title_bar import TitleBar
 from components.widgets.star_button import StarButton
 
 from components.dialogs.popup_dialog import CustomDialog
+from components.resources.icon_loader import load_common_icon
 from components.theme.theme_colors import tc
 
 from .structure_worker import StructureAnalysisWorker
@@ -126,7 +127,8 @@ class StructureTreeManager(QFrame):
     def build_ui(self) -> 'StructureTreeManager':
         """构建结构树面板的全部 UI 组件，返回 self 以支持链式调用"""
         self.setObjectName("structurePanel")
-        self.setMinimumWidth(550)
+        # 与项目浏览器同处一个垂直分栏，宽度必须同步（用户要求至少翻倍）
+        self.setMinimumWidth(480)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -139,6 +141,20 @@ class StructureTreeManager(QFrame):
         title.setObjectName("structTitle")
         title_row.addWidget(title)
         title_row.addStretch()
+
+        # 展开/折叠从底部按钮行收进标题行菜单（面板收窄后四个按钮放不下）
+        self.btn_struct_more = QPushButton()
+        self.btn_struct_more.setObjectName("structMoreBtn")
+        self.btn_struct_more.setCursor(Qt.PointingHandCursor)
+        self.btn_struct_more.setFixedSize(24, 24)
+        _more_icon = load_common_icon("more.svg")
+        if _more_icon is not None:
+            self.btn_struct_more.setIcon(_more_icon)
+        else:
+            self.btn_struct_more.setText("···")
+        self.btn_struct_more.setToolTip("更多操作")
+        self.btn_struct_more.clicked.connect(self._show_struct_menu)
+        title_row.addWidget(self.btn_struct_more)
 
         # === 正方/反方切换按钮 ===
         side_row = QHBoxLayout()
@@ -205,8 +221,10 @@ class StructureTreeManager(QFrame):
         btn_row.addWidget(self.btn_add_root_section)
         btn_row.addWidget(self.btn_ai_structure)
         btn_row.addStretch()
-        btn_row.addWidget(self.btn_struct_expand)
-        btn_row.addWidget(self.btn_struct_collapse)
+
+        # 展开/折叠按钮保留实例（外部引用兼容）但不再占用底部按钮行
+        self.btn_struct_expand.hide()
+        self.btn_struct_collapse.hide()
 
         # === 组装 ===
         layout.addLayout(title_row)
@@ -219,6 +237,18 @@ class StructureTreeManager(QFrame):
         return self
 
     # ---- 侧切换 ----
+    def _show_struct_menu(self):
+        """结构树标题行的「更多」菜单：展开/折叠全部（从底部按钮行迁来）。"""
+        menu = QMenu(self)
+        menu.setObjectName("treeContextMenu")
+        action_expand = menu.addAction("展开全部")
+        action_expand.triggered.connect(self.structure_tree.expandAll)
+        action_collapse = menu.addAction("折叠全部")
+        action_collapse.triggered.connect(self.structure_tree.collapseAll)
+        menu.exec_(self.btn_struct_more.mapToGlobal(
+            self.btn_struct_more.rect().bottomLeft()
+        ))
+
     def _switch_side(self, side: str):
         """切换结构树的显示侧（正方/反方）"""
         self._struct_side = side

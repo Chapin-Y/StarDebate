@@ -927,6 +927,17 @@ class QuickQuizManager:
         self._on_save_session()
         self._request_ai_evaluation()
 
+    def _current_debate_root_rel(self, mw) -> str:
+        """当前辩论主文件相对项目根的路径；无项目/无辩论时返回空串。"""
+        try:
+            path = getattr(mw, "current_debate_path", None)
+            project = mw._get_current_project_path()
+            if not path or not project:
+                return ""
+            return os.path.relpath(path, project).replace(os.sep, "/")
+        except Exception:
+            return ""
+
     def _on_save_session(self):
         """保存训练会话到文件"""
         mw = self._mw
@@ -939,6 +950,8 @@ class QuickQuizManager:
         session_data = {
             "session_id": f"train_{timestamp}",
             "date": datetime.now().isoformat(),
+            # 归属辩论：供项目浏览器把训练记录挂到对应辩论束（历史记录无此字段）
+            "debate_root": self._current_debate_root_rel(mw),
             "mode": self._mode,
             "difficulty": self._difficulty,
             "format": self._format,

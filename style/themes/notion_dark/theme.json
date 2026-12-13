@@ -45,7 +45,8 @@
         "bind_source_dialog.qss",
         "welcome_guide.qss",
         "export_preview.qss",
-        "extension.qss"
+        "extension.qss",
+        "project_explorer.qss"
     ],
     "colors": {
         "base": "#181A1E",

@@ -1,16 +1,43 @@
-"""ProjectExplorerManager：项目树管理（构建/刷新/点击/右键菜单/置顶/删除）"""
-import os
+# -*- coding: utf-8 -*-
+"""ProjectExplorerManager：语义树构建 / 刷新 / 过滤 / 点击 / 右键菜单。
+
+设计要点（2026-12-13 重做，设计稿见 项目浏览器_视觉设计稿.html）：
+
+- **信息架构**：树分三段 —— 「辩论（N）」（manifest 驱动，每束 9 个槽位，缺失项置灰）
+  →「项目级」（便签/资料池/训练/扩写/其他）→「原始文件」（惰性扫盘，受「显示全部文件」控制）。
+- **重建模型**：每次重建前快照展开/选中/滚动，重建后按 key 还原，解决「一保存树全塌」。
+- **状态列**：第 1 列由 ``StatusDelegate`` 自绘（胶囊徽标、✓、未生成），见 delegate.py。
+- **耗时动作惰性**：原始文件子树展开时才扫盘；记录路径不在构建期遍历。
+
+仍然保留的既有能力：单击即开、置顶、删除、插件右键菜单项、manifest 迁移、.stardebate 节点。
+"""
+
+from __future__ import annotations
+
 import json
+import os
 import shutil
+import subprocess
+import sys
+from datetime import datetime
+
+from PyQt5.QtCore import QSize, Qt, QTimer
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPalette
 from PyQt5.QtWidgets import (
-    QTreeWidget, QTreeWidgetItem, QMenu, QFileDialog,
+    QApplication,
+    QFileDialog,
+    QHeaderView,
     QInputDialog,
+    QMenu,
+    QStackedWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QTreeWidgetItemIterator,
 )
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont
 
 from components.dialogs.popup_dialog import CustomDialog
 from components.resources.icon_loader import load_common_icon
+from components.theme.theme_colors import tc
 from workers.extensibility.plugin_manager import get_manager
 from workers.platform.project_manifest import (
     build_manifest,
@@ -20,54 +47,60 @@ from workers.platform.project_manifest import (
     refresh_manifest,
     write_manifest,
 )
+from workers.shell.project_explorer import model as tree_model
+from workers.shell.project_explorer.delegate import (
+    ROLE_STATUS_KIND,
+    ROLE_STATUS_TEXT,
+    STATUS_BADGE,
+    STATUS_CHECK,
+    STATUS_NONE,
+    STATUS_TEXT,
+    STATUS_TODO,
+    StatusDelegate,
+)
+from workers.shell.project_explorer.panel import ExplorerHeader, ExplorerStatusPage
+
+#: 第 0 列携带的节点种类（与 .stardebate 节点的 Qt.UserRole+1 共用同一槽位）
+ROLE_KIND = Qt.UserRole + 1
+#: 稳定的状态键（展开/选中记忆用）；UserRole+2 已被 .stardebate 路径占用
+ROLE_KEY = Qt.UserRole + 5
+#: 惰性子节点标记：值为待扫描的目录
+ROLE_LAZY = Qt.UserRole + 6
+#: 节点携带的模块 ID（供点击路由直接用，不再反查 manifest）
+ROLE_MODULE = Qt.UserRole + 7
+
+STATUS_COL_WIDTH = 96
+#: 状态列宽上下限（宽度按实测文字反推，禁止写死）
+STATUS_COL_MIN = 56
+STATUS_COL_MAX = 200
+ROW_H_BUNDLE = 28
+ROW_H_SLOT = 26
 
 
-_MODULE_ICONS = {
-    "speech_pro": "speech.svg",
-    "speech_con": "speech.svg",
-    "speech_legacy": "speech.svg",
-    "analysis_pro": "analysis.svg",
-    "analysis_con": "analysis.svg",
-    "analysis_legacy": "analysis.svg",
-    "ref_doc_pro": "form.svg",
-    "ref_doc_con": "form.svg",
-    "ref_doc_legacy": "form.svg",
-    "cross_exam": "cross.svg",
-    "accept_exam_pro": "accept.svg",
-    "accept_exam_con": "accept.svg",
-    "accept_exam_legacy": "accept.svg",
-    "training": "train.svg",
-    "notes": "note.svg",
-    "material_pool": "folder.svg",
-    "basic": "debate.svg",
-}
+def _monitor(message: str) -> None:
+    """监视钩子：树的操作写入 stderr，由启动时的重定向器落盘。"""
+    try:
+        now = datetime.now()
+        ts = now.strftime("%H:%M:%S") + f".{now.microsecond // 1000:03d}"
+        sys.stderr.write(f"[{ts}] [INFO] [TREE] {message}\n")
+        sys.stderr.flush()
+    except Exception:
+        pass
 
 
-def _get_file_icon(filename: str, module_id: str | None = None) -> "QIcon":
-    """根据 manifest 模块 ID 或文件名返回对应类型的 SVG 图标。"""
-    if module_id and module_id in _MODULE_ICONS:
-        return load_common_icon(_MODULE_ICONS[module_id])
-    if "_分析" in filename:
-        return load_common_icon("analysis.svg")
-    if any(k in filename for k in ("_一辩稿", "_正方一辩稿", "_反方一辩稿", "_一辩稿_分析")):
-        return load_common_icon("speech.svg")
-    if "_资料稿" in filename:
-        return load_common_icon("form.svg")
-    if "_质询模拟" in filename:
-        return load_common_icon("cross.svg")
-    if "_接质模拟_" in filename:
-        return load_common_icon("accept.svg")
-    if filename.startswith("train_") and filename.endswith(".json"):
-        return load_common_icon("train.svg")
-    if filename.endswith(".stardebate"):
+def _get_file_icon(filename: str) -> "object":
+    """原始文件子树的图标：按扩展名给一个兜底图标。"""
+    lower = filename.lower()
+    if lower.endswith(".stardebate"):
         return load_common_icon("STDB.svg")
-    if filename.endswith(".json"):
-        return load_common_icon("debate.svg")
+    if lower.endswith(".json"):
+        return load_common_icon("file.svg")
     return load_common_icon("unknown.svg")
 
 
 def _simplify_name(name: str) -> str:
     """简化文件名：去掉第一个 _ 之前的内容 + 去掉扩展名。
+
     - 辩论_一辩稿.json      → 一辩稿
     - 赛题1_质询模拟.json    → 质询模拟
     - 无下划线的文件.json    → 无下划线的文件
@@ -85,38 +118,193 @@ class ProjectExplorerManager:
         """
         Args:
             mw: StarDebateWindow 实例引用，需提供以下属性/方法：
-                - project_tree: QTreeWidget
-                - centre_stack: QStackedWidget
-                - current_debate_path / current_debate_data
-                - _pinned_items: set
-                - _ref_doc_mgr
-                - _speech_mgr (SpeechEditorManager)
-                - _cross_mgr (CrossExaminationManager)
-                - _accept_mgr (AcceptExaminationManager)
-                - _train_mgr (TrainingManager)
-                - _tournament_mgr (TournamentManager)
-                - _update_status(msg)
-                - _display_debate(file_path, data)
-                - _build_tree_from_path(path)
-                - _derive_debate_path(file_path, suffix)
+                - centre_stack、current_debate_path / current_debate_data
+                - _pinned_items、_ref_doc_mgr、_speech_mgr、_cross_mgr
+                - _accept_mgr、_train_mgr、_tournament_mgr
+                - _update_status(msg)、_display_debate(file_path, data)
+                - _build_tree_from_path(path)、_derive_debate_path(file_path, suffix)
         """
         self._mw = mw
         # 同一会话内用户选择「暂不迁移」后不再重复弹窗
         self._manifest_declined: set[str] = set()
 
+        self._tree: QTreeWidget | None = None
+        self._header: ExplorerHeader | None = None
+        self._status_page: ExplorerStatusPage | None = None
+        self._stack: QStackedWidget | None = None
+
+        self._root_path: str | None = None
+        self._manifest_modules: dict[str, str] = {}
+        self._show_all_files: bool = False
+        self._simplify_files: bool = True
+        self._filter_text: str = ""
+        self._expanded_keys: set[str] = set()
+        self._current_bundle_key: str | None = None
+
+        # 不把 mw 当 parent：它不一定是 QObject（测试替身），自己持有引用即可
+        self._persist_timer = QTimer()
+        self._persist_timer.setSingleShot(True)
+        self._persist_timer.setInterval(1200)
+        self._persist_timer.timeout.connect(self._persist_state)
+
+    # ══════════════════════════════════════════════════════════
+    #  面板装配
+    # ══════════════════════════════════════════════════════════
+
     @property
     def tree(self) -> QTreeWidget:
-        return self._mw.project_tree
+        return self._tree
 
-    # ========== 初始化 ==========
+    @property
+    def header(self) -> ExplorerHeader:
+        return self._header
+
+    def build_panel(self, container_layout):
+        """在左侧面板布局里装配「标题行 + 搜索行 + (树 / 状态页)」。
+
+        由 ui_assembly 在构建左侧面板时调用一次；树控件在内部创建并回填
+        ``mw.project_tree``，保持既有模块（.stardebate 编辑器等）的引用可用。
+        """
+        if self._tree is not None:
+            return
+
+        self._tree = QTreeWidget()
+        tree = self._tree
+        tree.setObjectName("projectTree")
+        tree.setHeaderHidden(True)
+        tree.setColumnCount(2)
+        tree.setIndentation(16)
+        tree.setIconSize(QSize(14, 14))
+        tree.setAnimated(False)
+        tree.setUniformRowHeights(True)
+        tree.setCursor(Qt.PointingHandCursor)
+        tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        tree.setItemDelegateForColumn(1, StatusDelegate(tree))
+        tree.setSelectionMode(QTreeWidget.SingleSelection)
+
+        header = tree.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.Fixed)
+        tree.setColumnWidth(1, STATUS_COL_MIN)
+
+        tree.customContextMenuRequested.connect(self.on_context_menu)
+        tree.itemClicked.connect(self.on_item_clicked)
+        tree.itemExpanded.connect(self._on_item_expanded)
+        tree.itemCollapsed.connect(self._on_item_collapsed)
+
+        self._header = ExplorerHeader()
+        self._header.search_changed.connect(self.apply_filter)
+        self._header.refresh_clicked.connect(self.refresh)
+        self._header.show_all_toggled.connect(self.set_show_all_files)
+        self._header.collapse_all_clicked.connect(self.collapse_all)
+        self._header.reveal_project_clicked.connect(self._reveal_project)
+
+        self._status_page = ExplorerStatusPage()
+        self._status_page.open_project_requested.connect(self.open_project_dialog)
+        self._status_page.new_project_requested.connect(self.create_project)
+        self._status_page.clear_filter_requested.connect(self._on_status_reset)
+
+        self._stack = QStackedWidget()
+        self._stack.setObjectName("peStack")
+        self._stack.addWidget(tree)              # 0: 树
+        self._stack.addWidget(self._status_page)  # 1: 状态页
+
+        container_layout.addWidget(self._header)
+        container_layout.addWidget(self._stack, 1)
+
+        # 兼容既有代码：mw.project_tree 仍指向树控件
+        self._mw.project_tree = tree
+
+        self._restore_prefs()
+        self.populate_tree()
+        self.sync_theme()
+
+    def sync_theme(self):
+        """主题切换后刷新树的选中底色。
+
+        QSS 的 ``::item:selected`` 管不到左侧的 branch 区域，Qt 用
+        ``QPalette.Highlight`` 画它，不设就会出现“本色行 + 默认亮蓝缩进块”。
+        由 ``AppConfigManager.apply_style()`` 在每次换肤后调用。
+        """
+        if self._tree is None:
+            return
+        palette = self._tree.palette()
+        palette.setColor(QPalette.Highlight, QColor(tc("selected_bg")))
+        palette.setColor(QPalette.HighlightedText, QColor(tc("text")))
+        palette.setColor(QPalette.Base, QColor(tc("surface")))
+        self._tree.setPalette(palette)
+        self._tree.viewport().update()
+
+    def _fit_status_column(self):
+        """按实测字体反推状态列宽（根节点「3 辩论 · 23 项」曾被 96px 裁成「…论 · 23 项」）。"""
+        if self._tree is None:
+            return
+        metrics = QFontMetrics(self._tree.font())
+        widest = 0
+        it = QTreeWidgetItemIterator(self._tree)
+        while it.value() is not None:
+            item = it.value()
+            kind = item.data(1, ROLE_STATUS_KIND)
+            text = str(item.data(1, ROLE_STATUS_TEXT) or "")
+            if kind == STATUS_BADGE:
+                widest = max(widest, 38)        # 30px 胶囊 + 8px 右边距
+            elif text:
+                widest = max(widest, metrics.horizontalAdvance(text))
+            it += 1
+        width = max(STATUS_COL_MIN, min(widest + 14, STATUS_COL_MAX))
+        if width != self._tree.columnWidth(1):
+            self._tree.setColumnWidth(1, width)
+
+    def _restore_prefs(self):
+        """从 config 读回「显示全部文件」等会话偏好。"""
+        try:
+            cfg = self._mw._app_cfg.load_full_config()
+        except Exception:
+            cfg = {}
+        self._show_all_files = bool(cfg.get("pe_show_all_files", False))
+        self._simplify_files = bool(cfg.get("simplify_tree_names", True))
+        keys = cfg.get("pe_expanded_keys") or []
+        if isinstance(keys, list):
+            self._expanded_keys = {str(k) for k in keys}
+        if self._header is not None:
+            self._header.set_show_all(self._show_all_files)
+
+    def _persist_state(self):
+        """把展开状态与「显示全部文件」写回 config（1.2s 防抖）。"""
+        try:
+            self._mw._app_cfg.save_config(
+                pe_show_all_files=self._show_all_files,
+                pe_expanded_keys=sorted(self._expanded_keys)[:200],
+            )
+        except Exception as exc:
+            _monitor(f"保存浏览偏好失败: {exc!r}")
+
+    # ══════════════════════════════════════════════════════════
+    #  空状态
+    # ══════════════════════════════════════════════════════════
 
     def populate_tree(self):
-        """初始化树形控件（空状态）"""
-        self.tree.clear()
-        hint = QTreeWidgetItem(self.tree, ["请通过「文件 → 打开项目」选择文件夹"])
-        hint.setFlags(Qt.NoItemFlags)
+        """未打开项目时的空状态（不再往树里塞一行灰字）。"""
+        if self._tree is not None:
+            self._tree.clear()
+        self._root_path = None
+        if self._stack is not None and self._status_page is not None:
+            self._status_page.show_no_project()
+            self._stack.setCurrentWidget(self._status_page)
 
-    # ========== 项目操作 ==========
+    def _show_tree(self):
+        if self._stack is not None and self._tree is not None:
+            self._stack.setCurrentWidget(self._tree)
+
+    def _on_status_reset(self):
+        """状态页的主按钮：清空筛选并重新渲染。"""
+        if self._header is not None:
+            self._header.clear_search()
+
+    # ══════════════════════════════════════════════════════════
+    #  项目操作
+    # ══════════════════════════════════════════════════════════
 
     def create_project(self):
         """创建项目：选择父目录并输入项目名"""
@@ -140,6 +328,7 @@ class ProjectExplorerManager:
             self._mw._update_status(f"项目已创建: {project_path}")
             self._mw._build_tree_from_path(project_path)
             self._mw._save_config(project_path)
+            _monitor(f"创建项目: {project_path}")
         except OSError as e:
             CustomDialog.error(self._mw, "创建失败", f"无法创建项目:\n{str(e)}")
 
@@ -151,6 +340,7 @@ class ProjectExplorerManager:
         # 旧项目：先询问是否备份并生成清单；拒绝也继续按旧格式打开。
         self._maybe_migrate_manifest(folder)
         self._mw._update_status(f"已打开项目: {folder}")
+        self._expanded_keys.clear()
         self._mw._build_tree_from_path(folder)
         self._mw._save_config(folder)
 
@@ -194,87 +384,379 @@ class ProjectExplorerManager:
         if result.get("suspicious"):
             msg += f"\n检测到 {len(result['suspicious'])} 个疑似历史套娃文件，已标记为 suspicious"
         self._mw._update_status(msg)
+        _monitor(f"生成项目清单: {folder}")
+
+    # ══════════════════════════════════════════════════════════
+    #  树构建
+    # ══════════════════════════════════════════════════════════
 
     def build_tree_from_path(self, root_path: str):
-        """递归扫描文件夹，展示到树控件"""
-        self.tree.clear()
-        # 有 manifest 时以清单的模块 ID 为权威；缺失时回退文件名规则。
-        self._manifest_modules = module_index(root_path)
-        folder_name = os.path.basename(root_path) or root_path
-        root_item = QTreeWidgetItem(self.tree, [folder_name])
-        root_item.setData(0, Qt.UserRole, root_path)
-        root_item.setIcon(0, load_common_icon("folder.svg"))
-        root_item.setExpanded(True)
+        """按 manifest 重建语义树；重建前后做展开/选中/滚动快照。"""
+        if root_path is None:
+            self.populate_tree()
+            return
+        if self._tree is None:
+            return
 
-        # 读取是否简化文件名
-        config = self._mw._app_cfg.load_full_config()
-        simplify = config.get("simplify_tree_names", True)
+        snapshot = self._capture_state()
+        root_path = os.path.abspath(root_path)
+        self._root_path = root_path
+        self._show_tree()
 
-        self._populate_dir(root_item, root_path, simplify)
+        self._tree.setUpdatesEnabled(False)
+        try:
+            self._tree.clear()
+            self._manifest_modules = module_index(root_path)
+            view = tree_model.build_project_view(root_path, self._show_all_files)
+            self._render_node(view, None)
+        finally:
+            self._tree.setUpdatesEnabled(True)
+
         # 清单已存在时随保存动作刷新路径/校验和；不存在则不隐式创建。
         try:
             refresh_manifest(root_path)
         except OSError:
             pass
-        self._mw._update_status(f"项目加载完成: {os.path.basename(root_path)}")
 
-    def _populate_dir(self, parent_item: QTreeWidgetItem, dir_path: str, simplify: bool = True):
-        """递归填充目录子节点（置顶项排在前面）"""
+        self._restore_state(snapshot)
+        if self._filter_text:
+            self._apply_filter_now(self._filter_text)
+        self.sync_theme()
+        self._fit_status_column()
+        # QSS 字号在 polish 后才生效，再算一次（禁止按点数估算宽度）
+        QTimer.singleShot(0, self._fit_status_column)
+        self._mw._update_status(f"项目加载完成: {os.path.basename(root_path)}")
+        _monitor(f"重建语义树: {root_path}（{self._tree.topLevelItemCount()} 个根节点）")
+
+    def refresh(self):
+        """手动刷新：清掉 JSON 缓存后重建。"""
+        if not self._root_path:
+            return
+        tree_model.clear_cache()
+        self.build_tree_from_path(self._root_path)
+        _monitor(f"手动刷新: {self._root_path}")
+
+    def _render_node(self, node: tree_model.Node, parent: QTreeWidgetItem | None):
+        item = QTreeWidgetItem([node.label, ""])
+        item.setData(0, ROLE_KIND, node.kind)
+        item.setData(0, ROLE_KEY, node.key)
+        item.setData(0, ROLE_MODULE, node.module_id or "")
+        if node.path:
+            item.setData(0, Qt.UserRole, node.path)
+        self._apply_node_style(item, node)
+
+        if parent is None:
+            self._tree.addTopLevelItem(item)
+        else:
+            parent.addChild(item)
+
+        if node.children is None:
+            # 惰性：给一个占位子项让展开箭头出现
+            placeholder = QTreeWidgetItem(["载入中…", ""])
+            placeholder.setFlags(Qt.NoItemFlags)
+            placeholder.setData(0, ROLE_LAZY, node.path or "")
+            item.addChild(placeholder)
+        else:
+            for child in node.children:
+                self._render_node(child, item)
+        return item
+
+    def _apply_node_style(self, item: QTreeWidgetItem, node: tree_model.Node):
+        """图标 / 粗体 / 状态列数据。
+
+        注意：状态数据必须写到**第 1 列**，委托只能从自己所在列取 data()。
+        """
+        kind = node.kind
+        if kind == tree_model.ROOT:
+            item.setIcon(0, load_common_icon("folder.svg"))
+            font = item.font(0)
+            font.setBold(True)
+            item.setFont(0, font)
+            item.setData(1, ROLE_STATUS_KIND, STATUS_TEXT)
+            item.setData(1, ROLE_STATUS_TEXT, node.status_text)
+            item.setToolTip(0, node.path or node.label)
+        elif kind == tree_model.SECTION:
+            icon = load_common_icon(node.icon or "folder.svg")
+            if icon is not None:
+                item.setIcon(0, icon)
+            item.setForeground(0, QColor(tc("subtext")))
+            item.setData(1, ROLE_STATUS_KIND, STATUS_NONE)
+        elif kind == tree_model.BUNDLE:
+            icon = load_common_icon(node.icon or "debate.svg")
+            if icon is not None:
+                item.setIcon(0, icon)
+            font = item.font(0)
+            font.setBold(True)
+            item.setFont(0, font)
+            item.setData(1, ROLE_STATUS_KIND, STATUS_BADGE)
+            item.setData(1, ROLE_STATUS_TEXT, node.badge)
+            item.setToolTip(0, node.tooltip or node.label)
+        elif kind == tree_model.SLOT:
+            icon = load_common_icon(node.icon or "file.svg")
+            if icon is not None:
+                item.setIcon(0, icon)
+            if node.exists:
+                item.setData(1, ROLE_STATUS_KIND, STATUS_CHECK)
+            else:
+                item.setData(1, ROLE_STATUS_KIND, STATUS_TODO)
+                item.setData(1, ROLE_STATUS_TEXT, node.status_text or "未生成")
+                item.setForeground(0, QColor(tc("subtext")))
+            item.setToolTip(0, node.tooltip or node.label)
+        elif kind == tree_model.GROUP:
+            icon = load_common_icon(node.icon or "folder.svg")
+            if icon is not None:
+                item.setIcon(0, icon)
+            item.setForeground(0, QColor(tc("subtext")))
+            item.setData(1, ROLE_STATUS_KIND, STATUS_NONE)
+        elif kind == tree_model.DIR:
+            item.setIcon(0, load_common_icon("folder.svg"))
+            item.setData(1, ROLE_STATUS_KIND, STATUS_NONE)
+            item.setToolTip(0, node.path or node.label)
+        else:
+            icon = _get_file_icon(node.label)
+            if icon is not None:
+                item.setIcon(0, icon)
+            item.setData(1, ROLE_STATUS_KIND, STATUS_NONE)
+            if node.status_text and not node.exists:
+                item.setForeground(0, QColor(tc("subtext")))
+            item.setToolTip(0, node.tooltip or node.path or node.label)
+
+    # ---- 状态快照 ----
+
+    def _capture_state(self) -> dict:
+        if self._tree is None:
+            return {"expanded": set(), "selected": None, "scroll": 0}
+        expanded: set[str] = set()
+        it = QTreeWidgetItemIterator(self._tree)
+        while it.value() is not None:
+            item = it.value()
+            if item.isExpanded():
+                key = item.data(0, ROLE_KEY)
+                if key:
+                    expanded.add(str(key))
+            it += 1
+        current = self._tree.currentItem()
+        selected = current.data(0, ROLE_KEY) if current is not None else None
+        scroll = self._tree.verticalScrollBar().value()
+        return {
+            "expanded": expanded | self._expanded_keys,
+            "selected": str(selected) if selected else None,
+            "scroll": scroll,
+        }
+
+    def _restore_state(self, snapshot: dict):
+        """按 key 还原展开/选中/滚动；首次加载只展开当前辩论束。"""
+        if self._tree is None:
+            return
+        expanded: set[str] = set(snapshot.get("expanded") or ())
+        selected = snapshot.get("selected")
+        first_load = not expanded
+
+        self._tree.blockSignals(True)
         try:
-            entries_raw = os.listdir(dir_path)
-        except PermissionError:
-            error_item = QTreeWidgetItem(parent_item, ["[权限不足]"])
+            it = QTreeWidgetItemIterator(self._tree)
+            while it.value() is not None:
+                item = it.value()
+                key = str(item.data(0, ROLE_KEY) or "")
+                kind = item.data(0, ROLE_KIND)
+                if key and key in expanded:
+                    item.setExpanded(True)
+                elif first_load and kind == tree_model.SECTION and key == "sec:debates":
+                    item.setExpanded(True)
+                elif first_load and kind == tree_model.BUNDLE and self._is_current_bundle(item):
+                    item.setExpanded(True)
+                it += 1
+
+            if selected:
+                it2 = QTreeWidgetItemIterator(self._tree)
+                while it2.value() is not None:
+                    item = it2.value()
+                    if str(item.data(0, ROLE_KEY) or "") == selected:
+                        self._tree.setCurrentItem(item)
+                        break
+                    it2 += 1
+        finally:
+            self._tree.blockSignals(False)
+
+        if not first_load:
+            self._tree.verticalScrollBar().setValue(int(snapshot.get("scroll") or 0))
+
+    def _is_current_bundle(self, item: QTreeWidgetItem) -> bool:
+        """首屏只展开「当前辩论」那一束；无法判定时展开第一束。"""
+        path = item.data(0, Qt.UserRole)
+        current = getattr(self._mw, "current_debate_path", None)
+        if path and current:
+            return os.path.normcase(os.path.abspath(path)) == os.path.normcase(
+                os.path.abspath(current)
+            )
+        if path and not current:
+            # 没有当前辩论：展开第一束（只要还没展开过任何别的束）
+            parent = item.parent()
+            return parent is not None and parent.indexOfChild(item) == 0
+        return False
+
+    # ---- 惰性展开 ----
+
+    def _on_item_expanded(self, item: QTreeWidgetItem):
+        key = item.data(0, ROLE_KEY)
+        if key:
+            self._expanded_keys.add(str(key))
+            self._persist_timer.start()
+        if item.childCount() != 1:
+            return
+        first = item.child(0)
+        dir_path = first.data(0, ROLE_LAZY) if first is not None else None
+        if not dir_path:
+            return
+        # 注意：QTreeWidgetItem 不是 QObject，没有 blockSignals（这里曾在运行时炸过）
+        item.takeChild(0)
+        # 「简化文件名」开关可能在设置页里刚改过，展开时重新取一次（用户驱动，不刷屏）
+        try:
+            self._simplify_files = bool(
+                self._mw._app_cfg.load_full_config().get("simplify_tree_names", True)
+            )
+        except Exception:
+            pass
+        for node in tree_model.iter_raw_children(
+                dir_path, self._show_all_files, self._simplify_files):
+            self._render_node(node, item)
+
+    def _on_item_collapsed(self, item: QTreeWidgetItem):
+        key = item.data(0, ROLE_KEY)
+        if key:
+            self._expanded_keys.discard(str(key))
+            self._persist_timer.start()
+
+    def collapse_all(self):
+        if self._tree is None:
+            return
+        self._tree.collapseAll()
+        self._expanded_keys.clear()
+        self._persist_timer.start()
+        self._mw._update_status("项目浏览器: 已折叠全部")
+        _monitor("折叠全部")
+
+    # ══════════════════════════════════════════════════════════
+    #  过滤
+    # ══════════════════════════════════════════════════════════
+
+    def apply_filter(self, text: str):
+        self._filter_text = (text or "").strip()
+        if self._tree is None or not self._root_path:
+            return
+        self._apply_filter_now(self._filter_text)
+
+    def _apply_filter_now(self, text: str):
+        needle = text.casefold()
+        if not needle:
+            self._reset_visibility()
+            self._show_tree()
             return
 
-        def _entry_key(name: str):
-            full = os.path.join(dir_path, name)
-            pinned = full in self._mw._pinned_items
-            return (not pinned, name.lower())
+        hits = 0
+        for i in range(self._tree.topLevelItemCount()):
+            top = self._tree.topLevelItem(i)
+            _kept, count = self._filter_item(top, needle)
+            hits += count
 
-        entries = sorted(entries_raw, key=_entry_key)
+        if hits == 0:
+            if self._stack is not None and self._status_page is not None:
+                self._status_page.show_no_result(text)
+                self._stack.setCurrentWidget(self._status_page)
+            return
 
-        for name in entries:
-            full_path = os.path.join(dir_path, name)
-            is_dir = os.path.isdir(full_path)
-            display_name = name if is_dir else (_simplify_name(name) if simplify else name)
-            node = QTreeWidgetItem(parent_item, [display_name])
-            node.setData(0, Qt.UserRole, full_path)
-            if is_dir:
-                node.setIcon(0, load_common_icon("folder.svg"))
-                self._populate_dir(node, full_path, simplify)
-            else:
-                module_id = self._manifest_modules.get(
-                    os.path.normcase(os.path.abspath(full_path))
-                )
-                node.setIcon(0, _get_file_icon(name, module_id))
-                if full_path in self._mw._pinned_items:
-                    node.setText(0, f"{display_name}")
+        self._show_tree()
+        self._expand_matches(needle)
+
+    def _filter_item(self, item: QTreeWidgetItem, needle: str) -> tuple[bool, int]:
+        """递归保留「命中项自身 + 祖先 + 子孙」，返回（是否保留, 命中数）。"""
+        label = (item.text(0) or "").casefold()
+        path = str(item.data(0, Qt.UserRole) or "").casefold()
+        self_hit = 1 if (needle in label or needle in path) else 0
+        child_hits = 0
+        for i in range(item.childCount()):
+            _kept, count = self._filter_item(item.child(i), needle)
+            child_hits += count
+        keep = bool(self_hit or child_hits)
+        item.setHidden(not keep)
+        return keep, self_hit + child_hits
+
+    def _expand_matches(self, needle: str):
+        self._tree.blockSignals(True)
+        try:
+            it = QTreeWidgetItemIterator(self._tree)
+            while it.value() is not None:
+                item = it.value()
+                if not item.isHidden() and item.childCount():
+                    label = (item.text(0) or "").casefold()
+                    path = str(item.data(0, Qt.UserRole) or "").casefold()
+                    if needle in label or needle in path:
+                        item.setExpanded(True)
+                    elif self._subtree_has_hit(item, needle):
+                        item.setExpanded(True)
+                it += 1
+        finally:
+            self._tree.blockSignals(False)
+
+    def _subtree_has_hit(self, item: QTreeWidgetItem, needle: str) -> bool:
+        for i in range(item.childCount()):
+            child = item.child(i)
+            label = (child.text(0) or "").casefold()
+            path = str(child.data(0, Qt.UserRole) or "").casefold()
+            if needle in label or needle in path:
+                return True
+            if self._subtree_has_hit(child, needle):
+                return True
+        return False
+
+    def _reset_visibility(self):
+        if self._tree is None:
+            return
+        it = QTreeWidgetItemIterator(self._tree)
+        while it.value() is not None:
+            it.value().setHidden(False)
+            it += 1
+
+    def focus_search(self):
+        """供 Ctrl+Shift+F 调用（历史上这个方法不存在，快捷键是死的）。"""
+        if self._header is not None:
+            self._header.focus_search()
+
+    def set_show_all_files(self, checked: bool):
+        self._show_all_files = bool(checked)
+        self._persist_timer.start()
+        if self._root_path:
+            self.build_tree_from_path(self._root_path)
+        self._mw._update_status(
+            "项目浏览器: 显示全部文件" if checked else "项目浏览器: 已隐藏点开头项"
+        )
+        _monitor(f"显示全部文件 = {checked}")
+
+    # ══════════════════════════════════════════════════════════
+    #  路径与点击
+    # ══════════════════════════════════════════════════════════
 
     def get_current_project_path(self):
-        """获取当前在 tree 中打开的项目根路径
-
-        兼容两种节点类型：
-        - 文件夹项目节点：路径存在 Qt.UserRole
-        - .stardebate 节点：文件路径存在 Qt.UserRole + 2，需取其父目录
-        """
-        root = self.tree.invisibleRootItem()
+        """获取当前在 tree 中打开的项目根路径"""
+        if self._root_path and os.path.isdir(self._root_path):
+            return self._root_path
+        if self._tree is None:
+            return None
+        root = self._tree.invisibleRootItem()
         if root.childCount() == 0:
             return None
         first = root.child(0)
         if not first or first.flags() == Qt.NoItemFlags:
             return None
 
-        # 1. 尝试标准路径（文件夹项目）
         proot = first.data(0, Qt.UserRole)
         if proot and os.path.isdir(proot):
             return proot
 
-        # 2. 尝试 .stardebate 节点路径（路径存在 UserRole+2）
         stdb_path = first.data(0, Qt.UserRole + 2)
         if stdb_path and os.path.isfile(stdb_path):
             return os.path.dirname(stdb_path)
 
-        # 3. 遍历所有一级节点查找
         for i in range(root.childCount()):
             child = root.child(i)
             p = child.data(0, Qt.UserRole)
@@ -286,47 +768,68 @@ class ProjectExplorerManager:
 
         return None
 
-    # ========== 树点击 ==========
-
     def on_item_clicked(self, item: QTreeWidgetItem, column: int):
-        """点击树控件节点"""
-        # ── 检测 .stardebate 节点 ──
-        node_type = item.data(0, Qt.UserRole + 1)
+        """点击树控件节点：分区/目录切展开，叶子按其模块路由。"""
+        # ── .stardebate 节点（既有能力，优先判定）──
+        node_type = item.data(0, ROLE_KIND)
         if node_type in ("STARDEBATE", "STARDEBATE_MODULE"):
             if hasattr(self._mw, '_stdb_editor_mgr') and self._mw._stdb_editor_mgr:
                 self._mw._stdb_editor_mgr.on_stardebate_node_clicked(item)
             return
 
-        file_path = item.data(0, Qt.UserRole)
-        if not file_path or not os.path.isfile(file_path):
+        kind = node_type
+        if kind in (tree_model.SECTION, tree_model.DIR):
+            item.setExpanded(not item.isExpanded())
             return
-        ext = os.path.splitext(file_path)[1].lower()
-        if ext != ".json":
+        if kind == tree_model.GROUP:
+            item.setExpanded(not item.isExpanded())
+            return
+
+        file_path = item.data(0, Qt.UserRole)
+        if kind == tree_model.BUNDLE:
+            item.setExpanded(not item.isExpanded())
+            if file_path and os.path.isfile(file_path):
+                self._current_bundle_key = item.data(0, ROLE_KEY)
+                self._open_file(file_path, os.path.basename(file_path), "basic")
+            return
+
+        if kind == tree_model.SLOT and not file_path:
+            self._mw._update_status(f"{item.text(0)} 尚未生成")
+            return
+        if not file_path or not os.path.isfile(file_path):
             return
         mw = self._mw
         fname = os.path.basename(file_path)
-        module_id = self._manifest_modules.get(
+        module_id = item.data(0, ROLE_MODULE) or self._manifest_modules.get(
             os.path.normcase(os.path.abspath(file_path)), ""
         )
-
-        # 无 manifest 时按文件名回退，保持旧项目可用
         if not module_id:
-            if "_资料稿" in fname:
-                module_id = "ref_doc_legacy"
-            elif "_分析" in fname:
-                module_id = "analysis_legacy"
-            elif any(s in fname for s in ("_正方一辩稿", "_反方一辩稿", "_一辩稿")):
-                module_id = "speech_legacy"
-            elif "_质询模拟" in fname:
-                module_id = "cross_exam"
-            elif "_接质模拟_" in fname:
-                module_id = "accept_exam_legacy"
-            elif fname.startswith("train_") and fname.endswith(".json"):
-                module_id = "training"
-            elif fname == "sticky_notes.json":
-                module_id = "notes"
-            else:
-                module_id = "basic"
+            module_id = self._fallback_module_id(fname)
+        self._open_file(file_path, fname, module_id)
+
+    def _fallback_module_id(self, fname: str) -> str:
+        """无 manifest 时按文件名回退，保持旧项目可用。"""
+        if "_资料稿" in fname:
+            return "ref_doc_legacy"
+        if "_分析" in fname:
+            return "analysis_legacy"
+        if any(s in fname for s in ("_正方一辩稿", "_反方一辩稿", "_一辩稿")):
+            return "speech_legacy"
+        if "_质询模拟" in fname:
+            return "cross_exam"
+        if "_接质模拟_" in fname:
+            return "accept_exam_legacy"
+        if fname.startswith("train_") and fname.endswith(".json"):
+            return "training"
+        if fname == "sticky_notes.json":
+            return "notes"
+        if fname.startswith("expand_"):
+            return "ai_expand"
+        return "basic"
+
+    def _open_file(self, file_path: str, fname: str, module_id: str):
+        """按模块 ID 把文件路由到对应管理器（沿用既有路由逻辑）。"""
+        mw = self._mw
 
         def _read_json():
             try:
@@ -335,6 +838,8 @@ class ProjectExplorerManager:
             except (json.JSONDecodeError, OSError) as e:
                 mw._update_status(f"加载失败: {str(e)}")
                 return None
+
+        _monitor(f"打开模块文件: {module_id} → {fname}")
 
         if module_id == "notes":
             try:
@@ -391,6 +896,20 @@ class ProjectExplorerManager:
             mw._update_status(f"已加载训练记录: {fname}")
             return
 
+        if module_id == "ai_expand":
+            data = _read_json()
+            if data is None:
+                return
+            expand_mgr = getattr(mw, "_ai_expand_mgr", None)
+            if expand_mgr is None:
+                mw._update_status("AI 扩写面板不可用")
+                return
+            if not expand_mgr.is_visible():
+                expand_mgr.toggle_visibility()
+            expand_mgr._load_saved_file_schemes(file_path)
+            mw._update_status(f"已加载扩写结果: {fname}")
+            return
+
         # basic 或未知 JSON：按辩论主文件打开
         data = _read_json()
         if data is None:
@@ -400,41 +919,134 @@ class ProjectExplorerManager:
         mw._display_debate(file_path, data)
         mw._update_status(f"已加载辩论: {fname}")
 
-    # ========== 右键菜单 ==========
+    # ══════════════════════════════════════════════════════════
+    #  右键菜单
+    # ══════════════════════════════════════════════════════════
 
     def on_context_menu(self, pos):
         """树控件右键菜单"""
-        item = self.tree.itemAt(pos)
-        if not item:
+        if self._tree is None:
             return
-        file_path = item.data(0, Qt.UserRole)
-        if not file_path:
-            return
+        item = self._tree.itemAt(pos)
         menu = QMenu(self._mw)
         menu.setObjectName("treeContextMenu")
+
+        if item is None:
+            action_refresh = menu.addAction("刷新")
+            action_refresh.triggered.connect(self.refresh)
+            action_collapse = menu.addAction("折叠全部")
+            action_collapse.triggered.connect(self.collapse_all)
+            menu.exec_(self._tree.viewport().mapToGlobal(pos))
+            return
+
+        file_path = item.data(0, Qt.UserRole)
+        kind = item.data(0, ROLE_KIND)
         is_root = (item.parent() is None)
-        is_pinned = (file_path in self._mw._pinned_items)
 
-        if is_pinned:
-            action_unpin = menu.addAction("取消置顶")
-            action_unpin.triggered.connect(lambda: self._on_pin_item(item, file_path, False))
-        else:
-            action_pin = menu.addAction("置顶")
-            action_pin.triggered.connect(lambda: self._on_pin_item(item, file_path, True))
+        if file_path:
+            is_pinned = (file_path in self._mw._pinned_items)
+            if is_pinned:
+                action_unpin = menu.addAction("取消置顶")
+                action_unpin.triggered.connect(
+                    lambda: self._on_pin_item(item, file_path, False)
+                )
+            else:
+                action_pin = menu.addAction("置顶")
+                action_pin.triggered.connect(
+                    lambda: self._on_pin_item(item, file_path, True)
+                )
+            menu.addSeparator()
 
-        menu.addSeparator()
-        # 从注册表读取外部菜单项
+        # 从注册表读取外部菜单项（插件）
         mgr = get_manager()
         for item_info in mgr.get_context_menu_items():
+            if not file_path:
+                continue
             a = menu.addAction(item_info["label"])
             cb = item_info["callback"]
             a.triggered.connect(lambda checked=False, c=cb, fp=file_path: c(fp))
-        menu.addSeparator()
-        action_delete = menu.addAction("删除")
-        action_delete.triggered.connect(lambda: self._on_delete_item(item, file_path, is_root))
-        menu.exec_(self.tree.viewport().mapToGlobal(pos))
+        if mgr.get_context_menu_items() and file_path:
+            menu.addSeparator()
 
-    # ========== 删除 ==========
+        if file_path:
+            action_copy = menu.addAction("复制路径")
+            action_copy.triggered.connect(lambda: self._copy_path(file_path))
+
+            action_reveal = menu.addAction("在资源管理器中显示")
+            action_reveal.triggered.connect(lambda: self._reveal(file_path))
+
+        if kind in (tree_model.FILE, tree_model.DIR) and file_path and not is_root:
+            action_rename = menu.addAction("重命名")
+            action_rename.triggered.connect(lambda: self._on_rename_item(item, file_path))
+            menu.addSeparator()
+            action_delete = menu.addAction("删除")
+            action_delete.triggered.connect(
+                lambda: self._on_delete_item(item, file_path, is_root)
+            )
+        elif is_root and file_path:
+            menu.addSeparator()
+            action_delete = menu.addAction("删除")
+            action_delete.triggered.connect(
+                lambda: self._on_delete_item(item, file_path, is_root)
+            )
+
+        menu.addSeparator()
+        action_refresh = menu.addAction("刷新")
+        action_refresh.triggered.connect(self.refresh)
+
+        menu.exec_(self._tree.viewport().mapToGlobal(pos))
+
+    # ══════════════════════════════════════════════════════════
+    #  文件操作
+    # ══════════════════════════════════════════════════════════
+
+    @staticmethod
+    def _copy_path(path: str):
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(path)
+
+    def _reveal(self, path: str):
+        """在系统资源管理器中定位文件/目录。"""
+        try:
+            if os.name != "nt":
+                subprocess.Popen(["xdg-open", path if os.path.isdir(path) else os.path.dirname(path)])
+                return
+            if os.path.isdir(path):
+                os.startfile(path)  # noqa: S606 - Windows 资源管理器
+            else:
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        except OSError as exc:
+            self._mw._update_status(f"无法打开资源管理器: {exc}")
+
+    def _reveal_project(self):
+        if self._root_path:
+            self._reveal(self._root_path)
+
+    def _on_rename_item(self, item: QTreeWidgetItem, file_path: str):
+        old_name = os.path.basename(file_path)
+        new_name, ok = QInputDialog.getText(
+            self._mw, "重命名", f"将「{old_name}」重命名为:", text=old_name
+        )
+        new_name = (new_name or "").strip()
+        if not ok or not new_name or new_name == old_name:
+            return
+        target = os.path.join(os.path.dirname(file_path), new_name)
+        if os.path.exists(target):
+            CustomDialog.warning(self._mw, "重命名失败", f"已存在同名项:\n{target}")
+            return
+        try:
+            os.rename(file_path, target)
+        except OSError as exc:
+            CustomDialog.error(self._mw, "重命名失败", str(exc))
+            return
+        if file_path in self._mw._pinned_items:
+            self._mw._pinned_items.discard(file_path)
+            self._mw._pinned_items.add(target)
+        tree_model.clear_cache()
+        self.refresh()
+        self._mw._update_status(f"已重命名: {old_name} → {new_name}")
+        _monitor(f"重命名: {old_name} → {new_name}")
 
     def _on_delete_item(self, item: QTreeWidgetItem, file_path: str, is_root: bool):
         """删除树节点对应的文件或文件夹"""
@@ -453,26 +1065,30 @@ class ProjectExplorerManager:
             else:
                 os.remove(file_path)
             self._mw._pinned_items.discard(file_path)
-            parent = item.parent() or self.tree.invisibleRootItem()
-            parent.removeChild(item)
+            tree_model.clear_cache()
             if is_root:
                 self.populate_tree()
+            else:
+                self.refresh()
             self._mw._update_status(f"已删除: {name}")
+            _monitor(f"删除: {file_path}")
         except OSError as e:
             CustomDialog.error(self._mw, "删除失败", f"无法删除:\n{str(e)}")
 
-    # ========== 置顶 ==========
+    # ══════════════════════════════════════════════════════════
+    #  置顶
+    # ══════════════════════════════════════════════════════════
 
     def _on_pin_item(self, item: QTreeWidgetItem, file_path: str, pin: bool):
-        """置顶/取消置顶树节点"""
+        """置顶/取消置顶树节点（只影响显示顺序，不改磁盘）。"""
         name = os.path.basename(file_path)
         if pin:
-            parent = item.parent() or self.tree.invisibleRootItem()
+            parent = item.parent() or self._tree.invisibleRootItem()
             index = parent.indexOfChild(item)
             if index > 0:
                 taken = parent.takeChild(index)
                 parent.insertChild(0, taken)
-                self.tree.setCurrentItem(taken)
+                self._tree.setCurrentItem(taken)
             self._mw._pinned_items.add(file_path)
             font = item.font(0)
             font.setBold(True)
@@ -484,3 +1100,5 @@ class ProjectExplorerManager:
             font.setBold(False)
             item.setFont(0, font)
             self._mw._update_status(f"已取消置顶: {name}")
+        _monitor(f"置顶变更: {name} → {pin}")
+

@@ -89,6 +89,10 @@ class AppConfigManager:
             "theme": self.DEFAULT_THEME,
             "simplify_tree_names": True,
             "show_ai_status_button": False,
+            # ── 项目浏览器（语义树，2026-12-13）─────────────────
+            "pe_panel_width": 720,
+            "pe_show_all_files": False,
+            "pe_expanded_keys": [],
             # ── 版本管理（远程仓库与自动存档）──────────────────
             "vcs_remote_url": "",
             "vcs_remote_user": "",
@@ -386,6 +390,14 @@ class AppConfigManager:
         except Exception:
             pass
 
+        # 8) 项目浏览器的选中底色（branch 区域由 palette.Highlight 画，QSS 管不到）
+        try:
+            explorer = getattr(self._mw, "_project_explorer", None)
+            if explorer is not None:
+                explorer.sync_theme()
+        except Exception:
+            pass
+
         self._mw._title_bar_applied = False
 
     def _setup_deferred_style(self, deferred_rules: list):
@@ -452,6 +464,14 @@ class AppConfigManager:
         try:
             from components.theme.placeholder_color import refresh_placeholder_colors
             refresh_placeholder_colors()
+        except Exception:
+            pass
+
+        # 项目浏览器选中底色跟随主题
+        try:
+            explorer = getattr(self._mw, "_project_explorer", None)
+            if explorer is not None:
+                explorer.sync_theme()
         except Exception:
             pass
 
