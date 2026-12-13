@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - 框架画布新增可折叠节点图例：六类节点各配 SVG 图标与类型色，深色 / 浅色主题下自动跟随
 - 关于页新增 GitHub 仓库入口：点击用默认浏览器打开项目主页，打开失败时可复制仓库地址
 - 导入 `.stardebate` 覆盖现有文件前先列出冲突清单并要求确认，导入前自动生成 ZIP 快照，最多保留 5 份
+- v6.8.0-beta.5 是 beta.4 的紧急修复版：beta.4 的测试版安装包漏带了版本管理所需的 git 依赖，装好后一启动就报错退出；本版已随包补齐，已装 beta.4 的用户请手动下载本版覆盖安装
 
 ### Changed
 
@@ -48,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - 训练记录统一存到项目内 `training_sessions`，修复没有项目时目录重复嵌套成 `training_sessions/training_sessions` 的问题
 - 版本管理窗口字号统一为主界面档位，状态栏集中显示最近自动存档、已保留条数与未推送提交数
 - 版本管理引擎、项目文件路径推导与项目清单拆为不依赖 Qt 的独立模块，界面层只做调用；新增对应回归用例与 `tools/test_version_control.py` 自检工具
+- 出包流程新增依赖完整性校验：外置依赖缺失时直接中止打包，避免再产出装了打不开的安装包
+- 安装包补入新增的外置依赖目录，安装版与绿色版内容保持一致
 
 ### Fixed
 
@@ -65,3 +68,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - 修复一辩稿保存时丢失框架与未知字段的问题；文件内容不是合法 JSON 时按纯文本载入并提示，保存后再重建标准格式
 - 修复 `.stardebate` 导出读取模块路径错配、导入后接质模块 ID 不一致导致的模块缺失或错位
 - 修复 WebEngine 按需安装后重启仍提示未安装：补齐 6 项强依赖，安装失败自动回滚并给出明确原因
+- 修复测试版安装后启动即报错退出的问题：版本管理所需的 git 依赖此前未随安装包分发，现已一并打包
+- 版本管理的依赖万一加载失败，只禁用「版本」功能并在欢迎页提示，不再让整个应用打不开

@@ -50,6 +50,7 @@ Source: "style\*"; DestDir: "{app}\style"; Flags: ignoreversion recursesubdirs c
 Source: "qfluentwidgets\*"; DestDir: "{app}\qfluentwidgets"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "qframelesswindow\*"; DestDir: "{app}\qframelesswindow"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "darkdetect\*"; DestDir: "{app}\darkdetect"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dulwich\*"; DestDir: "{app}\dulwich"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

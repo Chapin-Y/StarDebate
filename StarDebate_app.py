@@ -95,7 +95,14 @@ from components.undo.undo_coordinator import UndoCoordinator
 from workers.platform.updater import UpdateManager
 
 # ── 版本管理（项目文件夹 git 逻辑版本控制）──────────────────
-from workers.platform.version_control import VersionControlManager
+# 依赖 dulwich（EXE 版外置随包分发）。导入失败只应禁用本功能，
+# 不能让整个应用起不来——v6.8.0-beta.4 就因发行包漏带 dulwich 而启动即崩。
+_VCS_IMPORT_ERROR = None
+try:
+    from workers.platform.version_control import VersionControlManager
+except Exception as _vcs_err:
+    VersionControlManager = None
+    _VCS_IMPORT_ERROR = _vcs_err
 
 # ── 文件完整性管理器 ─────────────────────────────────────────
 from workers.platform.integrity.manager import IntegrityManager
@@ -440,8 +447,17 @@ class StarDebateApp(
             self._updater_mgr.inject_log_client(self._log_client)
 
         # ── ★ 版本管理初始化（非核心；需在编辑器管理器之后挂保存钩子）──
-        self._vcs_mgr = self._safe_init(
-            "版本管理", VersionControlManager, self, category="non_core")
+        if VersionControlManager is None:
+            self._vcs_mgr = None
+            _vcs_tb = "".join(_tb_module.format_exception(
+                type(_VCS_IMPORT_ERROR), _VCS_IMPORT_ERROR,
+                _VCS_IMPORT_ERROR.__traceback__)) if _VCS_IMPORT_ERROR else ""
+            self._failed_non_core.append((
+                "版本管理", f"依赖模块导入失败: {_VCS_IMPORT_ERROR}"[:200], _vcs_tb))
+            self._log_client.error(f"[INIT] 版本管理导入失败: {_VCS_IMPORT_ERROR}")
+        else:
+            self._vcs_mgr = self._safe_init(
+                "版本管理", VersionControlManager, self, category="non_core")
 
         # ── ★ 文件完整性管理器初始化（非核心功能）─────────────────
         self._integrity_mgr = self._safe_init(

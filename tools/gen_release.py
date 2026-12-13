@@ -44,6 +44,7 @@ import subprocess
 import shutil
 import tempfile
 import re
+import importlib.util
 from datetime import datetime, timezone
 
 # Windows 下强制 UTF-8 输出
@@ -345,16 +346,56 @@ def build_staging(target_version: str) -> str:
         print("  [config] 警告：staging 缺少 config/config.json，跳过出厂值重置")
 
     # git archive 不含未跟踪的 pip 包，需手动注入供 EXE 版直接 import
-    for package in VENDORED_PACKAGES:
-        src = os.path.join(PROJECT_ROOT, package)
-        if not os.path.isdir(src):
-            continue
-        shutil.copytree(
-            src,
-            os.path.join(staging, package),
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
+    vendor_pip_packages(staging)
     return staging
+
+
+def _resolve_vendored_source(package: str):
+    """定位外置 pip 包源目录：优先项目根目录副本，其次构建环境的 site-packages。
+
+    这两个目录都不在 git 里（见 .gitignore「Vendored pip packages」），
+    所以只能从打包机的安装环境取。
+    """
+    local = os.path.join(PROJECT_ROOT, package)
+    if os.path.isdir(local):
+        return local, "项目根目录"
+    try:
+        spec = importlib.util.find_spec(package)
+    except Exception:
+        spec = None
+    for loc in (spec.submodule_search_locations or []) if spec else []:
+        if os.path.isdir(loc):
+            return loc, "site-packages"
+    return None, ""
+
+
+def vendor_pip_packages(staging: str) -> list:
+    """把 EXE 版外置 pip 包注入 staging。
+
+    缺失必须报错而不是跳过：静默跳过会让发行包少模块，用户端表现为
+    启动即 ModuleNotFoundError（v6.8.0-beta.4 就因 dulwich 未注入而无法启动）。
+    """
+    injected, missing = [], []
+    for package in VENDORED_PACKAGES:
+        src, origin = _resolve_vendored_source(package)
+        if not src:
+            missing.append(package)
+            continue
+        dest = os.path.join(staging, package)
+        if os.path.isdir(dest):
+            shutil.rmtree(dest)
+        shutil.copytree(
+            src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+        injected.append(package)
+        print(f"  [vendor] {package} ← {origin}")
+    if missing:
+        raise RuntimeError(
+            "外置 pip 包缺失，打包中止：" + ", ".join(missing)
+            + "。请先 pip install，再复制到项目根目录或用安装了这些包的"
+              " Python 环境执行打包；缺少它们会导致 EXE 版启动即 ModuleNotFoundError。"
+        )
+    return injected
 
 
 def run_cmd_bytes(args: list) -> tuple:
