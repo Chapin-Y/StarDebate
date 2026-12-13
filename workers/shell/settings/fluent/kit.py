@@ -325,8 +325,10 @@ def line_edit_row(icon_name: str, title: str, description: str = "",
 
 
 def button_row(icon_name: str, title: str, description: str = "",
-               text: str = "确定", primary: bool = False) -> ButtonRow:
-    return ButtonRow(icon_name, title, description, text, primary)
+               text: str = "确定", primary: bool = False,
+               button_type=None) -> ButtonRow:
+    """button_type：可选按钮类（如 LoadingPushButton），缺省 None 按 primary 选择。"""
+    return ButtonRow(icon_name, title, description, text, primary, button_type)
 
 
 def hint_label(text: str, parent=None) -> CaptionLabel:

@@ -247,6 +247,64 @@ def test_remote_tracking_push_pull_and_diverged(tmp_path):
     assert rejected["code"] == "rejected"
 
 
+def test_remote_kwargs_use_dulwich_supported_names():
+    """凭据参数名必须是 dulwich 认识的 username / password。
+
+    v6.8.0-beta.5 用的是不存在的 get_credentials：ls_remote / fetch 直接
+    TypeError，push 被 _filter_transport_kwargs 静默丢成匿名请求，
+    导致「测试连接」与全部远程同步失败。
+    """
+    kw = vcs_engine._remote_kwargs("user", "token")
+    assert kw == {"username": "user", "password": "token"}
+    assert vcs_engine._remote_kwargs("", "") == {}
+    assert vcs_engine._remote_kwargs("user", "") == {}
+
+
+def test_test_remote_accepts_credentials_offline(tmp_path):
+    """带凭据的连通性测试必须与当前安装的 dulwich 签名兼容（离线 file://）。"""
+    bare = str(tmp_path / "remote.git")
+    assert porcelain.init(bare, bare=True)
+
+    assert vcs_engine.test_remote(bare)["success"]
+    with_cred = vcs_engine.test_remote(bare, "user", "token")
+    assert with_cred["success"], with_cred
+    assert with_cred["refs_count"] == 0
+
+
+def test_push_and_pull_with_credentials_offline(tmp_path):
+    """带凭据的 push / pull 全链路（同一套 _remote_kwargs）。"""
+    local = _project(tmp_path)
+    bare = str(tmp_path / "remote.git")
+    _write(os.path.join(local, "a.json"), '{"v": 1}')
+    assert vcs_engine.commit_all(local, "v1")["success"]
+    assert porcelain.init(bare, bare=True)
+
+    pushed = vcs_engine.push(local, bare, "user", "token")
+    assert pushed["success"], pushed
+    assert vcs_engine.list_commits(local)["ahead"] == 0
+
+    pulled = vcs_engine.pull(local, bare, "user", "token")
+    assert pulled["success"], pulled
+    assert pulled["code"] in ("up_to_date", "local_ahead")
+
+
+def test_remote_errors_are_actionable_and_redacted():
+    from dulwich.client import HTTPUnauthorized
+
+    assert vcs_engine._redact_text(
+        "https://user:secret@host/x.git") == "https://user:***@host/x.git"
+
+    unauthorized = vcs_engine._friendly_remote_error(
+        HTTPUnauthorized("Basic", "https://user:secret@host/x.git"))
+    assert "令牌" in unauthorized
+    assert "secret" not in unauthorized
+
+    bad_url = vcs_engine._friendly_remote_error(
+        ValueError("unknown scheme '' https://user:secret@host/x.git"))
+    assert "格式" in bad_url
+    assert "secret" not in bad_url
+
+
 def test_remote_fast_forward_and_force_reset(tmp_path):
     local = _project(tmp_path)
     bare = str(tmp_path / "remote.git")

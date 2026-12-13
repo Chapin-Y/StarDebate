@@ -13,6 +13,7 @@
 所有函数返回 dict：{"success": bool, ...} 或 {"success": False, "error": str}，
 异常一律捕获转换为 error 字符串，绝不向调用方抛出。
 """
+import logging
 import os
 import re
 import time
@@ -24,6 +25,8 @@ from dulwich import porcelain
 from dulwich.objects import Commit, Tree
 from dulwich.ignore import IgnoreFilter
 
+_logger = logging.getLogger("StarDebate.vcs")
+
 # ── 常量 ─────────────────────────────────────────────────────────
 VCS_AUTHOR = "StarDebate <stardebate@local>"
 BRANCH_REF = b"refs/heads/master"
@@ -31,6 +34,7 @@ REMOTE_TRACK_REF = b"refs/remotes/origin/master"
 CHECKPOINT_DIR_NAME = "stardebate_checkpoints"
 MAX_CHECKPOINTS = 50          # 自动存档保留上限
 AUTO_COMMIT_INTERVAL = 300    # 自动存档节流（秒）
+REMOTE_TIMEOUT_SEC = 30       # 远程同步连接/读取超时（秒）
 GITIGNORE_CONTENT = (
     "# StarDebate 版本管理默认忽略\n"
     "desktop.ini\n"
@@ -46,6 +50,9 @@ GITIGNORE_CONTENT = (
 
 # 文本判断：小于该大小且不含 \\0 视为文本
 _TEXT_PROBE_LIMIT = 512 * 1024
+
+# 带超时的连接池（惰性创建后复用，重建会丢 keep-alive）
+_POOL_MANAGER = None
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -516,11 +523,73 @@ def discard_after(project_dir: str, sha: str) -> dict:
 # 远程同步
 # ═════════════════════════════════════════════════════════════════
 
-def _push_kwargs(username: str, password: str) -> dict:
+def _pool_manager():
+    """带超时的 urllib3 连接池（惰性创建后复用）。
+
+    dulwich 对 http(s) 不透传 timeout，只认 pool_manager；不设超时时
+    代理或半通网络会让「测试连接」永久停在「正在连接…」。
+    """
+    global _POOL_MANAGER
+    if _POOL_MANAGER is None:
+        from dulwich.client import default_urllib3_manager
+        _POOL_MANAGER = default_urllib3_manager(
+            None, timeout=REMOTE_TIMEOUT_SEC)
+    return _POOL_MANAGER
+
+
+def _remote_kwargs(username: str, password: str) -> dict:
+    """远程传输凭据参数（username / password）。
+
+    dulwich 的凭据参数名是 username / password。早期写法用的
+    get_credentials 不存在于任何已发布版本：ls_remote / fetch 会直接
+    TypeError，push 则被 _filter_transport_kwargs 静默丢掉变成匿名请求
+    —— 这是 v6.8.0-beta.5 远程同步全程失败的根因，改回前请先跑
+    tests/test_version_control_engine.py 的凭据用例。
+    """
     kw = {}
     if username and password:
-        kw["get_credentials"] = lambda *a, **k: (username, password)
+        kw["username"] = username
+        kw["password"] = password
     return kw
+
+
+def _redact_text(text: str) -> str:
+    """打码 URL 里的 userinfo，避免令牌随报错进日志/界面。"""
+    return re.sub(r"(://[^/\s:@]+):[^@/\s]*@", r"\1:***@", text or "")
+
+
+def _friendly_remote_error(exc: Exception) -> str:
+    """把 dulwich / urllib3 异常翻译成可行动的中文提示（已脱敏）。"""
+    from dulwich.client import HTTPProxyUnauthorized, HTTPUnauthorized
+    from dulwich.errors import NotGitRepository
+
+    text = str(exc)
+    low = text.lower()
+    name = type(exc).__name__
+    if isinstance(exc, HTTPUnauthorized):
+        return "仓库不可访问：私有仓库需同时填写用户名与访问令牌（令牌需 repo 权限）"
+    if isinstance(exc, HTTPProxyUnauthorized):
+        return "代理服务器要求额外认证，请检查系统代理设置"
+    if isinstance(exc, NotGitRepository):
+        return "该地址不是有效的 git 仓库，请检查仓库地址"
+    if isinstance(exc, ValueError):
+        return "仓库地址格式不正确，应为 https://主机名/所有者/仓库.git"
+    if any(k in low for k in ("timed out", "timeout", "maxretry", "max retries")) \
+            or isinstance(exc, TimeoutError):
+        return (f"网络访问超时（{REMOTE_TIMEOUT_SEC} 秒）："
+                "请检查网络或代理设置")
+    if any(k in low for k in ("certificate", "ssl", "tls")):
+        return "TLS 证书校验失败：请检查系统时间与网络代理"
+    if any(k in low for k in ("name or service not known", "getaddrinfo",
+                              "nodename nor servname", "temporary failure")):
+        return "无法解析远程主机名：请检查网络或代理设置"
+    if any(k in low for k in ("401", "unauthorized")):
+        return "仓库不可访问：私有仓库需同时填写用户名与访问令牌（令牌需 repo 权限）"
+    if any(k in low for k in ("403", "forbidden")):
+        return "无权访问该仓库：请检查令牌是否具备 repo 权限"
+    if any(k in low for k in ("404", "not found")):
+        return "仓库不存在或无权访问：请检查地址拼写，私有仓库还需正确凭据"
+    return _redact_text(f"{name}: {text}") if name else _redact_text(text)
 
 
 def push(project_dir: str, remote_url: str, username: str = "",
@@ -543,7 +612,8 @@ def push(project_dir: str, remote_url: str, username: str = "",
             project_dir, remote_location=remote_url,
             refspecs=[b"master"], out_stream=io.StringIO(),
             err_stream=io.StringIO(), force=force,
-            **_push_kwargs(username, password))
+            pool_manager=_pool_manager(),
+            **_remote_kwargs(username, password))
         # 记录远程跟踪引用：窗口据此显示“已推送”与领先提交数
         try:
             with Repo(project_dir) as repo:
@@ -562,7 +632,7 @@ def push(project_dir: str, remote_url: str, username: str = "",
             return {"success": False, "code": "rejected",
                     "error": "远程已有不同历史（推送被拒绝）"}
         return {"success": False, "code": "error",
-                "error": f"推送失败: {msg}"}
+                "error": _friendly_remote_error(e)}
 
 
 def fetch_remote(project_dir: str, remote_url: str, username: str = "",
@@ -573,8 +643,10 @@ def fetch_remote(project_dir: str, remote_url: str, username: str = "",
         {"success": True, "remote_sha": str|None}（远程无提交时 remote_sha=None）
     """
     try:
+        # 注意：porcelain.fetch 是显式签名，不接受 pool_manager，因此
+        # 拉取阶段用不上 REMOTE_TIMEOUT_SEC（dulwich 接口限制，不接受也丢参数）
         refs = porcelain.fetch(project_dir, remote_location=remote_url,
-                               **_push_kwargs(username, password))
+                               **_remote_kwargs(username, password))
         # Dulwich 1.2.x 返回 FetchPackResult；旧版直接返回 dict
         ref_map = getattr(refs, "refs", refs) or {}
         remote_sha = None
@@ -591,7 +663,8 @@ def fetch_remote(project_dir: str, remote_url: str, username: str = "",
                 pass
         return {"success": True, "remote_sha": remote_sha}
     except Exception as e:
-        return {"success": False, "error": f"连接远程仓库失败: {e}"}
+        _logger.warning("连接远程仓库失败: %s", _redact_text(str(e)))
+        return {"success": False, "error": _friendly_remote_error(e)}
 
 
 def pull(project_dir: str, remote_url: str, username: str = "",
@@ -663,12 +736,24 @@ def pull(project_dir: str, remote_url: str, username: str = "",
 
 
 def test_remote(remote_url: str, username: str = "", password: str = "") -> dict:
-    """测试远程仓库连通性（ls-remote）。"""
+    """测试远程仓库连通性（等价 ls-remote）。
+
+    不用 porcelain.ls_remote：它的显式签名不接受 pool_manager，
+    因而无法施加超时；这里直取 transport 并调用 get_refs。
+    """
     try:
-        refs = porcelain.ls_remote(remote_url, **_push_kwargs(username, password))
-        return {"success": True, "refs_count": len(refs)}
+        from dulwich.client import get_transport_and_path
+        client, path = get_transport_and_path(
+            remote_url, pool_manager=_pool_manager(),
+            **_remote_kwargs(username, password))
+        refs = client.get_refs(
+            path.encode() if isinstance(path, str) else path)
+        # 新版返回 LsRemoteResult，旧版直接返回 dict
+        ref_map = getattr(refs, "refs", refs) or {}
+        return {"success": True, "refs_count": len(ref_map)}
     except Exception as e:
-        return {"success": False, "error": f"连接失败: {e}"}
+        _logger.warning("远程连通性测试失败: %s", _redact_text(str(e)))
+        return {"success": False, "error": _friendly_remote_error(e)}
 
 
 # ═════════════════════════════════════════════════════════════════
