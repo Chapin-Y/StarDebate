@@ -1,13 +1,11 @@
-"""API 配置透明加解密引擎
+"""旧版 API 配置加密（Fernet）— 仅保留**读取**能力。
 
-使用 cryptography.fernet (Fernet) 对称加密，自动管理密钥生成与存储。
-密钥文件: config/.api_key_store（二进制，Windows 下自动隐藏）
-配置文件: config/api_config.json（加密后为不可读的 base64 字符串）
+v6.8.0-beta.6 起 API Key 改为字段级 DPAPI 存储（workers/platform/secure_store/）。
+本模块只负责一件事：把历史遗留的 Fernet 全文件密文读成明文，供一次性迁移。
 
-所有调用方无需感知加密的存在：
-  - decrypted_load() 自动检测并解密密文
-  - encrypted_save() 自动加密后写入
-  - 向后兼容：如果文件仍是明文 JSON，自动识别
+  - load_legacy_fernet() 读取并解密旧密文（明文 JSON 也原样返回）
+  - delete_key_file()    迁移校验通过后删除 .api_key_store
+  - 写入能力已移除：任何新配置必须走 api_key_vault，避免明文复活
 """
 
 import os
@@ -80,16 +78,18 @@ def _emit_var(var_name: str, value_desc: str):
 
 
 class APIEncryptEngine:
-    """API 配置文件透明加解密引擎。
+    """旧版 API 配置密文读取器。
 
-    使用方式:
+    使用方式（仅限一次性迁移）:
         engine = APIEncryptEngine(config_dir="e:/StarDebate/config")
 
-        # 保存（自动加密）
-        engine.encrypted_save({"api_key": "sk-xxx", ...})
+        # 读取并解密旧密文（明文 JSON 也原样返回）
+        config = engine.load_legacy_fernet()  # -> {"api_key": "sk-xxx", ...}
 
-        # 读取（自动解密，无需关心明文/密文）
-        config = engine.decrypted_load()  # -> {"api_key": "sk-xxx", ...}
+        # 迁移校验通过后清理密钥文件
+        engine.delete_key_file()
+
+    新配置一律走 workers/platform/secure_store/api_key_vault.py。
     """
 
     # ── 文件名常量 ───────────────────────────────────────────────────
@@ -167,8 +167,8 @@ class APIEncryptEngine:
     #  解密读取
     # ═════════════════════════════════════════════════════════════
 
-    def decrypted_load(self) -> dict:
-        """读取 api_config.json，自动检测并解密。
+    def load_legacy_fernet(self) -> dict:
+        """读取 api_config.json，兼容旧 Fernet 密文与明文 JSON。
 
         逻辑:
           1. 文件不存在 → 返回默认值
@@ -179,7 +179,7 @@ class APIEncryptEngine:
         Returns:
             dict: API 配置字典，失败时返回默认值
         """
-        _emit_func("decrypted_load", "entry")
+        _emit_func("load_legacy_fernet", "entry")
         defaults = {
             "api_url": "",
             "api_key": "",
@@ -187,7 +187,7 @@ class APIEncryptEngine:
         }
 
         if not os.path.isfile(self._config_path):
-            _emit_func("decrypted_load", "file not found → defaults")
+            _emit_func("load_legacy_fernet", "file not found → defaults")
             return defaults
 
         try:
@@ -195,14 +195,14 @@ class APIEncryptEngine:
                 raw = f.read()
 
             if not raw:
-                _emit_func("decrypted_load", "empty file → defaults")
+                _emit_func("load_legacy_fernet", "empty file → defaults")
                 return defaults
 
             # ── 尝试 JSON 解析（未加密的旧文件）──
             try:
                 config = json.loads(raw.decode("utf-8"))
                 if isinstance(config, dict):
-                    _emit_func("decrypted_load", "plaintext JSON (legacy)")
+                    _emit_func("load_legacy_fernet", "plaintext JSON (legacy)")
                     _emit_var("api_config_format", "plaintext")
                     return config
             except (json.JSONDecodeError, UnicodeDecodeError):
@@ -211,71 +211,24 @@ class APIEncryptEngine:
             # ── 非 JSON 文件 → Fernet 解密 ──
             cipher = self._ensure_key()
             if cipher is None:
-                _emit_func("decrypted_load", "no cipher available → defaults")
+                _emit_func("load_legacy_fernet", "no cipher available → defaults")
                 return defaults
 
             try:
                 decrypted = cipher.decrypt(raw)
                 config = json.loads(decrypted.decode("utf-8"))
-                _emit_func("decrypted_load", "decrypted Fernet")
+                _emit_func("load_legacy_fernet", "decrypted Fernet")
                 _emit_api("config_decrypted")
                 _emit_var("api_config_format", "encrypted_fernet")
                 return config if isinstance(config, dict) else defaults
             except InvalidToken:
-                _emit_func("decrypted_load", "InvalidToken → defaults")
+                _emit_func("load_legacy_fernet", "InvalidToken → defaults")
                 _emit_api("decrypt_failed_invalid_token")
                 return defaults
 
         except (OSError, IOError):
-            _emit_func("decrypted_load", "IO error → defaults")
+            _emit_func("load_legacy_fernet", "IO error → defaults")
             return defaults
-
-    # ═════════════════════════════════════════════════════════════
-    #  加密写入
-    # ═════════════════════════════════════════════════════════════
-
-    def encrypted_save(self, config: dict) -> bool:
-        """加密保存 API 配置到 api_config.json。
-
-        自动：
-          1. 序列化为 JSON
-          2. 使用 Fernet 加密
-          3. 以二进制写入文件
-          4. 若密钥不存在则自动生成
-
-        Args:
-            config: API 配置字典 (含 api_url, api_key, model 等)
-
-        Returns:
-            bool: 保存成功返回 True
-        """
-        _emit_func("encrypted_save", "entry")
-        # 不记录 config 完整内容（含 API Key），只记录关键字段存在性
-        has_key = bool(config.get("api_key"))
-        has_url = bool(config.get("api_url"))
-        model = config.get("model", "?")
-        _emit_var("config.hints", f"key={'yes' if has_key else 'no'}, url={'yes' if has_url else 'no'}, model={model}")
-
-        cipher = self._ensure_key()
-        if cipher is None:
-            _emit_func("encrypted_save", "no cipher → failed")
-            return False
-
-        try:
-            raw_json = json.dumps(config, ensure_ascii=False, indent=2)
-            encrypted = cipher.encrypt(raw_json.encode("utf-8"))
-            os.makedirs(self._config_dir, exist_ok=True)
-            with open(self._config_path, "wb") as f:
-                f.write(encrypted)
-            _emit_func("encrypted_save", "success")
-            _emit_api("config_saved_encrypted")
-            return True
-        except (OSError, IOError, Exception):
-            import traceback
-            traceback.print_exc()
-            _emit_func("encrypted_save", "exception → failed")
-            _emit_api("save_failed")
-            return False
 
     # ═════════════════════════════════════════════════════════════
     #  状态查询
@@ -305,22 +258,19 @@ class APIEncryptEngine:
         """检查密钥文件 .api_key_store 是否存在。"""
         return os.path.isfile(self._key_path)
 
-    def migrate_to_encrypted(self, config: dict | None = None) -> bool:
-        """强制将配置文件从明文迁移到加密状态。
+    def delete_key_file(self) -> bool:
+        """删除旧密钥文件 .api_key_store。
 
-        如果配置已是明文 JSON，读取后用 encrypted_save 覆盖。
-        已在代码流程中自动执行，此方法供手动触发。
-
-        Args:
-            config: 可选，指定要写入的配置。为 None 时从当前文件读取。
-
-        Returns:
-            bool: 迁移成功返回 True
+        只允许在「旧密文已成功迁移为字段级 DPAPI」之后调用；
+        迁移失败时必须保留，供后续人工恢复。
         """
-        _emit_func("migrate_to_encrypted", "entry")
-        if config is None:
-            config = self.decrypted_load()  # 自动兼容明文/密文
-        result = self.encrypted_save(config)
-        _emit_func("migrate_to_encrypted", f"→ {'ok' if result else 'failed'}")
-        _emit_api("migration_" + ("ok" if result else "failed"))
-        return result
+        _emit_func("delete_key_file", "entry")
+        if not os.path.isfile(self._key_path):
+            return False
+        try:
+            os.remove(self._key_path)
+            _emit_api("legacy_key_file_deleted")
+            return True
+        except OSError:
+            _emit_api("legacy_key_file_delete_failed")
+            return False

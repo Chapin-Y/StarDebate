@@ -12,11 +12,11 @@ from workers.platform.app_config.config_paths import get_packaged_base_dir
 class AppConfigManager:
     """管理应用级配置文件和主题样式加载
 
-    API 配置文件 (api_config.json) 已启用透明加密：
-      - 保存时自动使用 Fernet 对称加密写入磁盘
-      - 读取时自动检测密文/明文并解密
-      - 密钥文件存储在 config/.api_key_store（Windows 下自动隐藏）
-      - 所有消费者（Worker / 插件 / 管理器）无需任何代码改动
+    API 配置文件 (api_config.json) 使用字段级本机加密（Windows DPAPI）：
+      - 每个服务商桶的 Key 存为 api_key_enc，明文 api_key 不再落盘
+      - 其余字段（端点/模型/温度）保持明文可读，便于排障
+      - 迁移在启动时由 ensure_secure_storage() 显式执行一次，读路径只读不写
+      - 所有消费者（Worker / 插件 / 管理器）仍只需读 api_key，无需改动
 
     路径分离说明：
       - config.json / api_config.json → 持久化配置目录（EXE版为 exe同级/config/）
@@ -74,7 +74,7 @@ class AppConfigManager:
         # ── 主题样式路径始终从打包资源目录读取 ───────────────────
         self._project_root = get_packaged_base_dir()
 
-        # ── API 配置加解密引擎（透明，无需用户操作）──
+        # ── API 配置旧密文读取器（仅用于一次性迁移）──
         from workers.platform.api_config_encrypt import APIEncryptEngine
         config_dir = os.path.dirname(os.path.abspath(api_config_file))
         self._api_encrypt = APIEncryptEngine(config_dir)
@@ -136,45 +136,114 @@ class AppConfigManager:
 
     # ========== API 配置 (api_config.json, 透明加密) ==========
 
-    def load_api_config(self) -> dict:
-        """读取 api_config.json（自动检测并解密密文）。
+    def _load_bucketed_api_config(self) -> dict:
+        """读取分桶结构配置（不展开），各桶 api_key 已解密回明文。
 
-        透明加解密：调用方无需关心文件是明文还是密文，
-        此方法始终返回可用的配置字典。
+        读路径纯只读：不做迁移、不写盘。解密失败的桶 api_key 为空串，
+        但 api_key_enc 密文原样保留，由 api_key_state() 暴露 unreadable。
+        """
+        from workers.shell.settings.api_providers import migrate_config
+        from workers.platform.secure_store import api_key_vault
+
+        config = self._api_encrypt.load_legacy_fernet()
+        config = migrate_config(config)
+        api_key_vault.decrypt_config(config)
+        return config
+
+    def load_bucketed_api_config(self) -> dict:
+        """供设置页使用的分桶配置（含已解密的明文 Key）。"""
+        return self._load_bucketed_api_config()
+
+    def load_api_config(self) -> dict:
+        """读取 api_config.json 并展开为扁平视图。
+
+        透明解密：调用方无需关心磁盘上是 api_key_enc 还是明文，
+        始终拿到可用的 api_key（解密失败时为空串，状态见 api_key_state()）。
 
         v3.1: 支持多服务商分桶存储。旧扁平结构自动迁移，
         返回值仍为扁平视图（api_url / api_key / model 为活动服务商的值），
         所有 Worker / 插件消费端零改动。
         """
-        from workers.shell.settings.api_providers import migrate_config, expand_config
-        config = self._api_encrypt.decrypted_load()
-        config = migrate_config(config)
-        config = expand_config(config)
+        from workers.shell.settings.api_providers import expand_config
+
+        config = expand_config(self._load_bucketed_api_config())
         if not config.get("api_url"):
             config["api_url"] = ""
         if not config.get("api_key"):
             config["api_key"] = ""
         return config
 
-    def save_api_config(self, config: dict):
-        """加密保存 API 配置到 api_config.json。
+    def api_key_state(self, provider_id: str) -> str:
+        """读取指定服务商的凭据状态（供设置页展示）。"""
+        from workers.platform.secure_store import api_key_vault
 
-        自动加密后写入磁盘，文件内容为不可读的 Fernet 密文。
-        若密钥文件 (.api_key_store) 不存在则自动生成。
+        return api_key_vault.provider_state(
+            self._load_bucketed_api_config(), provider_id
+        )
+
+    def api_key_storage_text(self) -> str:
+        """凭据存储状态的总览文案（设置页直接显示）。"""
+        from workers.platform.secure_store import api_key_vault
+
+        return api_key_vault.state_text(self._load_bucketed_api_config())
+
+    def ensure_secure_storage(self) -> str:
+        """启动时一次性把明文/旧 Fernet 配置迁移为字段级 DPAPI 存储。
+
+        读路径不写盘，迁移只在此显式调用：
+          - 原子写 + 读回校验，任一环节失败就保留原文件与旧密钥文件
+          - 仅当旧 Fernet 密文迁移成功后才删除 .api_key_store
+          - 非 Windows 直接 no-op，不做任何伪加密
+        Returns:
+            str: "<status>:<detail>"，供启动日志记录
+        """
+        from workers.shell.settings.api_providers import migrate_config
+        from workers.platform.secure_store import api_key_vault
+
+        result = api_key_vault.migrate(
+            self.API_CONFIG_FILE,
+            normalize=migrate_config,
+            legacy_loader=self._api_encrypt.load_legacy_fernet,
+        )
+        if (result["status"] == api_key_vault.MIGRATE_MIGRATED
+                and result.get("from_fernet")
+                and self._api_encrypt.has_key_file):
+            self._api_encrypt.delete_key_file()
+        return f"{result['status']}:{result['detail']}"
+
+    def save_api_config(self, config: dict):
+        """保存 API 配置：Key 走字段级 DPAPI，其余字段明文，原子替换。
+
+        非 Windows 平台（本机加密不可用）按明文保存并在状态栏提示，
+        绝不写入伪装成密文的 base64。
 
         v3.1: 若传入为扁平结构（无 providers 桶），自动合并进
         现有分桶配置的活动服务商桶，避免其他写入方意外清空其他桶。
         """
         from components.dialogs.popup_dialog import CustomDialog
+        from workers.platform.secure_store import api_key_vault
+
         try:
             config = self._normalize_api_config(config)
-            success = self._api_encrypt.encrypted_save(config)
-            if success:
-                self._mw._update_status("API 配置已保存（加密存储）")
+            if api_key_vault.encryption_available():
+                sealed, errors = api_key_vault.seal_config(config)
+                if errors:
+                    CustomDialog.warning(
+                        self._mw, "保存失败",
+                        "无法加密保存 API 配置：\n" + "\n".join(errors)
+                    )
+                    return
+                note = "（密钥加密存储）"
+            else:
+                sealed = config  # 本机不支持加密：按明文保存，不伪装
+                note = "（本机加密不可用，密钥以明文保存）"
+
+            if api_key_vault.write_atomic(self.API_CONFIG_FILE, sealed):
+                self._mw._update_status(f"API 配置已保存{note}")
             else:
                 CustomDialog.warning(
                     self._mw, "保存失败",
-                    "无法加密保存 API 配置，请检查磁盘空间和权限。"
+                    "无法写入 API 配置文件，请检查磁盘空间和权限。"
                 )
         except Exception as e:
             CustomDialog.warning(self._mw, "保存失败", f"无法保存 API 配置:\n{str(e)}")
@@ -192,7 +261,7 @@ class AppConfigManager:
             return migrate_config(config)
 
         # 扁平写入：合并进现有分桶，避免丢失其他服务商的 Key
-        merged = migrate_config(self._api_encrypt.decrypted_load())
+        merged = self._load_bucketed_api_config()
         active = config.get("active_provider") or merged.get("active_provider")
         if active not in API_PROVIDERS:
             active = expand_config(merged).get("active_provider")

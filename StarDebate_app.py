@@ -189,6 +189,9 @@ class StarDebateApp(
                                          self.CONFIG_FILE, self.API_CONFIG_FILE,
                                          category="core")
 
+        # ── API 密钥加密存储迁移（一次性；失败不阻塞启动）───────────
+        self._migrate_api_key_storage()
+
         # ── 开发者模式配置（从 config.json 读取）────────────────────
         self._disabled_features: list[str] = []
         self._load_dev_mode_config()
@@ -628,6 +631,20 @@ class StarDebateApp(
             self._nav_mgr.set_labels_visible(visible)
         except Exception:
             pass
+
+    def _migrate_api_key_storage(self):
+        """启动时一次性迁移 API Key 存储（明文/旧 Fernet → 字段级 DPAPI）。
+
+        失败只用日志记录，绝不阻塞启动：迁移失败时原文件与旧密钥文件均保持不变，
+        与迁移前行为一致。
+        """
+        if self._app_cfg is None:
+            return
+        try:
+            state = self._app_cfg.ensure_secure_storage()
+            self._log_client.info(f"[SEC] API 密钥加密存储: {state}")
+        except Exception as e:
+            self._log_client.warn(f"API 密钥加密存储迁移失败: {e}")
 
     def _load_dev_mode_config(self):
         """从 config.json 读取开发者模式配置，存入 self._disabled_features。"""

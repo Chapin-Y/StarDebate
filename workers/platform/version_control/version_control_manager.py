@@ -91,10 +91,8 @@ class VersionControlManager(QObject):
         enc = cfg.get("vcs_remote_token_enc", "") or ""
         if enc:
             try:
-                from workers.authoring.stardebate_format.dpapi_crypto import (
-                    decrypt_password,
-                )
-                token = decrypt_password(enc) or ""
+                from workers.platform.secure_store.dpapi import decrypt_secret
+                token = decrypt_secret(enc) or ""
             except Exception as e:
                 self._log_error(f"令牌解密失败: {e}")
         return {"url": url, "user": user, "token": token, "bound": bool(url)}

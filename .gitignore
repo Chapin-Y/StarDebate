@@ -32,6 +32,11 @@ config/stardebate_index.json
 config/stardebate_format_config.json
 config/storage_settings.json
 
+# ── 本机密钥与网页版登录态（绝不入库）─────────────
+# .api_key_store 是旧 Fernet 方案的密钥文件；与密文同时入库等于零加密
+config/.api_key_store
+config/web_ai_sessions/
+
 # ── Build Artifacts ────────────────────────────────
 Packaged/
 PRE_Packaged/

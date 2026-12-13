@@ -7,7 +7,7 @@
   - StardebateEditorManager: .stardebate 文件编辑器管理器（内存操作）
   - StardebateModulePanel: 模块浏览卡片面板
   - collect_debate_data / restore_debate_data: 数据收集/恢复工具
-  - dpapi_crypto: Windows DPAPI 密码安全存储
+  - pwd_index: .stardebate 索引与口令存储（DPAPI 原语在 workers/platform/secure_store/）
 
 用法:
     from workers.authoring.stardebate_format import (

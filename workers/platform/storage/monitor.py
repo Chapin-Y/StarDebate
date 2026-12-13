@@ -1,6 +1,6 @@
 """存储模块的监视钩子。
 
-与 ``dpapi_crypto`` / ``stardebate_editor_manager`` 的既有做法一致：
+与 ``workers.platform.secure_store.dpapi`` / ``stardebate_editor_manager`` 的既有做法一致：
 直接写 stderr，由启动时安装的 ``StderrToLogRedirector`` 落盘，
 因此不依赖 LogService / DebugMonitorManager 的内部实现。
 """

@@ -24,7 +24,7 @@ from PyQt5.QtCore import Qt
 
 
 from .stardebate_compiler import StardebateCompiler
-from .dpapi_crypto import (
+from .pwd_index import (
     load_index, save_index, add_file_to_index,
     remove_file_from_index, get_password_for_file,
     update_password_for_file, encrypt_password,

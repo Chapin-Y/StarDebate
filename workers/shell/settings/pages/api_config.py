@@ -29,6 +29,7 @@ from workers.shell.settings.fluent import (
     add_row,
     button_row,
     combo_row,
+    info_row,
     line_edit_row,
     spin_row,
     switch_row,
@@ -104,7 +105,9 @@ PAGE_INFO = {
 }
 
 PAGE_CONFIG = {
-    "save_path": "config/api_config.json",
+    # 置空：保存必须走 AppConfigManager.save_api_config()（字段级加密 + 原子写）。
+    # 框架默认 save_config() 会明文 json.dump 到该文件，等于绕过加密。
+    "save_path": "",
     "auto_save": True,
 }
 
@@ -557,6 +560,11 @@ def _build_api_card(parent, page, current_config):
     page._btn_test = test_row.button
     test_row.clicked.connect(lambda: _on_test_clicked(page, parent))
     group.addSettingCard(test_row)
+
+    page._credential_state_row = info_row(
+        "key.svg", "凭据存储", _credential_state_text(current_config)
+    )
+    group.addSettingCard(page._credential_state_row)
     return group
 
 
@@ -937,9 +945,35 @@ def build_page(parent_dialog, current_config: dict) -> QWidget:
         return fallback
 
 
+def _load_page_config(fallback: dict) -> dict:
+    """页面数据唯一权威来源：AppConfigManager 的分桶配置（Key 已解密）。
+
+    save_path 置空后框架不再直接读 api_config.json，本函数因此必须自己取值：
+    直接 json.load 只能拿到 api_key_enc，输入框会显示为空。
+    """
+    mw = _get_main_window()
+    app_cfg = getattr(mw, "_app_cfg", None) if mw is not None else None
+    if app_cfg is not None:
+        try:
+            return app_cfg.load_bucketed_api_config()
+        except Exception:
+            _logger.exception("读取分桶 API 配置失败")
+    return fallback or get_default_config()
+
+
+def _credential_state_text(config: dict) -> str:
+    """凭据存储状态文案（与服务商无关的总览口径）。"""
+    try:
+        from workers.platform.secure_store import api_key_vault
+        return api_key_vault.state_text(config)
+    except Exception:
+        _logger.debug("凭据存储状态判定失败", exc_info=True)
+        return "未知"
+
+
 def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     _get_main_window()
-    current_config = migrate_config(current_config)
+    current_config = migrate_config(_load_page_config(current_config))
     if not current_config.get("provider_type"):
         current_config["provider_type"] = "api"
 
@@ -1011,4 +1045,13 @@ def collect_config(page_widget: QWidget) -> dict:
     except Exception:
         cfg["webai_max_retries"] = 2
 
-    return cfg
+    # 写入必须走 AppConfigManager（字段级加密 + 原子写）。
+    # 返回空 dict：框架拿到空配置不会写文件（save_path 已置空）。
+    mw = _get_main_window()
+    app_cfg = getattr(mw, "_app_cfg", None) if mw is not None else None
+    if app_cfg is not None:
+        try:
+            app_cfg.save_api_config(cfg)
+        except Exception:
+            _logger.exception("保存 API 配置失败")
+    return {}

@@ -63,10 +63,8 @@ def _encrypt_token(token: str) -> str:
     if not token:
         return ""
     try:
-        from workers.authoring.stardebate_format.dpapi_crypto import (
-            encrypt_password,
-        )
-        return encrypt_password(token) or ""
+        from workers.platform.secure_store.dpapi import encrypt_secret
+        return encrypt_secret(token) or ""
     except Exception:
         _logger.warning("令牌加密失败", exc_info=True)
         return ""
@@ -76,10 +74,8 @@ def _decrypt_token(enc: str) -> str:
     if not enc:
         return ""
     try:
-        from workers.authoring.stardebate_format.dpapi_crypto import (
-            decrypt_password,
-        )
-        return decrypt_password(enc) or ""
+        from workers.platform.secure_store.dpapi import decrypt_secret
+        return decrypt_secret(enc) or ""
     except Exception:
         _logger.warning("令牌解密失败", exc_info=True)
         return ""
