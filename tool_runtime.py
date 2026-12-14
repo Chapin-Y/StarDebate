@@ -61,8 +61,16 @@ def run_tool_cli(argv) -> int:
         sys.stderr.write(f"[tool] 脚本不存在: {script}\n")
         return 2
 
-    # tools/xxx.py → 项目根 / 安装目录；与源码版布局保持一致
+    # tools/<分类>/xxx.py → 项目根 / 安装目录。
+    # 不写死上溯层数（tools 已按用途分 build/migration/preview/verify/theme 子目录），
+    # 向上找到含 components/ 的目录作为根；找不到时退回脚本上两级。
     root = os.path.dirname(os.path.dirname(script))
+    probe = os.path.dirname(script)
+    while probe != os.path.dirname(probe):
+        if os.path.isdir(os.path.join(probe, "components")):
+            root = probe
+            break
+        probe = os.path.dirname(probe)
     for path in (root, os.path.join(root, "components")):
         if os.path.isdir(path) and path not in sys.path:
             sys.path.insert(0, path)

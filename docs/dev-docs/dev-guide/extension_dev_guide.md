@@ -272,7 +272,7 @@ def delete_extension(ext_id: str, cascade: bool = False,
 | 冲突反复出现 | 用「打开文件夹」核对各扩展的 overrides 声明 |
 | 卸载提示"文件可能被占用" | 关闭占用扩展目录的编辑器/资源管理器后重试；依赖者状态会自动回滚 |
 
-回归测试脚本：`tools/test_extension_overlay.py`（不会触碰真实扩展目录）。
+回归测试脚本：`tools/verify/test_extension_overlay.py`（不会触碰真实扩展目录）。
 
 ---
 

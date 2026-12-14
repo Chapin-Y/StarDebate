@@ -504,29 +504,33 @@ class ToolRegistry(QObject):
         used: set[str] = set()
 
         if os.path.isdir(root):
-            for filename in sorted(os.listdir(root)):
-                if not filename.lower().endswith(".py"):
-                    continue
-                if filename.startswith("_"):
-                    continue
-                path = os.path.join(root, filename)
-                if not os.path.isfile(path):
-                    continue
-                try:
-                    tool = _parse_tool(path)
-                except Exception as exc:
-                    errors.append((filename, str(exc)))
-                    continue
+            # tools/ 已按用途分 build / migration / preview / verify / theme 子目录：
+            # 递归遍历，跳过下划线开头的文件与目录（__pycache__ 等）。
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith("_"))
+                for filename in sorted(filenames):
+                    if not filename.lower().endswith(".py"):
+                        continue
+                    if filename.startswith("_"):
+                        continue
+                    path = os.path.join(dirpath, filename)
+                    if not os.path.isfile(path):
+                        continue
+                    try:
+                        tool = _parse_tool(path)
+                    except Exception as exc:
+                        errors.append((filename, str(exc)))
+                        continue
 
-                base = tool.name
-                name = base
-                index = 2
-                while name in used:
-                    name = f"{base}_{index}"
-                    index += 1
-                tool.name = name
-                used.add(name)
-                tools.append(tool)
+                    base = tool.name
+                    name = base
+                    index = 2
+                    while name in used:
+                        name = f"{base}_{index}"
+                        index += 1
+                    tool.name = name
+                    used.add(name)
+                    tools.append(tool)
         else:
             errors.append(("tools", f"目录不存在: {root}"))
 

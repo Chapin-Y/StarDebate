@@ -43,10 +43,10 @@
 
 ## 3. collaborator（职责簇）抽取标准步骤
 
-工具：`tools/extract_collaborator.py`（dry-run 缺省，`--apply` 才写盘）。
+工具：`tools/migration/extract_collaborator.py`（dry-run 缺省，`--apply` 才写盘）。
 
 ```powershell
-.\.venv\Scripts\python.exe tools\extract_collaborator.py `
+.\.venv\Scripts\python.exe tools\migration\extract_collaborator.py `
   --source workers/authoring/speech_editor/speech_editor_manager.py `
   --target workers/authoring/speech_editor/services/side_switch_service.py `
   --class SideSwitchService --attr _side_switch `
@@ -103,7 +103,7 @@ def _switch_side(self, new_side: str):
 | 搬迁符号门禁 | `pytest tests/test_relocation_symbols.py` | services/ 与 mixins/ 无悬空引用、无假相对 import |
 | 静态 import 图谱 | `pytest tests/test_module_graph.py` | 目标模块与名字真实存在 |
 | 导入冒烟 | `python -c "import StarDebate_app"`（需注入 `components/` 到 sys.path） | 无异常 |
-| 启动构造 | `tools/verify_startup_optimization.py`（offscreen） 或哑队列构造脚本 | 构造 / show / close 走通，stderr 无 traceback |
+| 启动构造 | `tools/verify/verify_startup_optimization.py`（offscreen） 或哑队列构造脚本 | 构造 / show / close 走通，stderr 无 traceback |
 | 手动回归 | 见计划「测试计划」第 4 条 | 需实际操作：写稿 → 术语表 → 悬停卡 → 正反方切换 → 保存/重载 → 导入导出 → 撤销重做 |
 | 插件回归 | 启用 `debate_claw` | 段落相关功能不因重构报错 |
 | 监视钩子 | `git diff` 逐条核对 | 6 类钩子随代码同行，不丢失 |

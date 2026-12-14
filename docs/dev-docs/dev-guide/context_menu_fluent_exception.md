@@ -32,7 +32,7 @@
    不直接 new RoundMenu；
 2. **不污染物色体系**：所有颜色来自 `tc()`，没有第二套 token；
 3. **主题链路零改动**：底座每次右键现建菜单、现取 `tc()`，不依赖
-   `theme_bridge.apply_theme()`。这一点由 `tools/preview_context_menu_ui.py`
+   `theme_bridge.apply_theme()`。这一点由 `tools/preview/preview_context_menu_ui.py`
    证伪式验证过——离屏脚本从未调用 `apply_theme`，深色主题下菜单依旧是深色。
 
 ## 约束

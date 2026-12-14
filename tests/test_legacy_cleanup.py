@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """v6.9.0 旧链路下线守卫：B（段落模型）/ D（结构树）/ F（关键词）契约锁。
 
-静态部分直接复用 ``tools/verify_legacy_cleanup.py``（纯 AST，不 import 项目模块），
+静态部分直接复用 ``tools/verify/verify_legacy_cleanup.py``（纯 AST，不 import 项目模块），
 运行时部分锁住落盘字段集合、只读大纲 API 与插件面的两个废弃方法。
 """
 
@@ -11,7 +11,7 @@ import os
 import pytest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_TOOL_PATH = os.path.join(_REPO_ROOT, "tools", "verify_legacy_cleanup.py")
+_TOOL_PATH = os.path.join(_REPO_ROOT, "tools", "verify", "verify_legacy_cleanup.py")
 
 
 def _load_tool():

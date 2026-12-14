@@ -498,21 +498,21 @@ print(f"颜色替换完成！共处理 {len(qss_files)} 个 QSS 文件。")
 4. 修改颜色 = 改 theme.json 中的 hex 值，重启或切换主题即生效
 5. 模板本身需要更新时（如新增功能需要新的 QSS 规则）：
    - 在 `qss_templates/xxx.qss` 中编写规则，使用 `@key@` 占位符
-   - 运行 `python tools/verify_qss_templates.py` 验证与所有主题兼容
-   - 运行 `python tools/qss_color_reference.py --md` 更新引用文档
+   - 运行 `python tools/verify/verify_qss_templates.py` 验证与所有主题兼容
+   - 运行 `python tools/verify/qss_color_reference.py --md` 更新引用文档
 
 ### 6.4 模板转换与验证
 
 从 v6.2.0 开始，QSS 采用模板模式管理。以下工具用于模板的生成和验证：
 
-**模板转换工具** `tools/convert_to_template.py` — 从参考主题的硬编码 QSS 自动生成 `@key@` 模板：
+**模板转换工具** `tools/theme/convert_to_template.py` — 从参考主题的硬编码 QSS 自动生成 `@key@` 模板：
 
 ```bash
 # 执行转换（读取 notion_dark → 写入 style/qss_templates/）
-python tools/convert_to_template.py
+python tools/theme/convert_to_template.py
 
 # 预览模式（不写入文件，显示映射表）
-python tools/convert_to_template.py --dry-run
+python tools/theme/convert_to_template.py --dry-run
 ```
 
 转换过程：
@@ -521,17 +521,17 @@ python tools/convert_to_template.py --dry-run
 3. 未映射的色值（不在 theme.json 中的）保持原样，并在报告中列出
 4. 自动补全 `theme.json` 中缺失的常用色值（如 `white: #FFFFFF`）
 
-**模板验证工具** `tools/verify_qss_templates.py` — 验证模板替换后与原始文件完全一致：
+**模板验证工具** `tools/verify/verify_qss_templates.py` — 验证模板替换后与原始文件完全一致：
 
 ```bash
 # 全部验证
-python tools/verify_qss_templates.py
+python tools/verify/verify_qss_templates.py
 
 # 仅验证单个文件
-python tools/verify_qss_templates.py --file main.qss
+python tools/verify/verify_qss_templates.py --file main.qss
 
 # 显示详细 diff
-python tools/verify_qss_templates.py --verbose
+python tools/verify/verify_qss_templates.py --verbose
 ```
 
 验证流程：
@@ -540,21 +540,21 @@ python tools/verify_qss_templates.py --verbose
 3. 再对 notion_light 做兼容性检查（确保无残留占位符）
 
 > 新主题开发时：只需编写 `theme.json`，无需碰任何 QSS 文件。
-> `tools/convert_to_template.py` 和 `tools/verify_qss_templates.py` 仅在模板本身需要更新时才运行。
+> `tools/theme/convert_to_template.py` 和 `tools/verify/verify_qss_templates.py` 仅在模板本身需要更新时才运行。
 
 ### 6.5 颜色键引用地图工具
 
-`tools/qss_color_reference.py` 用于统计分析所有 QSS 模板中 `@key@` 占位符的引用情况，支持三种输出格式：
+`tools/verify/qss_color_reference.py` 用于统计分析所有 QSS 模板中 `@key@` 占位符的引用情况，支持三种输出格式：
 
 ```bash
 # 终端输出（正向+反向引用，带行号和属性名）
-python tools/qss_color_reference.py
+python tools/verify/qss_color_reference.py
 
 # 生成 Markdown 文档（docs/qss_color_reference.md）
-python tools/qss_color_reference.py --md
+python tools/verify/qss_color_reference.py --md
 
 # 生成 JSON 数据（qss_color_reference.json，可供程序化消费）
-python tools/qss_color_reference.py --json
+python tools/verify/qss_color_reference.py --json
 ```
 
 **输出内容：**
@@ -564,11 +564,11 @@ python tools/qss_color_reference.py --json
 **使用场景：**
 | 场景 | 用法 |
 |------|------|
-| 开发中检查新加的 `@key@` 引用情况 | `python tools/qss_color_reference.py | findstr @my_key@` |
+| 开发中检查新加的 `@key@` 引用情况 | `python tools/verify/qss_color_reference.py | findstr @my_key@` |
 | 删除颜色键前确认影响面 | 正向查找该键被多少文件引用 |
 | 修改模板文件的颜色结构 | 反向查看该文件使用了哪些颜色键 |
-| 提交前生成文档 | `python tools/qss_color_reference.py --md` |
-| CI 中验证引用变更 | `python tools/qss_color_reference.py --json` 后 diff 比对 |
+| 提交前生成文档 | `python tools/verify/qss_color_reference.py --md` |
+| CI 中验证引用变更 | `python tools/verify/qss_color_reference.py --json` 后 diff 比对 |
 
 扫描范围包括 `style/qss_templates/` 下所有 `.qss` 文件以及 `plugins/<name>/theme/` 下所有插件 `.qss` 文件。
 
@@ -696,8 +696,8 @@ StarDebate 内置 SVG 渲染器（`components/graphics/svg_renderer/`），支�
 
 **回归检查：**
 ```bash
-python tools/check_theme_cards.py            # 常规：断言各区域颜色 == theme.json
-python tools/check_theme_cards.py --stress   # 对抗：给祖先套无选择器背景色，验证自绘免疫
+python tools/verify/check_theme_cards.py            # 常规：断言各区域颜色 == theme.json
+python tools/verify/check_theme_cards.py --stress   # 对抗：给祖先套无选择器背景色，验证自绘免疫
 ```
 
 **应用级 QSS 的硬约束（`components/theme/app_qss.py`）：**

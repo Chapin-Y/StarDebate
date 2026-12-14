@@ -273,7 +273,7 @@ qconfig.setThemeColor(QColor(tc("accent_blue")))
 
 ## 11. 打包
 
-`tools/build_v6_6_0.py` 的 `BUILD_SPEC` 已包含：
+`tools/build/build_v6_6_0.py` 的 `BUILD_SPEC` 已包含：
 
 ```python
 from PyInstaller.utils.hooks import collect_all
@@ -293,7 +293,7 @@ qframelesswindow/
 darkdetect/
 ```
 
-`tools/gen_release.py` 已自动把这三个目录注入 full.zip / manifest，并在 ISS 中追加对应 `Source` 行。若手动打包，漏掉它们会表现为「点击设置页无反应 / 设置页打不开，主日志无 traceback」。
+`tools/build/gen_release.py` 已自动把这三个目录注入 full.zip / manifest，并在 ISS 中追加对应 `Source` 行。若手动打包，漏掉它们会表现为「点击设置页无反应 / 设置页打不开，主日志无 traceback」。
 
 ---
 
@@ -322,4 +322,4 @@ darkdetect/
   不得按文件存在性判定：更新完成时 `clear_restart_flag()` 只把内容重置为 `{}`、文件仍留在暂存目录，
   按存在性判定会让完整性检查与存储页清理项在更新后永久报“更新正在进行”。判定函数：`storage/paths.update_in_progress()`。
 - 存储页「发布附件残留」属于谨慎清理项，不默认勾选；崩溃弹窗只做本地离线检查并导出报告。
-- 回归自检：`python -X utf8 tools/self_test_integrity.py`，所有注入均在临时目录完成。
+- 回归自检：`python -X utf8 tools/verify/self_test_integrity.py`，所有注入均在临时目录完成。

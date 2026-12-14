@@ -242,59 +242,74 @@ def _save_log_settings(cfg: dict) -> bool:
 
 
 # ════════════════════════════════════════════════════════════════════════
+#  启动横幅（A′：尽早显示）
+# ════════════════════════════════════════════════════════════════════════
+
+def _read_banner_version() -> str:
+    """读取 config.json 的版本号（供启动横幅右下角显示）。"""
+    try:
+        with open(get_config_path("config/config.json"), "r",
+                  encoding="utf-8") as f:
+            return json.load(f).get("version", "1.0.0")
+    except Exception:
+        return "1.0.0"
+
+
+def _create_startup_banner(version: str = None):
+    """创建并淡入启动横幅；失败返回 None（绝不允许横幅问题阻断启动）。
+
+    显示时机：调用方在 QApplication 创建后立即调用，早于 LogService
+    子进程启动与就绪等待，避免这段等待期间桌面毫无反馈。
+    """
+    try:
+        from workers.platform.startup_banner import StartupBanner
+        banner = StartupBanner(version=version or _read_banner_version())
+        banner.show_with_fade()
+        return banner
+    except Exception as e:
+        print(f"[StarDebate] ⚠ 启动横幅创建失败（已忽略）: {e}")
+        return None
+
+
+# ════════════════════════════════════════════════════════════════════════
 #  _start_window — 创建主窗口并进入事件循环（每轮软重启调用一次）
 # ════════════════════════════════════════════════════════════════════════
 
 def _start_window(app: QApplication, log_queue, log_path: str,
-                  log_settings: dict, restart_count: int = 0) -> int:
+                  log_settings: dict, restart_count: int = 0,
+                  banner=None) -> int:
     """创建 StarDebateApp → 显示 → 事件循环 → 返回退出码。
 
     每轮软重启调用一次，QApp 和 LogService 由外部创建。
-    """
-    project_root = get_resource_root()
 
+    Args:
+        banner: 首轮由 main_loop() 提前创建、已推进到 4/7 的启动横幅；
+                软重启时传 None（旧横幅已随上一轮淡出关闭），此处新建。
+    """
     # ── ★ 确保持久化配置目录存在（首次自动复制默认配置）─────────
     ensure_config_dir()
 
-    # ── 获取版本号（横幅需要）────────────────────────────────────
-    _banner_version = "1.0.0"
-    try:
-        _cfg_path = get_config_path("config/config.json")
-        with open(_cfg_path, "r", encoding="utf-8") as _f:
-            _banner_version = json.load(_f).get("version", "1.0.0")
-    except Exception:
-        pass
-
-    # ── 首次运行时初始化全局资源（字体、QSS、SvgRenderer）───────
-    if restart_count == 0:
-        from workers.platform.startup_banner import StartupBanner
-        _banner = StartupBanner(version=_banner_version)
-        _banner.show_with_fade()
-
-        _banner.set_progress(1, 7, "正在初始化应用环境...")
-        _banner.set_progress(2, 7, "正在加载字体与样式...")
-        _load_harmonyos_font()
-        _apply_global_qss(app)
-
-        _banner.set_progress(3, 7, "正在初始化渲染器...")
-        from components.graphics.svg_renderer import SvgRenderer
-        SvgRenderer.init(project_root)
-
-        _banner.set_progress(4, 7, "正在启动日志服务...")
-    else:
-        from workers.platform.startup_banner import StartupBanner
-        _banner = StartupBanner(version=_banner_version)
-        _banner.show_with_fade()
-        _banner.set_progress(1, 7, "正在重新加载...")
-        _banner.set_progress(2, 7, "正在配置环境...")
-        _banner.set_progress(3, 7, "正在初始化渲染器...")
-        _banner.set_progress(4, 7, "日志服务已就绪")
+    # ── 横幅兜底：首轮创建失败或软重启（旧横幅已淡出）时在此重建 ──
+    if banner is None:
+        banner = _create_startup_banner()
+        if banner is not None:
+            if restart_count == 0:
+                banner.set_progress(1, 7, "正在初始化应用环境...")
+                banner.set_progress(2, 7, "正在加载字体与样式...")
+                banner.set_progress(3, 7, "正在初始化渲染器...")
+                banner.set_progress(4, 7, "日志服务已启动...")
+            else:
+                banner.set_progress(1, 7, "正在重新加载...")
+                banner.set_progress(2, 7, "正在配置环境...")
+                banner.set_progress(3, 7, "正在初始化渲染器...")
+                banner.set_progress(4, 7, "日志服务已就绪")
 
     # ── 阶段 5/7：创建主窗口 ──────────────────────────────────────
-    _banner.set_progress(5, 7, "正在加载功能模块...")
+    if banner is not None:
+        banner.set_progress(5, 7, "正在加载功能模块...")
     from StarDebate_app import StarDebateApp
     window = StarDebateApp(log_queue, log_path, log_settings,
-                           startup_banner=_banner)
+                           startup_banner=banner)
 
     # ── 全局紧急退出快捷键（Alt+F4）───────────────────────────────
     _emergency_quit = QShortcut(QKeySequence(QKeySequence.Quit), window,
@@ -302,7 +317,8 @@ def _start_window(app: QApplication, log_queue, log_path: str,
     _emergency_quit.activated.connect(lambda: _emergency_force_quit(app))
 
     # ── 关闭横幅 → 显示主窗口 ────────────────────────────────────
-    _banner.fade_out_and_close()
+    if banner is not None:
+        banner.fade_out_and_close()
     window.show()
 
     # ── 进入事件循环 ──────────────────────────────────────────────
@@ -526,14 +542,31 @@ def main_loop():
     app.setApplicationName("StarDebate")
     app.setWindowIcon(QIcon("icon/common/main.png"))
     app.setQuitOnLastWindowClosed(True)
+
+    # ── ★ A′：横幅尽早显示 ────────────────────────────────────────
+    #    改造前横幅在 _start_window() 内创建，而该函数要等 LogService
+    #    就绪后才被调用，导致解压完成后的全部等待期桌面无任何反馈。
+    #    字体须先加载：横幅标签的 font-family 指向 HarmonyOS Sans SC，
+    #    字体未注册时 Qt 会回退到系统字体且事后不会自动重绘。
     _apply_global_qss(app)
     _load_harmonyos_font()
 
+    banner = _create_startup_banner()
+    if banner is not None:
+        banner.set_progress(1, 7, "正在初始化应用环境...")
+        banner.set_progress(2, 7, "正在加载字体与样式...")
+
     # ── ③ 初始化 SVG 渲染器（仅一次）─────────────────────────────
+    if banner is not None:
+        banner.set_progress(3, 7, "正在初始化渲染器...")
     from components.graphics.svg_renderer import SvgRenderer
     SvgRenderer.init(project_root)
 
     # ── ④ 启动 LogService 独立进程（仅一次）───────────────────────
+    #    EXE 版该子进程 spawn 需重新引导解释器，是此处主要耗时来源；
+    #    横幅已在上方显示，等待期用户可见真实阶段文案。
+    if banner is not None:
+        banner.set_progress(4, 7, "正在启动日志服务...")
     log_service = LogService(project_root, log_queue, result_queue,
                              auto_clean_enabled=auto_clean_enabled)
     log_service.start()
@@ -559,8 +592,10 @@ def main_loop():
 
     while restart_count < _MAX_RESTART_LOOP:
         # 首次运行 / 软重启后重新创建主窗口
+        # 首轮沿用 main_loop 已显示的横幅；软重启时横幅已淡出，传 None 重建
         exit_code = _start_window(app, log_queue, log_path, log_settings,
-                                  restart_count=restart_count)
+                                  restart_count=restart_count,
+                                  banner=banner if restart_count == 0 else None)
 
         # 检测是否需要软重启（更新与完整性修复使用独立标记）
         update_restart = needs_restart()
