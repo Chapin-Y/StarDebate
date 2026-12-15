@@ -17,6 +17,7 @@ LogService 保持运行，队列投递不受影响。
 """
 
 from __future__ import annotations
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 
 import os
 import json
@@ -233,6 +234,7 @@ class UpdateManager(QObject):
     #  GitHub 更新检查
     # ═══════════════════════════════════════════════════════════════════
 
+    @trace_feature("检查更新", slow_only=True)
     def check_github(self) -> bool:
         """手动触发 GitHub 更新检查（设置页按钮/菜单调用）。
 
@@ -475,6 +477,7 @@ class UpdateManager(QObject):
             chain, on_download, on_ignore,
         ))
 
+    @trace_feature("下载更新")
     def _start_manifest_download(self) -> None:
         """开始差分下载（后台线程，三级降级链在 worker 内自动执行）。"""
         if self._github_updating or not self._manifest_scan:
@@ -544,6 +547,7 @@ class UpdateManager(QObject):
 
     # ── manifest 更新应用（校验 → 备份 → 覆盖 → 删除 → 清理 → 重启） ──
 
+    @trace_feature("安装更新")
     def _trigger_manifest_update(self) -> None:
         """触发 manifest 更新应用流程。"""
         if self._updating:

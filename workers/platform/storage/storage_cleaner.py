@@ -7,6 +7,7 @@
 """
 
 from __future__ import annotations
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 
 import os
 import shutil
@@ -217,6 +218,7 @@ def _targets_size(key: str, project: str) -> int:
 #  对外入口
 # ══════════════════════════════════════════════════════════════
 
+@trace_feature("清理存储", slow_only=True)
 def run_clean(keys: Iterable[str], progress: ProgressFn = None,
               monitor: MonitorFn = None) -> CleanOutcome:
     """按 key 逐项清理，返回实际释放量与跳过项。"""

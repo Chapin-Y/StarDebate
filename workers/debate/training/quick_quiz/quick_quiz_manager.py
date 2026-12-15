@@ -1,4 +1,5 @@
 """快速刷题管理器 — UI 构建 + 答题流程 + 历史记录"""
+from workers.diagnostics.ops_trace import trace_feature
 import json
 import os
 import random
@@ -619,6 +620,7 @@ class QuickQuizManager:
 
     # ==================== 答题流程 ====================
 
+    @trace_feature("快问快题训练")
     def _on_training_start(self):
         mw = self._mw
         if not self._mode:
@@ -938,6 +940,7 @@ class QuickQuizManager:
         except Exception:
             return ""
 
+    @trace_feature("保存训练记录")
     def _on_save_session(self):
         """保存训练会话到文件"""
         mw = self._mw

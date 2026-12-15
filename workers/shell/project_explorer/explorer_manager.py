@@ -13,6 +13,7 @@
 """
 
 from __future__ import annotations
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 
 import json
 import os
@@ -306,6 +307,7 @@ class ProjectExplorerManager:
     #  项目操作
     # ══════════════════════════════════════════════════════════
 
+    @trace_feature("新建项目")
     def create_project(self):
         """创建项目：选择父目录并输入项目名"""
         parent_dir = QFileDialog.getExistingDirectory(self._mw, "选择项目父目录")
@@ -332,6 +334,7 @@ class ProjectExplorerManager:
         except OSError as e:
             CustomDialog.error(self._mw, "创建失败", f"无法创建项目:\n{str(e)}")
 
+    @trace_feature("打开项目")
     def open_project_dialog(self):
         """打开项目：选择文件夹"""
         folder = QFileDialog.getExistingDirectory(self._mw, "选择项目文件夹")
@@ -393,6 +396,12 @@ class ProjectExplorerManager:
     def build_tree_from_path(self, root_path: str):
         """按 manifest 重建语义树；重建前后做展开/选中/滚动快照。"""
         if root_path is None:
+            try:
+                lc = getattr(self._mw, "_log_client", None)
+                if lc is not None:
+                    lc.set_runtime_context(project="", debate="", page="欢迎页")
+            except Exception:
+                pass
             self.populate_tree()
             return
         if self._tree is None:
@@ -401,6 +410,12 @@ class ProjectExplorerManager:
         snapshot = self._capture_state()
         root_path = os.path.abspath(root_path)
         self._root_path = root_path
+        try:
+            lc = getattr(self._mw, "_log_client", None)
+            if lc is not None:
+                lc.set_runtime_context(project=root_path)
+        except Exception:
+            pass
         self._show_tree()
 
         self._tree.setUpdatesEnabled(False)

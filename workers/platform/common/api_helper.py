@@ -145,7 +145,67 @@ def _collect_ai_stats(data, model: str, elapsed_ms: float, success: bool) -> Non
         pass
 
 
+_PROVIDER_DISPLAY_NAMES = {
+    "deepseek": "DeepSeek",
+    "openai": "OpenAI",
+    "moonshot": "Moonshot",
+    "qwen": "Qwen",
+    "zhipu": "Zhipu",
+    "anthropic": "Anthropic",
+}
+
+
+def _api_span_begin(api_config: dict, feature_name: str):
+    """起居注 API 子上下文开始（函数体内打点，覆盖所有 from-import 调用方）。"""
+    try:
+        from workers.diagnostics.debug_console.chronicle import get_active_chronicle
+        ch = get_active_chronicle()
+        if ch is None:
+            return None, None
+        provider = str(api_config.get("provider_id", "deepseek") or "deepseek").lower()
+        provider_display = _PROVIDER_DISPLAY_NAMES.get(provider, provider)
+        name = f"{provider_display}·{feature_name}" if feature_name else provider_display
+        ctx = ch.begin("api", name)
+        return ch, ctx
+    except Exception:
+        return None, None
+
+
 def monitored_api_post(
+    api_config: dict,
+    payload: dict,
+    timeout: int = 60,
+    feature_name: str = "unknown",
+    endpoint: str = "",
+) -> tuple:
+    """带调试监视的统一 AI 调用入口（含起居注 API 子上下文）。"""
+    ch, ctx = _api_span_begin(api_config, feature_name)
+    start = time.perf_counter()
+    try:
+        resp, elapsed_ms = _monitored_api_post_impl(
+            api_config, payload, timeout, feature_name, endpoint
+        )
+    except Exception as e:
+        if ch is not None and ctx is not None:
+            try:
+                ch._on_error("ERROR", f"{type(e).__name__}: {e}")
+                ch.end(ctx, (time.perf_counter() - start) * 1000)
+            except Exception:
+                pass
+        raise
+    if ch is not None and ctx is not None:
+        try:
+            status = getattr(resp, "status_code", None)
+            if isinstance(status, int) and not (200 <= status < 300):
+                level = "WARN" if status in (429, 503) else "ERROR"
+                ch._on_error(level, f"HTTP {status}")
+            ch.end(ctx, (time.perf_counter() - start) * 1000)
+        except Exception:
+            pass
+    return resp, elapsed_ms
+
+
+def _monitored_api_post_impl(
     api_config: dict,
     payload: dict,
     timeout: int = 60,

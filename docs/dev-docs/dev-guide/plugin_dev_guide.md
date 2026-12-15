@@ -2066,6 +2066,9 @@ def on_enable():
 
 > **v2.5.0 架构变更**：日志系统已重构为**独立进程架构**。监视钩子通过 `multiprocessing.Queue` 投递到 `LogService` 独立进程写入文件。主窗口崩溃不影响日志落盘，队列异常时自动降级为文件直写。插件开发者无需任何代码修改，现有调用自动受益。
 
+
+> **2026-12-15 日志通道收拢**：`[FUNC]/[VAR]` 只进调试台/`watch_events.db`，`[API]/[AI]` 文本不再写日志文件，日志文件中的操作追踪统一为 `[CRON]`；新功能接入请见 `docs/dev-docs/dev-guide/功能追踪接入指南.md`（三步接入、统一错误出口、追踪自测）。
+
 #### 架构概览
 
 ```
@@ -3121,6 +3124,8 @@ def _on_analysis_finished(self, result: dict):
 ---
 
 ### 4.19 起居注 (ActivityChronicle)
+
+> 新功能接入与开发自测详见 `docs/dev-docs/dev-guide/功能追踪接入指南.md`。
 
 > 起居注是 StarDebate v2.6.0 新增的**自动活动日志系统**。它不修改任何现有代码，通过运行时 monkey-patch 自动记录软件中功能运行、插件加载/卸载、API 调用、AI 调用的成功与失败。标签：**`[CRON]`**（Chronicle Record，4 字符）。
 >

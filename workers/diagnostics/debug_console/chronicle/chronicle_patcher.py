@@ -16,8 +16,112 @@ v2.0.0 新增:
 ============================================================================
 """
 
+import ast
+import importlib
+import os
 import sys
 import traceback
+
+
+# ── Worker 展示名映射（中文短名 + 内部标识进 metadata）─────────
+WORKER_DISPLAY_NAMES = {
+    "AnalysisWorker": "AI分析",
+    "AIExpandWorker": "AI扩写",
+    "AIFrameworkWorker": "AI生成框架",
+    "AISpeechWriterWorker": "话术撰写",
+    "CrossExaminationWorker": "模拟质询",
+    "AcceptExaminationWorker": "模拟接质",
+    "TrainingQuestionWorker": "训练出题",
+    "TrainingEvalWorker": "训练评估",
+    "DebateExerciseTopicWorker": "练习题生成",
+    "DebateExerciseOpponentWorker": "练习模拟",
+    "DebateExerciseEvalWorker": "练习评估",
+    "AIExportWorker": "资料AI总结导出",
+    "StorageScanWorker": "存储扫描",
+    "StorageCleanWorker": "清理存储",
+    "VCSWorker": "版本管理",
+    "VCSSyncWorker": "版本同步",
+    "APITestWorker": "API测试",
+    "DiffDownloadWorker": "更新下载",
+    "ManifestScanWorker": "更新清单扫描",
+    "IntegrityCheckWorker": "完整性校验",
+    "IntegrityRepairWorker": "完整性修复",
+}
+# 低频/平台类操作：只记录失败或 >1s 的成功
+SLOW_ONLY_WORKERS = {
+    "TrainingQuestionWorker", "TrainingEvalWorker",
+    "DebateExerciseTopicWorker", "DebateExerciseOpponentWorker",
+    "DebateExerciseEvalWorker",
+    "StorageScanWorker", "StorageCleanWorker",
+    "VCSWorker", "VCSSyncWorker", "APITestWorker",
+    "DiffDownloadWorker", "ManifestScanWorker",
+    "IntegrityCheckWorker", "IntegrityRepairWorker",
+}
+
+_WORKER_SCAN_ROOTS = ("workers",)
+_WORKER_EXCLUDE_PARTS = {"Packaged", "diagnostics", "__pycache__"}
+
+
+def _discover_worker_classes() -> list:
+    """自动扫描 workers/ 下的 Worker/Thread 类（AST，不导入模块）。
+
+    Returns:
+        [(module_path, class_name), ...]
+    """
+    targets = []
+    try:
+        from components.resources.res_path import get_resource_root
+        app_root = get_resource_root()
+    except Exception:
+        app_root = os.getcwd()
+
+    for root_name in _WORKER_SCAN_ROOTS:
+        base = os.path.join(app_root, root_name)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in _WORKER_EXCLUDE_PARTS
+            ]
+            for fname in filenames:
+                if not fname.endswith(".py") or fname == "__init__.py":
+                    continue
+                fpath = os.path.join(dirpath, fname)
+                try:
+                    with open(fpath, "r", encoding="utf-8") as f:
+                        tree = ast.parse(f.read(), filename=fpath)
+                except Exception:
+                    continue
+                rel = os.path.relpath(fpath, app_root)
+                mod_path = rel[:-3].replace(os.sep, ".")
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.ClassDef):
+                        continue
+                    if node.name.startswith("_"):
+                        continue
+                    # 只追踪功能 Worker 类（跳过内部辅助线程）
+                    if not node.name.endswith("Worker"):
+                        continue
+                    base_names = []
+                    for b in node.bases:
+                        if isinstance(b, ast.Name):
+                            base_names.append(b.id)
+                        elif isinstance(b, ast.Attribute):
+                            base_names.append(b.attr)
+                    if any(
+                        bn.endswith("Thread") or bn.endswith("Runnable") or bn == "QThread"
+                        for bn in base_names
+                    ):
+                        targets.append((mod_path, node.name))
+    # 去重保序
+    seen = set()
+    out = []
+    for item in targets:
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
 
 
 def install_chronicle(log_client):
@@ -39,14 +143,14 @@ def install_chronicle(log_client):
         saved["PluginInfo.disable"] = PluginInfo.disable
 
         def _patched_enable(self):
-            @log_client.track("plugin", self.name,
+            @log_client.track("plugin", getattr(self, "name", "plugin"),
                               metadata={"plugin_id": getattr(self, 'plugin_id', 'unknown')})
             def _run():
                 return saved["PluginInfo.enable"](self)
             return _run()
 
         def _patched_disable(self):
-            @log_client.track("plugin", self.name,
+            @log_client.track("plugin", getattr(self, "name", "plugin"),
                               metadata={"plugin_id": getattr(self, 'plugin_id', 'unknown')})
             def _run():
                 return saved["PluginInfo.disable"](self)
@@ -58,26 +162,10 @@ def install_chronicle(log_client):
     except ImportError:
         pass
 
-    # ── ② Patch API 调用 ──────────────────────────────────
-    try:
-        import workers.platform.common.api_helper as _api_mod
+    # ── ② API 打点：已内置在 monitored_api_post 函数体内 ────
+    #     （不再替换模块属性，避免 from ... import 绑定旧函数导致失效）
 
-        saved["monitored_api_post"] = _api_mod.monitored_api_post
-
-        def _patched_api(*args, **kwargs):
-            feature = kwargs.get("feature_name", "unknown")
-            @log_client.track("api", feature,
-                              metadata={"endpoint": kwargs.get("endpoint", "")[:80]})
-            def _call():
-                return saved["monitored_api_post"](*args, **kwargs)
-            return _call()
-
-        _api_mod.monitored_api_post = _patched_api
-
-    except ImportError:
-        pass
-
-    # ── ③ Patch AI 调用 ───────────────────────────────────
+    # ── ③ Patch 插件 AI 调用 ───────────────────────────────
     try:
         from workers.extensibility.plugin_manager.plugin_api import PluginSafeAPI
 
@@ -254,104 +342,64 @@ def _uninstall_qt_handler(saved: dict):
 # ════════════════════════════════════════════════════════════
 
 def _install_worker_hooks(log_client, saved: dict):
-    """安装 QThread Worker 异常保护钩子。
+    """自动发现并包装 workers/ 下所有 Worker/Thread 类的 run()。
 
-    扫描 workers/ 下所有 *Worker 类，为它们的 run() 方法注入
-    起居注异常捕获，确保 Worker 线程中的未处理异常被记录。
+    通过 AST 扫描而非硬编码名单，覆盖新增的 Worker；低频/平台类
+    Worker 标记 slow_only（仅失败或 >1s 成功记录）。
     """
     saved["worker_orig_runs"] = {}
     saved["worker_patched_classes"] = []
 
-    # 需要 patch 的 Worker 类（模块路径 → 类名列表）
-    worker_targets = [
-        ("workers.ai.analysis.ai_analysis_worker", ["AnalysisWorker"]),
-        ("workers.debate.cross_examination.cross_exam_worker", ["CrossExaminationWorker"]),
-        ("workers.debate.cross_examination.accept_exam_worker", ["AcceptExaminationWorker"]),
-        ("workers.authoring.speech_writer.speech_writer_worker", ["AISpeechWriterWorker"]),
-        ("workers.ai.expand.ai_expand_worker", ["AIExpandWorker"]),
-        ("workers.ai.framework.framework_worker", ["AIFrameworkWorker"]),
-        ("workers.debate.training.train_question_worker", ["TrainQuestionWorker"]),
-        ("workers.debate.training.train_eval_worker", ["TrainEvalWorker"]),
-        ("workers.debate.training.exercise.exercise_topic_worker", ["DebateExerciseTopicWorker"]),
-        ("workers.debate.training.exercise.exercise_opponent_worker", ["DebateExerciseOpponentWorker"]),
-        ("workers.debate.training.exercise.exercise_eval_worker", ["DebateExerciseEvalWorker"]),
-    ]
-
-    for module_path, class_names in worker_targets:
+    for module_path, class_name in _discover_worker_classes():
         try:
             mod = sys.modules.get(module_path)
             if mod is None:
-                __import__(module_path)
-                mod = sys.modules.get(module_path)
-            if mod is None:
+                mod = importlib.import_module(module_path)
+            worker_cls = getattr(mod, class_name, None)
+            if worker_cls is None:
                 continue
-
-            for class_name in class_names:
-                worker_cls = getattr(mod, class_name, None)
-                if worker_cls is None:
-                    continue
-                _patch_worker_run(log_client, saved, worker_cls, class_name)
-
+            if not hasattr(worker_cls, "run"):
+                continue
+            _patch_worker_run(log_client, saved, worker_cls, class_name)
         except Exception:
-            pass
+            continue
 
 
 def _patch_worker_run(log_client, saved: dict, worker_cls, class_name: str):
-    """为单个 Worker 类的 run() 方法注入异常保护。"""
+    """为单个 Worker 类的 run() 方法注入起居注追踪 + 异常保护。"""
     orig_run = getattr(worker_cls, "run", None)
     if orig_run is None:
         return
 
-    # 保存原始方法
     key = f"worker_{class_name}_run"
     saved["worker_orig_runs"][key] = (worker_cls, orig_run)
     saved["worker_patched_classes"].append(class_name)
 
-    def _patched_run(self):
-        """带起居注保护的 run() 方法。"""
-        worker_name = class_name
+    display_name = WORKER_DISPLAY_NAMES.get(class_name, class_name)
+    slow_only = class_name in SLOW_ONLY_WORKERS
+    meta = {"worker": class_name}
+
+    import time as _time
+
+    def _inner(self):
         ctx = log_client._chronicle.begin(
-            "feature", worker_name,
-            metadata={"worker": class_name}
+            "feature", display_name, metadata=dict(meta), slow_only=slow_only
         )
+        start = _time.time()
         try:
             result = orig_run(self)
-            elapsed = (time_import() - start_time) * 1000
-            log_client._chronicle.end(ctx, elapsed)
-            return result
         except Exception as e:
             import sys as _sys
             _, _, tb = _sys.exc_info()
             log_client._chronicle._on_exception(type(e), e, tb)
-            elapsed = (time_import() - start_time) * 1000
+            elapsed = (_time.time() - start) * 1000
             log_client._chronicle.end(ctx, elapsed)
             raise
+        elapsed = (_time.time() - start) * 1000
+        log_client._chronicle.end(ctx, elapsed)
+        return result
 
-    # 使用闭包捕获 start_time 和 time_import
-    import time as _time
-    def _make_patched(orig, wname):
-        def _inner(self):
-            worker_name = wname
-            ctx = log_client._chronicle.begin(
-                "feature", worker_name,
-                metadata={"worker": wname}
-            )
-            start = _time.time()
-            try:
-                result = orig(self)
-                elapsed = (_time.time() - start) * 1000
-                log_client._chronicle.end(ctx, elapsed)
-                return result
-            except Exception as e:
-                import sys as _sys
-                _, _, tb = _sys.exc_info()
-                log_client._chronicle._on_exception(type(e), e, tb)
-                elapsed = (_time.time() - start) * 1000
-                log_client._chronicle.end(ctx, elapsed)
-                raise
-        return _inner
-
-    worker_cls.run = _make_patched(orig_run, class_name)
+    worker_cls.run = _inner
 
 
 def _uninstall_worker_hooks(saved: dict):

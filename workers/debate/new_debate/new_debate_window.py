@@ -1,4 +1,5 @@
 """NewDebateWindow：新建辩论窗口"""
+from workers.diagnostics.ops_trace import trace_feature
 import os
 import re
 import json
@@ -271,6 +272,7 @@ class NewDebateWindow(QWidget):
             self._selected_format_name = ""
             self._selected_format_data = None
 
+    @trace_feature("新建辩论")
     def _on_confirm(self):
         """确认创建辩论"""
         pro = self.edit_pro.text().strip()

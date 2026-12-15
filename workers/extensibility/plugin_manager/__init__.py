@@ -1,3 +1,4 @@
+from workers.diagnostics.ops_trace import trace_feature
 # StarDebate 插件管理器
 # 提供插件的加载、卸载、隔离运行等功能
 # 位置：workers/extensibility/plugin_manager/ — 插件框架核心代码
@@ -511,6 +512,7 @@ class PluginManager:
 
     # ── 公开接口 ──
 
+    @trace_feature("导入插件")
     def import_plugin(self, source_path: str):
         """导入插件（仅支持多文件文件夹插件）。返回 (success: bool, message: str)"""
         if not os.path.exists(source_path):
@@ -573,6 +575,7 @@ class PluginManager:
             return True, f"插件 \"{name}\" 导入成功（提示：建议添加 settings.py 以提供设置页）"
         return True, f"插件 \"{name}\" 导入成功"
 
+    @trace_feature("删除插件")
     def delete_plugin(self, plugin_id: str):
         """删除插件（从磁盘移除）"""
         import shutil

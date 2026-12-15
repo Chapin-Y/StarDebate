@@ -5,6 +5,7 @@ MaterialPoolManager — 资料池面板管理器 v1.0
 完整功能：文件列表/内容查看/搜索卡片/详细展示/导入导出/索引管理
 监视钩子 + 起居注全覆盖
 """
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 import os, time, shutil, datetime, copy
 try:
     import markdown as _md
@@ -646,6 +647,7 @@ class MaterialPoolManager:
                 self._export_progress_label.setText("0/0")
                 self._export_progress_info.setText("正在准备...")
 
+    @trace_feature("资料AI总结导出")
     def _on_ai_export_summary(self):
         """🤖 AI 总结导出 — 将资料池中所有文件投入 AI 生成综合总结 MD"""
         if self._ai_export_busy:
@@ -755,6 +757,7 @@ class MaterialPoolManager:
         except Exception as e:
             CustomDialog.warning(self._mw, "保存失败", str(e))
 
+    @trace_feature("导入资料")
     def _on_import(self):
         fps, _ = QFileDialog.getOpenFileNames(self._mw, "选择要导入的文件", "",
             "所有支持的文件(*.md *.txt *.pdf *.docx *.xlsx *.csv *.json *.html);;所有文件(*.*)")
@@ -771,6 +774,7 @@ class MaterialPoolManager:
             except Exception as e: CustomDialog.warning(self._mw, "导入失败", str(e))
         _log_f("material_pool", "import", True, f"Imported {n}"); self._refresh_files(); self._index_ready = False
 
+    @trace_feature("导出资料")
     def _on_export(self):
         if not self._current_results: CustomDialog.information(self._mw, "提示", "请先执行搜索后再导出"); return
         fp, _ = QFileDialog.getSaveFileName(self._mw, "导出汇总", f"pool_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.md", "Markdown(*.md);;Text(*.txt)")
@@ -788,6 +792,7 @@ class MaterialPoolManager:
         q = self._search_input.text().strip() if self._search_input else ""
         self.search_with_query(q, sync_input=False)
 
+    @trace_feature("资料搜索")
     def search_with_query(self, q: str, sync_input: bool = True):
         """执行一次新搜索（标题栏回车与「相关检索」建议共用）。"""
         q = (q or "").strip()

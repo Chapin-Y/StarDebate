@@ -14,6 +14,7 @@
      无法表达描边（取消）与真正的 disabled 态。
 """
 
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 import ctypes
 import json
 import os
@@ -1179,6 +1180,7 @@ class StardebateExportDialog(QWidget):
     #  导出
     # ══════════════════════════════════════════════════════════════════
 
+    @trace_feature("导出辩论")
     def _on_export(self):
         if self._exporting:
             return

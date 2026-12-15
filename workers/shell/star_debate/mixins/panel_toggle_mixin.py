@@ -51,6 +51,16 @@ class PanelToggleMixin:
     def _toggle_material_pool(self):
         """切换资料池面板"""
         self._material_pool_mgr.toggle_visibility()
+        try:
+            visible = bool(self._material_pool_mgr.visible)
+        except Exception:
+            visible = False
+        if visible:
+            self._set_runtime_page("资料池")
+        else:
+            self._set_runtime_page(
+                self._CENTER_PAGE_NAMES.get(self.centre_stack.currentIndex(), "主界面")
+            )
 
     def _toggle_extension_panel(self):
         """切换扩展包管理面板（centre_stack 页面）"""
@@ -96,8 +106,12 @@ class PanelToggleMixin:
                 self._train_mgr._btn_toggle.setChecked(False)
             self._plugin_panel_mgr.refresh_list()
             self._close_all_plugin_registered_panels()
+            self._set_runtime_page("插件管理")
             self._update_status("插件管理面板已打开")
         else:
+            self._set_runtime_page(
+                self._CENTER_PAGE_NAMES.get(self.centre_stack.currentIndex(), "主界面")
+            )
             self._update_status("插件管理面板已关闭")
 
     def _toggle_speech_writer_panel(self):
@@ -124,8 +138,25 @@ class PanelToggleMixin:
         if self._train_mgr.is_visible():
             self._on_training_shown()
 
+    # centre_stack 各索引对应的页面名（供运行时状态快照 page 字段使用）
+    _CENTER_PAGE_NAMES = {
+        0: "欢迎页", 1: "辩论详情", 2: "一辩稿编辑", 3: "AI分析",
+        4: "资料稿库", 5: "资料稿预览", 6: "模拟质询",
+        7: "模拟接质", 8: "辩论框架", 9: "立论驳论",
+    }
+
+    def _set_runtime_page(self, page: str):
+        """更新运行时快照中的当前页面类别（失败静默）。"""
+        try:
+            lc = getattr(self, "_log_client", None)
+            if lc is not None:
+                lc.set_runtime_context(page=page)
+        except Exception:
+            pass
+
     def _on_center_page_changed(self, index: int):
-        """centre_stack 页面切换时，通知 UndoCoordinator 切换活跃面板。
+        """centre_stack 页面切换时，通知 UndoCoordinator 切换活跃面板，
+        并更新运行时状态快照的页面类别。
 
         Page 映射：
           0: 欢迎页      → None
@@ -152,30 +183,46 @@ class PanelToggleMixin:
         from components.undo.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().set_active_panel(panel_id)
 
+        # 同步运行时快照页面类别
+        if ext_idx >= 0 and index == ext_idx:
+            page_name = "扩展包管理"
+        elif index in self._CENTER_PAGE_NAMES:
+            page_name = self._CENTER_PAGE_NAMES[index]
+        elif index > 9:
+            page_name = "插件面板"
+        else:
+            page_name = "其他页面"
+        self._set_runtime_page(page_name)
+
     def _on_speech_writer_shown(self):
         """AI 写稿面板显示时调用。"""
         from components.undo.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().set_active_panel("speech_writer")
+        self._set_runtime_page("AI写稿")
 
     def _on_ai_expand_shown(self):
         """AI 扩写面板显示时调用。"""
         from components.undo.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().set_active_panel("ai_expand")
+        self._set_runtime_page("AI扩写")
 
     def _on_notes_shown(self):
         """便签面板显示时调用。"""
         from components.undo.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().set_active_panel("notes")
+        self._set_runtime_page("便签")
 
     def _on_training_shown(self):
         """模拟训练面板显示时调用。"""
         from components.undo.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().set_active_panel("training")
+        self._set_runtime_page("模拟训练")
 
     def _on_material_pool_shown(self):
         """资料池面板显示时调用。"""
         from components.undo.undo_coordinator import UndoCoordinator
         UndoCoordinator.instance().set_active_panel("material_pool")
+        self._set_runtime_page("资料池")
 
     def _close_existing_function_panels(self):
         """关闭所有右侧功能面板"""

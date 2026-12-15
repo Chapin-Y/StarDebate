@@ -456,10 +456,8 @@ def _install_unraisablehook(manager, saved: dict):
 #  audithook (L2)
 # ════════════════════════════════════════════════════════
 
-# 感兴趣的审计事件白名单（过滤低价值事件）
+# 异常类审计事件白名单（不记录高频的 open / import）
 _AUDIT_INTERESTING_EVENTS = frozenset({
-    "import",
-    "open",
     "socket.connect",
     "socket.bind",
     "subprocess.Popen",

@@ -164,6 +164,13 @@ class WatchEventBus(QObject):
 
         目标名为空的事件会被丢弃 —— 空目标无法聚合，也无历史价值。
         """
+        try:
+            from .log_sanitizer import sanitize_text
+            target = sanitize_text(target)
+            value = sanitize_text(value)
+            raw = sanitize_text(raw)
+        except Exception:
+            pass
         target = (target or "").strip()
         if not target or not category:
             return None

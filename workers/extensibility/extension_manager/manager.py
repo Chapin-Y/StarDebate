@@ -11,6 +11,7 @@
 不再提供 on_enable/on_disable 生命周期与 ExtensionAPI 注册能力。
 ============================================================================
 """
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 import os
 import sys
 import json
@@ -237,6 +238,12 @@ class ExtensionManager:
     # ── 状态切换 ─────────────────────────────────────────
 
     def set_enabled(self, ext_id: str, enabled: bool, cascade: bool = False) -> list:
+        """设置启用状态并落盘（附带起居注功能追踪）。"""
+        from workers.diagnostics.ops_trace import feature_span
+        with feature_span("启用扩展包" if enabled else "停用扩展包"):
+            return self._set_enabled_impl(ext_id, enabled, cascade)
+
+    def _set_enabled_impl(self, ext_id: str, enabled: bool, cascade: bool = False) -> list:
         """设置启用状态并落盘。
 
         Args:
@@ -284,6 +291,7 @@ class ExtensionManager:
 
     # ── 安装 / 删除 ──────────────────────────────────────
 
+    @trace_feature("扩展包安装")
     def install_extension(self, source_path: str, conflict_mode: str = "overwrite") -> dict:
         if not os.path.exists(source_path):
             return {"success": False, "error": "源路径不存在"}
@@ -354,6 +362,7 @@ class ExtensionManager:
             result["blocked_reason"] = check.get("reason", "")
         return result
 
+    @trace_feature("扩展包卸载")
     def delete_extension(self, ext_id: str, cascade: bool = False,
                          return_details: bool = False):
         """删除扩展包目录（可选级联关闭依赖者）。
@@ -469,6 +478,7 @@ class ExtensionManager:
 
     # ── 阶段二：entry 模块加载 ────────────────────────────
 
+    @trace_feature("扩展包加载", slow_only=True)
     def load_enabled(self) -> dict:
         """按 overlay 的生效顺序 import 各扩展的 entry 模块。"""
         loaded, failed = [], []

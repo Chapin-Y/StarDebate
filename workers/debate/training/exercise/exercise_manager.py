@@ -1,4 +1,5 @@
 """立论驳论管理器 — UI 构建 + 答题流程 + 历史记录"""
+from workers.diagnostics.ops_trace import trace_feature
 import json
 import os
 from datetime import datetime
@@ -410,6 +411,7 @@ class ExerciseManager:
     def show_rules(self):
         self._tm._train_stack.setCurrentIndex(self.rules_idx)
 
+    @trace_feature("练习题训练")
     def _on_exercise_start(self):
         mw = self._mw
         api_config = mw._load_api_config()
@@ -572,6 +574,7 @@ class ExerciseManager:
         block_count = mw._exercise_editor.blockCount()
         mw._lbl_ex_editor_status.setText(f"字数: {word_count}  |  行: {block_count}")
 
+    @trace_feature("练习提交立论")
     def _on_exercise_submit_position(self):
         mw = self._mw
         text = mw._exercise_editor.toPlainText().strip()
@@ -646,6 +649,7 @@ class ExerciseManager:
         side_each = int(avail * 0.12)
         splitter.setSizes([splitter.widget(0).width(), side_each, center_w, 0, 0, 0, side_each])
 
+    @trace_feature("练习提交驳论")
     def _on_exercise_submit_rebuttal(self):
         mw = self._mw
         text = mw._exercise_editor.toPlainText().strip()

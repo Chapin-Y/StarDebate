@@ -48,6 +48,7 @@ import os
 import sys
 import time
 import json
+import queue
 import sqlite3
 import ctypes
 import threading
@@ -63,6 +64,13 @@ from workers.diagnostics.debug_console.log_manager import LogManager
 
 # ── 起居注（LogClient 内嵌组件）───────────────────────────────────
 from workers.diagnostics.debug_console.chronicle import ActivityChronicle, ChronicleContext
+
+# ── 统一脱敏层 + 运行时状态快照 ────────────────────────────────────
+from workers.diagnostics.debug_console.log_sanitizer import sanitize_text
+from workers.diagnostics.debug_console.runtime_state import (
+    RuntimeStateWriter,
+    load_runtime_state,
+)
 
 
 # ============================================================================
@@ -93,6 +101,19 @@ class LogClient:
         self._log_path = log_path
         self._emergency_count = 0
         self._last_success_ts = time.time()
+        self._last_ping_ts = time.time()
+
+        # 队列丢弃统计（有界队列满载时丢弃 DEBUG/INFO 并计数）
+        self._drop_lock = threading.Lock()
+        self._dropped_count = 0
+        self._dropped_since_report = 0
+        self._last_drop_report_ts = 0.0
+        self._last_ring_sync_ts = 0.0
+
+        # 运行时上下文（供 RuntimeStateWriter 快照，脱敏后写出）
+        self._runtime_context: dict = {}
+        self._runtime_state_cache: dict = {}
+        self._last_issue: Optional[dict] = None
 
         # ★ v2.1.0 守护日志环
         self._ring_size = ring_size or self.DEFAULT_RING_SIZE
@@ -104,6 +125,16 @@ class LogClient:
 
         # ★ v2.1.0 安装全局异常钩子
         self._install_global_hooks()
+
+        # ★ 运行时状态快照写入器（每 2s 原子写 runtime_state.json）
+        self._runtime_writer: Optional[RuntimeStateWriter] = None
+        try:
+            log_dir = os.path.dirname(log_path) if log_path else ""
+            if log_dir:
+                self._runtime_writer = RuntimeStateWriter(self, log_dir)
+                self._runtime_writer.start()
+        except Exception:
+            self._runtime_writer = None
 
     # ── ★ v2.1.0 全局异常钩子 ──────────────────────────────────
 
@@ -155,7 +186,8 @@ class LogClient:
                 with self._ring_lock:
                     for line in tb_str.splitlines()[-20:]:
                         self._ring_buffer.append(
-                            (time.time(), "ERROR", f"[TB] {line.strip()}")
+                            (time.time(), "ERROR",
+                             sanitize_text(f"[TB] {line.strip()}"))
                         )
             except Exception:
                 # 队列投递失败 → 紧急直写 stderr
@@ -251,10 +283,10 @@ class LogClient:
     # ── ★ v2.1.0 守护日志环 ──────────────────────────────────
 
     def _ring_snapshot(self, message: str):
-        """写入环形缓冲区（不经过队列，崩溃时保留本地）。"""
+        """写入环形缓冲区（不经过队列，崩溃时保留本地；自动脱敏）。"""
         with self._ring_lock:
             self._ring_buffer.append(
-                (time.time(), "SNAP", message)
+                (time.time(), "SNAP", sanitize_text(message))
             )
 
     def dump_ring_buffer(self) -> list:
@@ -274,11 +306,11 @@ class LogClient:
 
     def warn(self, message: str):
         self._send("WARN", message)
-        self._chronicle._on_error("WARN", message)  # ★ 起居注: 标记当前上下文错误
+        self._chronicle._on_error("WARN", message)
 
     def error(self, message: str):
         self._send("ERROR", message)
-        self._chronicle._on_error("ERROR", message)  # ★ 起居注: 标记当前上下文错误
+        self._chronicle._on_error("ERROR", message)
 
     def debug(self, message: str):
         self._send("DEBUG", message)
@@ -287,7 +319,49 @@ class LogClient:
         """兼容 LogManager.log() 接口。"""
         self._send(level, message)
         if level in ("ERROR", "WARN"):
-            self._chronicle._on_error(level, message)  # ★ 起居注
+            self._chronicle._on_error(level, message)
+
+    # ── 运行时状态上下文 ──────────────────────────────────────
+
+    def set_runtime_context(self, **kwargs):
+        """更新运行时上下文（供 RuntimeStateWriter 快照）。
+
+        支持字段：phase / version / theme / project / debate / page。
+        写入快照前会统一脱敏。
+        """
+        try:
+            for k, v in kwargs.items():
+                if v is not None:
+                    self._runtime_context[str(k)] = v
+            writer = getattr(self, "_runtime_writer", None)
+            if writer is not None:
+                writer.request_snapshot()
+        except Exception:
+            pass
+
+    def _record_issue(self, level: str, message: str):
+        try:
+            self._last_issue = {
+                "level": level,
+                "message": sanitize_text(str(message))[:200],
+                "ts": time.strftime("%H:%M:%S"),
+            }
+            writer = getattr(self, "_runtime_writer", None)
+            if writer is not None:
+                writer.request_snapshot()
+        except Exception:
+            pass
+
+    @property
+    def dropped_log_count(self) -> int:
+        with self._drop_lock:
+            return self._dropped_count
+
+    def queue_size(self) -> int:
+        try:
+            return int(self._queue.qsize())
+        except Exception:
+            return 0
 
     # ── 监视专用通道 ──────────────────────────────────────────
 
@@ -298,19 +372,20 @@ class LogClient:
     # ── 控制指令 ──────────────────────────────────────────────
 
     def shutdown(self):
-        """通知 LogService 正常退出。"""
+        """通知 LogService 正常退出（先停止快照线程）。"""
+        try:
+            if self._runtime_writer is not None:
+                self._runtime_writer.stop()
+        except Exception:
+            pass
         try:
             self._queue.put_nowait({"type": "shutdown"})
         except Exception:
             pass
 
     def heartbeat(self):
-        """轻量心跳：只刷新 LogService 的健康监视时间戳，不写日志。
-
-        由主窗口定时器调用（间隔须明显小于 SystemHealthMonitor.HEARTBEAT_TIMEOUT）。
-        该信号只有在主事件循环正常运转时才会发出，因此它同时也是
-        「主线程是否卡死」的真实存活信号 —— 空闲待机不再被误判为心跳超时。
-        """
+        """轻量心跳：刷新主循环存活时间戳并向 LogService 报心跳。"""
+        self._last_ping_ts = time.time()
         try:
             self._queue.put_nowait({
                 "type": "heartbeat",
@@ -390,82 +465,111 @@ class LogClient:
 
     # ── 内部方法 ──────────────────────────────────────────────
 
-    def _send(self, level: str, message: str):
-        """发送普通日志指令。队列满/断时降级为文件直写。
+    def _put_or_drop(self, cmd: dict, level: str) -> bool:
+        """有界队列投递：满载时按级别丢弃（DEBUG/INFO 丢弃并计数），
+        关键级别（WARN/ERROR）降级为应急直写，保证关键错误落盘。"""
+        try:
+            self._queue.put_nowait(cmd)
+            self._last_success_ts = time.time()
+            if self._emergency_count > 0:
+                self._emergency_count = 0
+            self._maybe_report_dropped()
+            return True
+        except queue.Full:
+            if level in ("DEBUG", "INFO"):
+                with self._drop_lock:
+                    self._dropped_count += 1
+                    self._dropped_since_report += 1
+                return False
+            self._emergency_write(level, cmd.get("message", ""))
+            return False
+        except Exception:
+            self._emergency_write(level, cmd.get("message", ""))
+            return False
 
-        ★ v2.1.0: 同时写入守护日志环
-        """
-        # ★ 写入环形缓冲区
-        with self._ring_lock:
-            self._ring_buffer.append(
-                (time.time(), level, message)
-            )
-
+    def _maybe_report_dropped(self):
+        """周期性把队列丢弃计数作为一条 WARN 通知 LogService。"""
+        with self._drop_lock:
+            pending = self._dropped_since_report
+            if pending <= 0:
+                return
+            now = time.time()
+            if now - self._last_drop_report_ts < 5.0:
+                return
+            self._last_drop_report_ts = now
+            self._dropped_since_report = 0
         try:
             self._queue.put_nowait({
                 "type": "log",
-                "level": level,
-                "message": str(message),
+                "level": "WARN",
+                "message": f"[SYS] 日志队列过载，已丢弃 {pending} 条 DEBUG/INFO 日志",
             })
             self._last_success_ts = time.time()
-            # 恢复计数：连续成功说明队列恢复
-            if self._emergency_count > 0:
-                self._emergency_count = 0
         except Exception:
-            self._emergency_write(level, str(message))
+            with self._drop_lock:
+                self._dropped_since_report += pending
+
+    def _send(self, level: str, message: str):
+        """发送普通日志指令（脱敏后写入环缓冲 + 有界队列）。"""
+        safe_msg = sanitize_text(str(message))
+        with self._ring_lock:
+            self._ring_buffer.append((time.time(), level, safe_msg))
+
+        if level in ("ERROR", "WARN"):
+            self._record_issue(level, safe_msg)
+
+        ok = self._put_or_drop({
+            "type": "log",
+            "level": level,
+            "message": safe_msg,
+        }, level)
+
+        # ERROR 立即同步一次守护日志环（节流 1s），确保崩溃前最后日志能进 LogService
+        if level == "ERROR":
+            now = time.time()
+            if now - self._last_ring_sync_ts >= 1.0:
+                self._last_ring_sync_ts = now
+                self._send_runtime_snapshot()
+
+        return ok
 
     def _send_monitor(self, tag: str, message: str):
-        """发送监视钩子日志指令。
-
-        ★ v2.2.0: 每 5 次监视调用附带一次环缓冲区快照
-        """
+        """发送监视钩子日志指令（脱敏后入环缓冲 + 队列，不再附带快照）。"""
+        safe_msg = sanitize_text(f"[{tag}] {message}")
         with self._ring_lock:
-            self._ring_buffer.append(
-                (time.time(), "MONITOR", f"[{tag}] {message}")
-            )
+            self._ring_buffer.append((time.time(), "MONITOR", safe_msg))
+        self._put_or_drop({
+            "type": "monitor",
+            "level": "INFO",
+            "message": safe_msg,
+            "timestamp": time.time(),
+        }, "INFO")
 
+    def _send_runtime_snapshot(self):
+        """把起居注快照 + 守护日志环尾部推送给 LogService（崩溃分析用）。"""
         try:
+            snap = self._chronicle.get_crash_snapshot()
+            ring = self.dump_ring_buffer()[-100:]
             self._queue.put_nowait({
-                "type": "monitor",
-                "level": "INFO",
-                "message": f"[{tag}] {message}",
+                "type": "runtime_snapshot",
                 "timestamp": time.time(),
+                "emergency_count": self._emergency_count,
+                "last_heartbeat": self._last_success_ts,
+                "chronicle_snapshot": snap,
+                "ring_buffer_data": ring,
             })
-            self._last_success_ts = time.time()
-            if self._emergency_count > 0:
-                self._emergency_count = 0
         except Exception:
-            self._emergency_write("INFO", f"[{tag}] {message}")
-
-        # ★ v2.2.0: 周期性发送环缓冲区快照（每 5 次监视触发一次）
-        self._monitor_call_count = getattr(self, '_monitor_call_count', 0) + 1
-        if self._monitor_call_count % 5 == 0:
-            try:
-                snap = self.dump_ring_buffer()
-                chronicle_snap = self._chronicle.get_crash_snapshot()
-                self._queue.put_nowait({
-                    "type": "emergency_info",
-                    "emergency_count": self._emergency_count,
-                    "last_heartbeat": self._last_success_ts,
-                    "ring_buffer_data": snap[-100:],  # 只传最近 100 条
-                    "chronicle_snapshot": chronicle_snap,
-                })
-            except Exception:
-                pass
+            pass
 
     def _emergency_write(self, level: str, message: str):
-        """应急降级：直接写日志文件（绕过队列，确保落盘）。
-
-        当 LogService 进程崩溃或队列满时自动触发。
-        每 10 次应急写入记录一次警告。
-        """
+        """应急降级：直接写日志文件（绕过队列，确保关键日志落盘）。"""
         self._emergency_count += 1
         if not self._log_path:
             return
         try:
             now = datetime.now()
             ts = now.strftime("%H:%M:%S") + f".{now.microsecond // 1000:03d}"
-            entry = f"[{ts}] [{level}] {message}\n"
+            entry = f"[{ts}] [{level}] {sanitize_text(str(message))}\n"
 
             # 每 10 次应急写入前追加一条警告
             if self._emergency_count == 1 or self._emergency_count % 10 == 0:
@@ -521,6 +625,7 @@ class SystemHealthMonitor(threading.Thread):
         self._crash_detected = False
         self._last_heartbeat = time.time()
         self._emergency_count = 0
+        self._heartbeat_timeouts = 0
         # ★ v2.1.0: 起居注快照数据
         self._chronicle_snapshot: dict = {}
         # ★ v2.1.0: 守护日志环数据
@@ -589,6 +694,7 @@ class SystemHealthMonitor(threading.Thread):
                 # 空闲待机也会持续 ping，只有主事件循环卡死/进程异常才会中断。
                 elapsed = time.time() - self._last_heartbeat
                 if elapsed > self.HEARTBEAT_TIMEOUT and self._last_heartbeat > 0:
+                    self._heartbeat_timeouts += 1
                     self._log_mgr.warn(
                         f"[SYS] 主进程心跳中断: {elapsed:.0f}秒未收到心跳 "
                         f"(最后心跳: {datetime.fromtimestamp(self._last_heartbeat).strftime('%H:%M:%S')})"
@@ -605,7 +711,7 @@ class SystemHealthMonitor(threading.Thread):
             time.sleep(self.CHECK_INTERVAL)
 
     def _on_main_process_crash(self):
-        """主进程崩溃处理：排空队列 + 起居注快照 + 日志回读 + 自动分析。"""
+        """主进程崩溃处理：排空队列 + 读取运行时快照 + 输出五段式崩溃报告。"""
         self._crash_detected = True
 
         # ── ① 排空队列，收集为结构化数据 ─────────────────
@@ -627,435 +733,162 @@ class SystemHealthMonitor(threading.Thread):
         except Exception:
             pass
 
-        # ── ② 回读日志文件尾部（兜底数据源）────────────────
-        log_tail_lines: list[str] = []
+        # ── ② 输出事实快照 + 时间线报告 ────────────────────
         try:
-            log_path = self._log_mgr.log_path
-            if log_path and os.path.isfile(log_path):
-                with open(log_path, "r", encoding="utf-8") as f:
-                    # 读取最后 ~100 行（约 5-8KB）
-                    all_lines = f.readlines()
-                    log_tail_lines = all_lines[-100:] if len(all_lines) > 100 else all_lines
+            self._write_crash_report(drained_entries, drained)
+        except Exception as e:
+            try:
+                self._log_mgr.error(f"[SYS] 崩溃报告生成异常: {e}")
+            except Exception:
+                pass
+        try:
+            self._log_mgr.flush()
         except Exception:
             pass
 
-        # ── 写入系统崩溃快照 ───────────────────────────────
-        self._log_mgr.error("═" * 60)
-        self._log_mgr.error("═══ [SYS] 主进程异常退出 ═══")
-        self._log_mgr.error("═" * 60)
-        self._log_mgr.error(f"  PID: {self._main_pid}")
-        self._log_mgr.error(
-            f"  退出时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
-        )
-        self._log_mgr.error(f"  队列残留条目（已排空）: {drained} 条")
-        self._log_mgr.error(f"  应急写入次数: {self._emergency_count}")
-        if self._last_heartbeat > 0:
-            delta = time.time() - self._last_heartbeat
-            self._log_mgr.error(
-                f"  最后监视心跳: {datetime.fromtimestamp(self._last_heartbeat).strftime('%H:%M:%S')} "
-                f"({delta:.0f}秒前)"
-            )
+    def _write_crash_report(self, drained_entries: list, drained_count: int):
+        """五段式崩溃报告：退出事实 / [STATE] / [CRON] / [RING] / 数据源说明。
 
-        # ★ 起居注 lineage 快照
-        if self._chronicle_snapshot:
-            cs = self._chronicle_snapshot
-            self._log_mgr.error("─" * 40)
-            self._log_mgr.error("═══ [CRON] 起居注崩溃快照 ═══")
-            lineage = cs.get("lineage", "(未知)")
+        只陈述可验证事实（快照、活动链、日志时间线）与数据完整性，
+        不再输出猜测式诊断结论。
+        """
+        mgr = self._log_mgr
+        now = time.time()
+
+        mgr.error("═" * 60)
+        mgr.error("═══ [SYS] 主进程异常退出 ═══")
+        mgr.error("═" * 60)
+
+        # ── ① 退出事实 ─────────────────────────────────────
+        mgr.error("── [1] 退出事实 ──")
+        mgr.error(f"  PID: {self._main_pid}")
+        mgr.error(f"  退出时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        if self._last_heartbeat > 0:
+            mgr.error(f"  最后心跳: {now - self._last_heartbeat:.0f} 秒前")
+        else:
+            mgr.error("  最后心跳: (未知)")
+        mgr.error(f"  队列残留（已排空）: {drained_count} 条")
+        mgr.error(f"  应急写入次数: {self._emergency_count}")
+        mgr.error(f"  心跳超时告警次数: {self._heartbeat_timeouts}")
+
+        # ── ② [STATE] 运行时快照 ───────────────────────────
+        mgr.error("── [2] [STATE] 运行时快照 ──")
+        state = load_runtime_state(mgr.log_dir)
+        state_age = None
+        if state:
+            try:
+                state_age = now - float(state.get("ts", now))
+            except (TypeError, ValueError):
+                state_age = None
+            age_text = f"{state_age:.1f} 秒前" if state_age is not None else "时间未知"
+            mgr.error(f"  快照时间: {state.get('time', '?')} ({age_text})")
+            lc = state.get("lifecycle", {}) or {}
+            mgr.error(
+                f"  生命周期: 阶段={lc.get('phase') or '(无)'} | 版本={lc.get('version') or '?'}"
+                f" | 主题={lc.get('theme') or '?'} | 运行={lc.get('uptime_s', 0)}s"
+            )
+            ctx = state.get("context", {}) or {}
+            mgr.error(
+                f"  上下文: 项目={ctx.get('project') or '(无)'}"
+                f" | 辩论={ctx.get('debate') or '(无)'}"
+                f" | 页面={ctx.get('page') or '(无)'}"
+            )
+            res = state.get("resources", {}) or {}
+            mgr.error(
+                f"  资源: RSS={res.get('rss_mb', 0)}MB | 线程={res.get('threads', 0)}"
+                f" | 句柄={res.get('handles', 0)} | 日志队列积压={res.get('queue_backlog', 0)}"
+                f" | 丢弃日志={res.get('dropped_logs', 0)}"
+            )
+            health = state.get("health", {}) or {}
+            mgr.error(f"  健康: 心跳延迟={health.get('heartbeat_age_s', -1)}s")
+            li = health.get("last_issue") or {}
+            if li:
+                mgr.error(
+                    f"  最近异常: [{li.get('level', '?')}] {li.get('message', '')}"
+                    f" ({li.get('ts', '?')})"
+                )
+        else:
+            mgr.error("  (runtime_state.json 缺失或不可读)")
+
+        # ── ③ [CRON] 活动操作链 ────────────────────────────
+        mgr.error("── [3] [CRON] 活动操作链 ──")
+        cs = self._chronicle_snapshot or {}
+        contexts = cs.get("contexts", []) if isinstance(cs, dict) else []
+        if contexts:
+            lineage = cs.get("lineage", "")
             if lineage:
-                self._log_mgr.error(f"  崩溃时活跃操作链: {lineage}")
-            self._log_mgr.error(f"  活跃上下文数量: {cs.get('active_count', 0)}")
-            contexts = cs.get("contexts", [])
+                mgr.error(f"  活跃操作链: {lineage}")
+            mgr.error(f"  活跃上下文数量: {cs.get('active_count', len(contexts))}")
             for i, ctx_info in enumerate(contexts):
                 status = "⚠ 已报错" if ctx_info.get("has_error") else "运行中"
                 thread_id = ctx_info.get("thread_id", "?")
                 elapsed = ctx_info.get("elapsed_ms", 0)
-                self._log_mgr.error(
-                    f"    [{i}] {ctx_info['category']}·{ctx_info['name']} "
-                    f"(depth={ctx_info['depth']}) [{status}] "
+                mgr.error(
+                    f"    [{i}] {ctx_info.get('category')}·{ctx_info.get('name')} "
+                    f"(depth={ctx_info.get('depth')}) [{status}] "
                     f"已运行{elapsed:.0f}ms 线程:{thread_id}"
                 )
-                err_details = ctx_info.get("error_details", [])
-                for ed in err_details[:2]:
-                    self._log_mgr.error(f"       └ {ed.get('content', '')[:120]}")
-                metadata = ctx_info.get("metadata", {})
+                for ed in (ctx_info.get("error_details") or [])[:2]:
+                    content = str(ed.get("content", "")).replace("\n", " ")[:160]
+                    mgr.error(f"       └ {content}")
+                metadata = ctx_info.get("metadata") or {}
                 if metadata:
                     meta_str = ", ".join(
                         f"{k}={v}" for k, v in list(metadata.items())[:4]
                     )
-                    self._log_mgr.error(f"       └ 元数据: {meta_str}")
+                    mgr.error(f"       └ 元数据: {meta_str}")
+        else:
+            mgr.error("  (无活跃操作上下文)")
 
-        # ★ 守护日志环数据（来自周期性心跳快照）
-        if self._ring_buffer_data:
-            self._log_mgr.error("─" * 40)
-            self._log_mgr.error(
-                f"═══ [RING] 守护日志环 (最后心跳快照 {len(self._ring_buffer_data)} 条) ═══"
-            )
-            recent = self._ring_buffer_data[-50:]
-            for ts, level, msg in recent:
-                dt = datetime.fromtimestamp(ts).strftime('%H:%M:%S')
-                self._log_mgr.error(f"  [{dt}] [{level}] {msg[:200]}")
-
-        # ★ 崩溃自动分析（三数据源：排空队列 + 日志尾部 + 环缓冲区）
-        self._analyze_crash(
-            drained_entries=drained_entries,
-            ring_data=self._ring_buffer_data,
-            chronicle_snap=self._chronicle_snapshot,
-            log_tail_lines=log_tail_lines,
-            drained_count=drained,
-        )
-
-        self._log_mgr.error("═" * 60)
-
-    # ── ★ v2.2.0: 崩溃自动分析（全面重写）─────────────────
-
-    def _analyze_crash(self, drained_entries: list, ring_data: list,
-                       chronicle_snap: dict, log_tail_lines: list,
-                       drained_count: int):
-        """多数据源崩溃自动分析（v2.2.0 全面重写）。
-
-        数据源:
-          - drained_entries: 排空队列中的结构化条目 [(level, msg, ts), ...]
-          - ring_data:       守护日志环快照（周期性心跳附带）
-          - chronicle_snap:  起居注崩溃快照（closeEvent 发送）
-          - log_tail_lines:  日志文件尾部回读（兜底）
-          - drained_count:   队列残留数量
-
-        分析维度 (8 项):
-          1. CRC 操作链 — 崩溃时 [CRON] 上下文状态
-          2. 崩溃前错误 — 时间窗口内 error/warn 统计
-          3. 重复错误模式 — 同一类错误反复出现
-          4. 错误类型归类 — segfault/Qt/HTTP/超时等
-          5. 文件热点 — 报错最频繁的源文件
-          6. 线程状态 — 多线程活跃/竞争检测
-          7. 时间间隔 — 最后日志到崩溃的时间差
-          8. 队列残留 — 积压是否接近阈值
-        """
-        self._log_mgr.error("─" * 40)
-        self._log_mgr.error("═══ 💡 崩溃自动分析 ═══")
-
-        findings = []
-        crash_window = 10.0  # 崩溃前 10 秒
-        now = time.time()
-
-        # 合并数据源：优先 drained_entries > ring_data > log_tail
-        all_entries: list = []  # [(ts, level, msg), ...]
-        for level, msg, ts in drained_entries:
-            all_entries.append((ts, level, msg))
-        for ts, level, msg in ring_data:
-            all_entries.append((ts, level, msg))
-        # 解析日志尾部
-        import re as _re
-        _log_pattern = _re.compile(
-            r'\[(\d{2}:\d{2}:\d{2}(?:\.\d{3})?)\]\s+\[(\w+)\]\s+(.*)'
-        )
-        for line in log_tail_lines:
-            m = _log_pattern.match(line)
-            if m:
+        # ── ④ [RING] 最近日志 + 10 秒 error/warn 时间线 ────
+        mgr.error("── [4] [RING] 最近日志 ──")
+        ring_data = self._ring_buffer_data or []
+        if ring_data:
+            for entry in ring_data[-100:]:
                 try:
-                    dt = datetime.strptime(m.group(1).split('.')[0], '%H:%M:%S')
-                    log_ts = now - (now % 86400) + (dt.hour * 3600 + dt.minute * 60 + dt.second)
-                    all_entries.append((log_ts, m.group(2), m.group(3)))
+                    ts, level, msg = entry
+                    dt = datetime.fromtimestamp(float(ts)).strftime('%H:%M:%S')
+                    mgr.error(f"  [{dt}] [{level}] {str(msg)[:200]}")
                 except Exception:
-                    pass
-
-        # 去重 + 按时间排序
-        all_entries.sort(key=lambda x: x[0])
-        if len(all_entries) > 200:
-            all_entries = all_entries[-200:]  # 只看最近 200 条
-
-        # ═══════════════════════════════════════════════════
-        #  ① CRON 操作链分析
-        # ═══════════════════════════════════════════════════
-        opened_ops = []
-        cron_active = False
-        for ts, level, msg in all_entries:
-            if "[CRON] ▶" in msg:
-                opened_ops.append(msg)
-                cron_active = True
-            elif "[CRON]" in msg and ("→ ok" in msg or "→ failed" in msg):
-                if opened_ops:
-                    opened_ops.pop()
-
-        if opened_ops:
-            op_names = [
-                o.split("▶")[-1].split(" start")[0].strip()
-                for o in opened_ops[:3]
-            ]
-            findings.append(
-                f"🔴 未完成的操作 ({len(opened_ops)} 个): {' → '.join(op_names)}"
-            )
-        elif cron_active:
-            findings.append("🟢 CRON 操作链正常闭合")
+                    continue
         else:
-            findings.append("⚪ 起居注未活跃（无 [CRON] 条目）")
+            mgr.error("  (守护日志环为空)")
 
-        # ═══════════════════════════════════════════════════
-        #  ② 崩溃前错误/warn 统计
-        # ═══════════════════════════════════════════════════
-        recent_errors = []
-        recent_warns = []
-        for ts, level, msg in all_entries:
-            if (now - ts) <= crash_window:
-                if level == "ERROR":
-                    recent_errors.append(msg)
-                elif level == "WARN":
-                    recent_warns.append(msg)
-
-        if recent_errors:
-            findings.append(
-                f"🔴 崩溃前 {crash_window}秒内 ERROR: {len(recent_errors)} 条"
-            )
-            for em in recent_errors[-3:]:
-                self._log_mgr.error(f"    [ERROR] {em[:150]}")
-        else:
-            findings.append("🟢 崩溃前无 ERROR 级别日志")
-
-        if recent_warns:
-            findings.append(
-                f"🟡 崩溃前 {crash_window}秒内 WARN: {len(recent_warns)} 条"
-            )
-
-        # ═══════════════════════════════════════════════════
-        #  ③ 重复错误模式检测
-        # ═══════════════════════════════════════════════════
-        from collections import Counter
-        error_sigs = Counter()
-        for ts, level, msg in all_entries:
-            if level in ("ERROR", "WARN"):
-                # 提取错误签名：取消息前 80 字符作为指纹
-                sig = msg[:80].split(":")[0].split("(")[0].strip()
-                if len(sig) > 10:
-                    error_sigs[sig] += 1
-
-        repeated = [(sig, cnt) for sig, cnt in error_sigs.most_common(5) if cnt >= 2]
-        if repeated:
-            findings.append(
-                f"🟡 重复错误模式 ({len(repeated)} 类): "
-            )
-            for sig, cnt in repeated[:3]:
-                findings.append(
-                    f"    ↻ 出现 {cnt} 次: {sig[:80]}"
-                )
-
-        # ═══════════════════════════════════════════════════
-        #  ④ 错误类型归类
-        # ═══════════════════════════════════════════════════
-        error_types = {
-            "Qt 内部错误": 0,
-            "段错误/访问违例": 0,
-            "Python 异常": 0,
-            "超时": 0,
-            "HTTP/API": 0,
-        }
-        for ts, level, msg in all_entries:
-            if level not in ("ERROR", "WARN"):
+        # 合并数据源做最近 10 秒 error/warn 时间线
+        combined = []
+        for level, msg, ts in drained_entries:
+            combined.append((float(ts), level, msg))
+        for entry in ring_data:
+            try:
+                ts, level, msg = entry
+                combined.append((float(ts), level, msg))
+            except Exception:
                 continue
-            if "Qt " in msg or "QWidget" in msg or "QPainter" in msg or "QLayout" in msg:
-                error_types["Qt 内部错误"] += 1
-            if "access violation" in msg.lower() or "segfault" in msg.lower() or "OSError" in msg:
-                error_types["段错误/访问违例"] += 1
-            if "Error" in msg or "Exception" in msg or "IndexError" in msg or "KeyError" in msg:
-                error_types["Python 异常"] += 1
-            if "超时" in msg or "timeout" in msg.lower() or "Timeout" in msg:
-                error_types["超时"] += 1
-            if "HTTP" in msg or "API" in msg or "http" in msg.lower():
-                error_types["HTTP/API"] += 1
-
-        active_types = [(t, c) for t, c in error_types.items() if c > 0]
-        if active_types:
-            active_types.sort(key=lambda x: x[1], reverse=True)
-            type_summary = ", ".join(
-                f"{t}:{c}" for t, c in active_types[:4]
+        timeline = []
+        if combined:
+            latest = max(e[0] for e in combined)
+            cutoff = latest - 10.0
+            timeline = sorted(
+                [e for e in combined
+                 if e[1] in ("ERROR", "WARN") and e[0] >= cutoff],
+                key=lambda x: x[0],
             )
-            findings.append(f"📊 错误类型分布: {type_summary}")
+        mgr.error(f"  最近 10 秒 error/warn: {len(timeline)} 条")
+        for ts, level, msg in timeline[-20:]:
+            dt = datetime.fromtimestamp(ts).strftime('%H:%M:%S')
+            mgr.error(f"    [{dt}] [{level}] {str(msg)[:200]}")
 
-            # 根据主导错误类型给出针对性建议
-            top_type, top_count = active_types[0]
-            if top_type == "Qt 内部错误" and top_count >= 3:
-                findings.append("    ► Qt 错误频繁：检查控件生命周期/布局/setParent 调用")
-            if top_type == "段错误/访问违例":
-                findings.append("    ► 硬件级崩溃：检查 ctypes 调用/第三方 C 扩展/野指针")
-            if top_type == "Python 异常" and top_count >= 2:
-                findings.append("    ► Python 异常未捕获：检查 Worker 线程的 try/except")
-
-        # ═══════════════════════════════════════════════════
-        #  ⑤ 文件热点分析
-        # ═══════════════════════════════════════════════════
-        file_counter = Counter()
-        for ts, level, msg in all_entries:
-            if level == "ERROR":
-                match = _re.search(
-                    r'File\s+"([^"]+)"\s*,\s*line\s+(\d+)', msg
-                )
-                if match:
-                    fname = match.group(1).split('\\')[-1].split('/')[-1]
-                    file_counter[fname] += 1
-
-        if file_counter:
-            top_files = file_counter.most_common(3)
-            hot_files = ", ".join(
-                f"{f}:{c}" for f, c in top_files
-            )
-            findings.append(f"📁 错误热点文件: {hot_files}")
-
-        # ═══════════════════════════════════════════════════
-        #  ⑥ 线程状态
-        # ═══════════════════════════════════════════════════
-        if chronicle_snap:
-            contexts = chronicle_snap.get("contexts", [])
-            thread_ids = {c.get("thread_id") for c in contexts}
-            if len(thread_ids) > 2:
-                findings.append(
-                    f"🟡 {len(thread_ids)} 个线程活跃，可能存在竞争"
-                )
-            # 检查是否有报错线程
-            errored = [c for c in contexts if c.get("has_error")]
-            if errored:
-                findings.append(
-                    f"⚠ {len(errored)} 个上下文已报错，错误向上传播中"
-                )
-
-        # ═══════════════════════════════════════════════════
-        #  ⑦ 时间间隔分析
-        # ═══════════════════════════════════════════════════
-        if all_entries:
-            last_log_ts = all_entries[-1][0]
-            gap = now - last_log_ts
-            if gap > 30:
-                findings.append(
-                    f"🟡 最后日志距崩溃 {gap:.0f}秒，可能为静默卡死"
-                )
-            elif gap > 5:
-                findings.append(
-                    f"ℹ 最后日志距崩溃 {gap:.1f}秒"
-                )
-        elif self._last_heartbeat > 0:
-            gap = now - self._last_heartbeat
-            findings.append(
-                f"🟡 无日志条目，最后心跳在 {gap:.0f}秒前"
-            )
-
-        # ═══════════════════════════════════════════════════
-        #  ⑧ 队列残留
-        # ═══════════════════════════════════════════════════
-        if drained_count > 100:
-            findings.append(
-                f"🔴 队列严重积压: {drained_count} 条（日志风暴/IO瓶颈）"
-            )
-        elif drained_count > 20:
-            findings.append(f"🟡 队列残留: {drained_count} 条")
-
-        if self._emergency_count > 0:
-            findings.append(
-                f"🔴 应急写入 {self._emergency_count} 次（队列断开前兆）"
-            )
-
-        # ═══════════════════════════════════════════════════
-        #  ⑨ 底层事件统计 (NATIVE/THREAD/RES/EXT 标签)
-        # ═══════════════════════════════════════════════════
-        native_tags = {
-            "[NATIVE]": 0,
-            "[THREAD]": 0,
-            "[RES]": 0,
-            "[EXT]": 0,
-        }
-        for ts, level, msg in all_entries:
-            for tag in native_tags:
-                if tag in msg:
-                    native_tags[tag] += 1
-
-        native_active = [(t, c) for t, c in native_tags.items() if c > 0]
-        if native_active:
-            tag_summary = ", ".join(f"{t}:{c}" for t, c in native_active)
-            findings.append(f"📊 底层事件分布: {tag_summary}")
-
-            # 特定底层事件模式识别
-            native_errors = []
-            for ts, level, msg in all_entries:
-                if ("deadlock_suspect" in msg or
-                    "main_loop_no_resp" in msg or
-                    "fd_leak" in msg):
-                    native_errors.append(msg)
-
-            if native_errors:
-                findings.append(
-                    f"🔴 重大底层事件 ({len(native_errors)} 条): "
-                    f"{native_errors[-1][:100]}"
-                )
-
-        # ═══════════════════════════════════════════════════
-        #  ⑩ SQLite 原生事件快照 (从 native.db 读取最近事件)
-        # ═══════════════════════════════════════════════════
-        try:
-            _native_db_path = os.path.join(
-                os.path.dirname(self._log_mgr.log_dir),
-                "log", "native.db"
-            )
-            if os.path.isfile(_native_db_path):
-                _conn = sqlite3.connect(_native_db_path, timeout=2)
-                _cursor = _conn.execute(
-                    "SELECT level, source, message, location, ts "
-                    "FROM native_events ORDER BY ts DESC LIMIT 5"
-                )
-                _native_recent = _cursor.fetchall()
-                _conn.close()
-
-                if _native_recent:
-                    findings.append(
-                        f"📁 SQLite native.db 最近 {len(_native_recent)} 条:"
-                    )
-                    for _row in _native_recent:
-                        _lev, _src, _msg, _loc, _ts = _row
-                        _ts_str = datetime.fromtimestamp(
-                            _ts
-                        ).strftime('%H:%M:%S')
-                        _short = _msg[:80]
-                        findings.append(
-                            f"    [{_ts_str}] [{_lev}] {_src}: {_short}"
-                        )
-        except Exception:
-            pass
-
-        # ═══════════════════════════════════════════════════
-        #  输出分析结果
-        # ═══════════════════════════════════════════════════
-        if findings:
-            for i, f in enumerate(findings, 1):
-                self._log_mgr.error(f"  {i}. {f}")
+        # ── ⑤ 数据源完整性说明 ─────────────────────────────
+        mgr.error("── [5] 数据源说明 ──")
+        if state:
+            age_txt = f"距今 {state_age:.1f}s" if state_age is not None else "时间未知"
+            mgr.error(f"  runtime_state.json: 可读 ({age_txt})")
         else:
-            self._log_mgr.error("  (无可疑迹象)")
-
-        # ═══════════════════════════════════════════════════
-        #  综合诊断建议
-        # ═══════════════════════════════════════════════════
-        self._log_mgr.error("  ─── 建议 ───")
-        suggestions = []
-
-        if any("未完成的操作" in f for f in findings):
-            suggestions.append("检查未完成操作的异常处理，优先排查相关代码路径")
-        if any("静默卡死" in f for f in findings):
-            suggestions.append("检查是否有死锁/无限循环/Qt 事件循环阻塞")
-        if any("段错误" in f for f in findings) or any("访问违例" in f for f in findings):
-            suggestions.append("C 层崩溃：检查 ctypes 调用/第三方扩展内存安全")
-        if any("Qt 内部错误" in f for f in findings) and any("Qt " in f for f in findings):
-            suggestions.append("Qt 层错误频繁：检查控件生命周期/布局冲突")
-        if any("重复错误模式" in f for f in findings):
-            suggestions.append("同一错误反复出现，应在日志中查找最早出现点并追溯根因")
-        if any("队列严重积压" in f for f in findings) or any("日志风暴" in f for f in findings):
-            suggestions.append("日志量过大导致 IO 瓶颈，降低日志级别或关闭调试监视")
-        if any("线程" in f for f in findings) and "活跃" in " ".join(findings):
-            suggestions.append("多线程状态异常，检查 Worker 生命周期/线程泄露")
-        if any("重大底层事件" in f for f in findings):
-            suggestions.append("存在重大底层事件（死锁/fd 泄漏），查看 SQLite native.db 获取详情")
-        if not recent_errors and not drained_entries:
-            suggestions.append("无声崩溃（无日志前兆）：可能为 kill/硬件/系统级终止")
-
-        if suggestions:
-            for s in suggestions:
-                self._log_mgr.error(f"  → {s}")
-        else:
-            self._log_mgr.error("  → 无可识别模式，建议人工检查完整日志文件")
+            mgr.error("  runtime_state.json: 缺失")
+        mgr.error(f"  起居注快照: {len(contexts)} 个活跃上下文")
+        mgr.error(f"  守护日志环: 最近一次同步 {len(ring_data)} 条")
+        mgr.error(f"  队列排空: {drained_count} 条")
+        mgr.error("═" * 60)
 
     @staticmethod
     def _is_process_alive(pid: int) -> bool:
@@ -1208,6 +1041,16 @@ class LogService(multiprocessing.Process):
                                 chronicle_snapshot, ring_buffer_data
                             )
 
+                    elif cmd_type == "runtime_snapshot":
+                        # 主进程定时/ERROR 即时的运行时快照 + 日志环尾部
+                        if health_monitor:
+                            health_monitor.update_emergency_info(
+                                cmd.get("emergency_count", 0),
+                                cmd.get("last_heartbeat", time.time()),
+                                cmd.get("chronicle_snapshot", {}),
+                                cmd.get("ring_buffer_data", []),
+                            )
+
                     else:
                         log_mgr.warn(f"[SYS] 未知指令类型: {cmd_type}")
 
@@ -1243,6 +1086,10 @@ class LogService(multiprocessing.Process):
             if log_mgr:
                 try:
                     log_mgr.info("[SYS] LogService 进程退出")
+                except Exception:
+                    pass
+                try:
+                    log_mgr.close()
                 except Exception:
                     pass
 

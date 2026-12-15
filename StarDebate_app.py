@@ -167,6 +167,7 @@ class StarDebateApp(
 
         # ── ★ 日志客户端（轻量队列发送）─────────────────────────────
         self._log_path = log_path
+        self._log_settings_cfg = log_settings or {}
         self._log_client = LogClient(log_queue, log_path)
 
         # ── ★ 日志服务心跳（回应 SystemHealthMonitor，防止待机误报）───
@@ -375,6 +376,10 @@ class StarDebateApp(
 
         # ── 构建 UI（UIAssemblyMixin._setup_ui）───────────────────────
         self._setup_ui()
+        try:
+            self._log_client.set_runtime_context(phase="运行中", page="主界面")
+        except Exception:
+            pass
 
         # ── ★ 启动后检测是否显示引导页 ──────────────────────────
         if self._welcome_guide_mgr is not None:
@@ -1156,6 +1161,8 @@ class StarDebateApp(
         self._log_client.info("═══ StarDebate 启动 ═══")
 
         # 记录版本和主题（_app_cfg可能为None）
+        ver = ""
+        theme = ""
         try:
             if self._app_cfg is not None:
                 ver = self._app_cfg.get_app_version()
@@ -1166,6 +1173,12 @@ class StarDebateApp(
             if self._app_cfg is not None:
                 theme = self._app_cfg.get_theme_name()
                 self._log_client.info(f"主题: {theme}")
+        except Exception:
+            pass
+        try:
+            self._log_client.set_runtime_context(
+                phase="启动中", version=ver, theme=theme, page="启动页"
+            )
         except Exception:
             pass
 
@@ -1199,11 +1212,26 @@ class StarDebateApp(
         # ★ v2.0.0: Qt message handler 已在 QApplication 创建后安装
         # （通过 chronicle_patcher._install_qt_handler + LogClient.install_qt_handler 双重保障）
 
-        self._log_client.info("[CRON] 起居注自动追踪已启用 (v2.0.0)")
+        self._log_client.info("[CRON] 起居注自动追踪已启用 (v2.1.0)")
         self._log_client.info(
-            "[CRON] 追踪范围: 插件/API/AI/Qt错误/Worker线程  "
-            "+ traceback + 守护日志环 + 崩溃分析"
+            "[CRON] 追踪范围: 功能/插件/API/AI/Worker线程  + 事件链 + 守护日志环 + 崩溃报告"
         )
+
+        # 开发追踪模式：启动时输出一次可观测性自检摘要（默认关闭）
+        try:
+            if os.environ.get("STARDEBATE_DEV_TRACE", "").strip().lower() in (
+                "1", "true", "yes", "on"
+            ):
+                from workers.diagnostics.ops_trace import (
+                    build_self_check_report,
+                    format_self_check_report,
+                )
+                summary = format_self_check_report(
+                    build_self_check_report()
+                ).replace("\n", " | ")
+                self._log_client.info(f"[TRACE] 可观测性自检: {summary}")
+        except Exception:
+            pass
 
     # ═══════════════════════════════════════════════════
     #  底层事件记录系统 (Native Event Logging)
@@ -1241,6 +1269,11 @@ class StarDebateApp(
             self._native_event_mgr = NativeEventManager(
                 project_root,
                 log_client=self._log_client,
+            )
+            # 以 log_settings.json 为唯一真源，先同步底层事件配置再安装钩子
+            self._apply_native_log_settings(
+                self._native_event_mgr,
+                (self._log_settings_cfg or {}).get("native_event", {}),
             )
             self._native_hook_refs = install_native_hooks(self._native_event_mgr)
 
@@ -1370,24 +1403,15 @@ class StarDebateApp(
             else:
                 self._log_client.info("[CFG] 调试监视: 已关闭")
 
-        # ── ③ 同步 ActivityChronicle ──────────────────
+        # ── ③ 同步 ActivityChronicle（log_settings.json 为唯一真源）──
         chronicle_cfg = log_settings.get("chronicle", {})
         chronicle_enabled = master_enabled and chronicle_cfg.get("enabled", True)
 
         if hasattr(self, '_log_client') and self._log_client:
             self._log_client.chronicle_enabled = chronicle_enabled
-            # 同步 chronicle_config.json
+            # 只更新运行时配置，不再裁剪覆盖 chronicle_config.json
             try:
-                chronicle_config_path = get_config_path("config/chronicle_config.json")
-                chronicle_config = {
-                    "enabled": chronicle_enabled,
-                    "categories": chronicle_cfg.get("categories_active", {}),
-                    "min_duration_ms": chronicle_cfg.get("min_duration_ms", 0),
-                    "log_level": "INFO",
-                }
-                os.makedirs(os.path.dirname(chronicle_config_path), exist_ok=True)
-                with open(chronicle_config_path, "w", encoding="utf-8") as f:
-                    json.dump(chronicle_config, f, indent=4, ensure_ascii=False)
+                self._log_client.chronicle.apply_runtime_config(chronicle_cfg)
             except Exception:
                 pass
 
@@ -1396,7 +1420,49 @@ class StarDebateApp(
             else:
                 self._log_client.info("[CFG] 起居注: 已关闭")
 
+        # ── ④ 同步底层事件配置（若已初始化）────────────────
+        try:
+            if getattr(self, "_native_event_mgr", None) is not None:
+                self._apply_native_log_settings(
+                    self._native_event_mgr,
+                    log_settings.get("native_event", {}),
+                )
+        except Exception:
+            pass
+
         self._log_client.info("[CFG] log_settings.json 同步完成")
+
+    def _apply_native_log_settings(self, mgr, native_cfg: dict):
+        """将 log_settings.native_event 同步到 NativeEventManager 配置。"""
+        if not mgr or not isinstance(native_cfg, dict):
+            return
+        try:
+            cfg = mgr._config
+            if "enabled" in native_cfg:
+                cfg["enabled"] = bool(native_cfg.get("enabled", True))
+            hooks = native_cfg.get("hooks") or {}
+            if isinstance(hooks, dict):
+                cfg.setdefault("hooks", {})
+                for k, v in hooks.items():
+                    if k in cfg["hooks"]:
+                        cfg["hooks"][k] = bool(v)
+            tm = native_cfg.get("thread_monitor") or {}
+            if isinstance(tm, dict) and tm:
+                cfg.setdefault("thread_monitor", {})
+                for k in ("stuck_threshold", "deadlock_threshold"):
+                    if k in tm:
+                        cfg["thread_monitor"][k] = tm[k]
+            rm = native_cfg.get("resource_monitor") or {}
+            if isinstance(rm, dict) and "fd_threshold" in rm:
+                cfg.setdefault("resource_monitor", {})
+                cfg["resource_monitor"]["fd_threshold"] = rm["fd_threshold"]
+            th = native_cfg.get("throttle") or {}
+            if isinstance(th, dict) and "max_per_second" in th:
+                cfg.setdefault("throttle", {})
+                cfg["throttle"]["max_per_second_per_category"] = th["max_per_second"]
+            mgr._save_config()
+        except Exception:
+            pass
 
     # ═══════════════════════════════════════════════════
     #  崩溃监控进程

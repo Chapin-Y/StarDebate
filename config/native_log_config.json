@@ -26,5 +26,12 @@
             "e:\\stardebate\\data\\runtime\\webengine",
             "data\\runtime\\webengine"
         ]
+    },
+    "thread_monitor": {
+        "stuck_threshold": 30,
+        "deadlock_threshold": 60
+    },
+    "resource_monitor": {
+        "fd_threshold": 1000
     }
 }

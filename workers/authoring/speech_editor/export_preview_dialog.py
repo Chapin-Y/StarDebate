@@ -12,6 +12,7 @@
 """
 
 from __future__ import annotations
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 
 import os
 import re
@@ -827,6 +828,7 @@ class ExportPreviewDialog(QDialog):
     #  导出
     # ══════════════════════════════════════════════════════════
 
+    @trace_feature("导出DOCX")
     def _on_export_docx(self):
         default_name = f"{self._side_label}_一辩稿.docx" if self._side_label else "一辩稿.docx"
         filepath, _ = QFileDialog.getSaveFileName(
@@ -842,6 +844,7 @@ class ExportPreviewDialog(QDialog):
             QMessageBox.critical(self, "导出失败", f"导出 .docx 时出错:\n{e}")
             _monitor_call("export_preview_dialog", "_on_export_docx", str(e), False)
 
+    @trace_feature("导出PDF")
     def _on_export_pdf(self):
         default_name = f"{self._side_label}_一辩稿.pdf" if self._side_label else "一辩稿.pdf"
         filepath, _ = QFileDialog.getSaveFileName(

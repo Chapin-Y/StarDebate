@@ -32,7 +32,14 @@ v2.0.0 新增功能（崩溃定位优化）:
 ============================================================================
 """
 
-from .chronicle_manager import ActivityChronicle, ChronicleContext
+from .chronicle_manager import (
+    ActivityChronicle,
+    ChronicleContext,
+    get_active_chronicle,
+    set_active_chronicle,
+    track_op,
+    track_feature,
+)
 from .chronicle_patcher import install_chronicle, uninstall_chronicle
 
 __all__ = [
@@ -40,5 +47,9 @@ __all__ = [
     "ChronicleContext",
     "install_chronicle",
     "uninstall_chronicle",
+    "get_active_chronicle",
+    "set_active_chronicle",
+    "track_op",
+    "track_feature",
 ]
-__version__ = "2.0.0"
+__version__ = "2.1.0"

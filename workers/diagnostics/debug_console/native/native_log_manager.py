@@ -413,14 +413,15 @@ class NativeEventManager:
                 return False
 
         # 构建数据
+        from ..log_sanitizer import sanitize_text
         now = time.time()
         data = {
             "ts": now,
             "level": level,
             "source": source,
-            "message": str(message)[:500],
-            "location": str(location)[:200],
-            "detail_json": str(detail_json)[:2000],
+            "message": sanitize_text(str(message))[:500],
+            "location": sanitize_text(str(location))[:200],
+            "detail_json": sanitize_text(str(detail_json))[:2000],
             "thread_id": thread_id or threading.get_ident(),
             "thread_name": thread_name or (
                 threading.current_thread().name[:50]
@@ -455,8 +456,13 @@ class NativeEventManager:
         """
         if not self._running:
             return False
+        try:
+            from ..log_sanitizer import sanitize_obj
+            data = sanitize_obj(dict(data))
+        except Exception:
+            data = dict(data)
         data["ts"] = time.time()
-        self._event_queue.put((table, dict(data)))
+        self._event_queue.put((table, data))
         return True
 
     def write_text_event(self, table: str, level: str, source: str,
@@ -510,13 +516,25 @@ class NativeEventManager:
         "qt_object_leak": "WARN",
     }
 
+    # 只有重大事件才进入文本主日志（其余仅写 SQLite native.db）
+    TEXT_LOG_LEVELS = frozenset({
+        "qt_fatal", "qt_critical", "uncaught", "unraisable",
+        "thread_stuck", "deadlock_suspect", "main_loop_no_resp", "fd_leak",
+    })
+
     def _write_text_log(self, table: str, level: str, source: str,
                         message: str, location: str):
-        """将事件写入文本主日志（通过 LogClient）。"""
+        """将重大底层事件写入文本主日志（通过 LogClient）。"""
         if not self._config.get("text_log_enabled", True):
+            return
+        if level not in self.TEXT_LOG_LEVELS:
             return
         if not self._log_client:
             return
+
+        from ..log_sanitizer import sanitize_text
+        message = sanitize_text(str(message))
+        location = sanitize_text(str(location))
 
         tag = self.TAG_MAP.get(table, "[NATIVE]")
         log_level = self.LEVEL_MAP.get(level, "INFO")

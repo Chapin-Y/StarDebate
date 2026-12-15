@@ -10,6 +10,7 @@
 
 监视钩子：所有公开方法入口写日志（[VCS] 前缀）。
 """
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 import os
 import time
 
@@ -234,6 +235,7 @@ class VersionControlManager(QObject):
                 self._window.refresh_all()
 
     # ── 手动提交 ─────────────────────────────────────────────────
+    @trace_feature("版本存档", slow_only=True)
     def manual_commit(self, project_dir: str, message: str) -> dict:
         """手动里程碑提交。"""
         self._log_info(f"手动提交: {os.path.basename(project_dir)} - {message[:30]}")
@@ -262,6 +264,7 @@ class VersionControlManager(QObject):
         except Exception as e:
             self._log_error(f"恢复前保存编辑器失败: {e}")
 
+    @trace_feature("版本恢复", slow_only=True)
     def restore_commit(self, project_dir: str, sha: str) -> dict:
         """软恢复到指定提交。"""
         if not sha:
@@ -279,6 +282,7 @@ class VersionControlManager(QObject):
                         success=False)
         return result
 
+    @trace_feature("存档恢复", slow_only=True)
     def restore_checkpoint(self, project_dir: str, checkpoint_id: str) -> dict:
         """恢复自动存档（解包 + 正式提交）。"""
         if not checkpoint_id:
@@ -313,6 +317,7 @@ class VersionControlManager(QObject):
         return result
 
     # ── 远程同步 ─────────────────────────────────────────────────
+    @trace_feature("版本推送")
     def push(self, project_dir: str) -> dict:
         """推送（主线程入口：先本地预检 → 后台线程执行）。"""
         cred = self.get_remote_credentials()

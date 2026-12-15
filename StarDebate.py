@@ -226,7 +226,9 @@ def _load_log_settings() -> dict:
     config_path = get_config_path("config/log_settings.json")
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            cfg = json.load(f)
+        from workers.diagnostics.debug_console.log_config import migrate_log_settings
+        return migrate_log_settings(cfg)
     except Exception:
         return {}
 
@@ -532,7 +534,9 @@ def main_loop():
     auto_clean_enabled = service_cfg.get("auto_clean", True)
 
     # ── ① 创建进程间通信队列（仅一次）─────────────────────────────
-    log_queue = multiprocessing.Queue()
+    # 日志队列有界（上限 10000）：满载时 LogClient 丢弃 DEBUG/INFO 并计数，
+    # 关键级别降级为应急直写，防止消费者变慢时 feeder 线程无限堆积内存。
+    log_queue = multiprocessing.Queue(maxsize=10000)
     result_queue = multiprocessing.Queue()
 
     # ── ② 创建 QApplication（仅一次）──────────────────────────────

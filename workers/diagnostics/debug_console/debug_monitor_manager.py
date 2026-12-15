@@ -105,7 +105,7 @@ class DebugMonitorManager(QObject):
             "options": {
                 "max_log_entries": 10000,
                 "variable_skip_builtins": True,
-                "function_min_duration_ms": 0,
+                "function_min_duration_ms": 50,
                 "api_trim_body_length": 500,
                 "api_log_headers": False,
             },
@@ -360,45 +360,27 @@ class DebugMonitorManager(QObject):
     def _emit_monitor_log(self, monitor_type: str, message: str, *,
                           target: str = "", value: str = "",
                           duration_ms: float = 0.0, success: bool = True):
-        """发射监视日志（文本走队列 + 结构化走事件总线）。
+        """发射监视事件（结构化走 WatchEventBus，文本不再写日志文件）。
 
-        文本通道优先级：
-          1. 新版架构：通过 log_queue 投递到 LogService 独立进程
-          2. 降级应急：队列满/断时直写日志文件
-          3. 旧版兼容：无队列时回退到 LogManager 引用
-
-        结构化通道（``WatchEventBus``）：
-          与文本投递并行，把 target/value/duration_ms/success 写进主进程
-          deque 与 SQLite，供调试台「监视目标」实时聚合和跨会话历史查询。
-          任何异常都被吞掉 —— 监视功能绝不影响主流程。
+        通道分工：
+          - 结构化通道（``WatchEventBus``）：内存 deque + watch_events.db，
+            供调试台「监视目标」实时聚合和跨会话历史查询。
+          - 文本通道：仅校验/脱敏后保留在事件总线 raw 字段，不再投递
+            LogService（日志文件的 [API]/[AI] 文本由起居注 [CRON] 统一输出，
+            [FUNC]/[VAR] 只在调试台调试模式可见，避免重复刷屏）。
+          - 旧版兼容：显式绑定了 LogManager 引用时仍回退写入。
         """
+        from .log_sanitizer import sanitize_text
         tag = MONITOR_TAGS.get(monitor_type, "MON")
-        entry = f"[{tag}] {message}"
+        safe_message = sanitize_text(message)
+        entry = f"[{tag}] {safe_message}"
+        safe_target = sanitize_text(target)
+        safe_value = sanitize_text(value)
 
         self._emit_watch_event(
-            monitor_type, target, value, duration_ms, success, entry)
+            monitor_type, safe_target, safe_value, duration_ms, success, entry)
 
-        # ── Layer 1: 队列投递（优先）─────────────────
-        if self._log_queue is not None:
-            try:
-                self._log_queue.put_nowait({
-                    "type": "monitor",
-                    "level": "INFO",
-                    "message": entry,
-                    "timestamp": time.time(),
-                })
-                self._last_success_ts = time.time()
-                # 恢复计数：连续成功说明队列恢复
-                if self._emergency_count > 0:
-                    self._emergency_count = 0
-                return
-            except Exception:
-                # ── Layer 2: 降级应急直写 ─────────────
-                if self._log_path:
-                    self._emergency_write(entry)
-                    return
-
-        # ── Layer 3: 旧版兼容（LogManager 引用）─────
+        # ── 旧版兼容（LogManager 引用，新版不绑定）─────
         if self._log_mgr:
             self._log_mgr.info(entry)
 
@@ -447,11 +429,13 @@ class DebugMonitorManager(QObject):
 
     @staticmethod
     def _format_value(value, max_len: int = 200) -> str:
-        """安全地将值格式化为字符串并截断。"""
+        """安全地将值格式化为字符串并脱敏截断。"""
+        from .log_sanitizer import sanitize_text
         try:
             s = repr(value)
         except Exception:
             s = "<无法序列化>"
+        s = sanitize_text(s)
         if len(s) > max_len:
             s = s[:max_len] + "…"
         return s

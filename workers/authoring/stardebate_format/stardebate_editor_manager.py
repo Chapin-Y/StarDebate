@@ -13,6 +13,7 @@
   - api_watch: 与 StardebateCompiler API 交互
 """
 
+from workers.diagnostics.ops_trace import trace_feature  # noqa: E402
 import os
 import json
 import time
@@ -169,6 +170,7 @@ class StardebateEditorManager:
 
     # ── 打开文件 ─────────────────────────────────────────────────
 
+    @trace_feature("打开文档")
     def open_file(self, file_path: str, password: Optional[str] = None) -> dict:
         """打开并解密 .stardebate 文件，数据保存在内存中。
 
@@ -429,6 +431,7 @@ class StardebateEditorManager:
 
     # ── 保存 ─────────────────────────────────────────────────────
 
+    @trace_feature("保存文档")
     def save_file(self, file_path: str, password: Optional[str] = None) -> dict:
         """保存 .stardebate 文件（加密并写入磁盘）。
 
@@ -494,6 +497,7 @@ class StardebateEditorManager:
             _monitor('api_watch', f'save_file: 保存失败 → {e}')
             return {"success": False, "error": str(e)}
 
+    @trace_feature("全部保存")
     def save_all(self) -> list[dict]:
         """保存所有打开的 .stardebate 文件（无条件全部保存）。"""
         _monitor('function_watch', f'save_all: {len(self._open_files)} open files')

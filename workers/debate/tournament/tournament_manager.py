@@ -1,3 +1,4 @@
+from workers.diagnostics.ops_trace import trace_feature
 from components.theme.theme_colors import tc, refresh
 # -*- coding: utf-8 -*-
 """赛程管理 — TournamentManager 类
@@ -1139,6 +1140,7 @@ class TournamentManager:
         if hasattr(self._mw, '_update_status'):
             self._mw._update_status(f"赛制「{name}」已导入")
 
+    @trace_feature("赛事导出")
     def _on_export_format(self, list_index: int):
         if list_index < 0 or list_index >= len(self._competition_formats):
             return

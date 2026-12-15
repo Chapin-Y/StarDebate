@@ -76,6 +76,12 @@ class DebateFlowMixin:
         if not root:
             return
         self.current_debate_path = root
+        try:
+            lc = getattr(self, "_log_client", None)
+            if lc is not None:
+                lc.set_runtime_context(debate=os.path.basename(root))
+        except Exception:
+            pass
         if os.path.isfile(root):
             try:
                 with open(root, "r", encoding="utf-8") as f:

@@ -72,7 +72,7 @@ NATIVE_HOOK_LABELS = {
     "qt_handler": ("Qt 内部错误 [L1]", "拦截 qWarning/qCritical/qFatal → SQLite"),
     "excepthook": ("未捕获异常 [L2]", "sys.excepthook 增强，含完整 traceback"),
     "unraisablehook": ("不可抛出异常 [L2]", "__del__/生成器/__exit__ 异常 (excepthook 盲区)"),
-    "audithook": ("审计事件 [L2]", "import/open/socket/ctypes 审计事件记录"),
+    "audithook": ("审计事件 [L2]", "仅记录异常类审计事件（socket/ctypes/子进程/动态加载），不记录 open/import"),
     "gc_callbacks": ("GC 回调 [L3]", "检测不可回收对象 + 可疑循环引用"),
     "c_exception_profile": ("C 异常 Profile [L2]", "C 函数异常跟踪（有性能开销，默认关闭）"),
 }
@@ -93,7 +93,7 @@ NATIVE_ADV_LABELS = {
 
 def get_default_config() -> dict:
     return {
-        "version": 1,
+        "version": 2,
         "master_enabled": True,
         "debug_monitor": {
             "enabled": False,
@@ -104,7 +104,7 @@ def get_default_config() -> dict:
                 "api_watch": False,
                 "ai_watch": False,
             },
-            "function_min_duration_ms": 0,
+            "function_min_duration_ms": 50,
         },
         "chronicle": {
             "enabled": True,
@@ -189,7 +189,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
         monitor_group.addSettingCard(row)
     page._spin_min_dur = spin_row(
         "log.svg", "函数最低耗时阈值 (ms)", "低于该耗时的函数调用不记录",
-        monitor_cfg.get("function_min_duration_ms", 0), 0, 10000, 100,
+        monitor_cfg.get("function_min_duration_ms", 50), 0, 10000, 10,
     )
     monitor_group.addSettingCard(page._spin_min_dur)
 
@@ -240,6 +240,11 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     )
     service_group.addSettingCard(page._cb_auto_clean)
     service_group.addSettingCard(page._cb_keep_normal)
+    service_group.addSettingCard(info_row(
+        "log.svg",
+        "隐私说明",
+        "日志、运行时快照与监视数据库均自动脱敏：路径、密钥、AI 内容与用户数据不落盘",
+    ))
 
     _build_native_event_group(page, cfg)
     return page
@@ -330,7 +335,7 @@ def collect_config(page_widget: QWidget) -> dict:
         return get_default_config()
 
     config = {
-        "version": 1,
+        "version": 2,
         "master_enabled": page_widget._cb_master.isChecked(),
         "debug_monitor": {
             "enabled": page_widget._cb_monitor_enabled.isChecked(),
@@ -376,34 +381,27 @@ def _apply_to_runtime(page_widget: QWidget, config: dict):
         for monitor_type, enabled in monitor_cfg.get("monitors", {}).items():
             mgr.set_monitor(monitor_type, enabled)
         mgr._config.setdefault("options", {})
-        mgr._config["options"]["function_min_duration_ms"] = monitor_cfg.get("function_min_duration_ms", 0)
+        mgr._config["options"]["function_min_duration_ms"] = monitor_cfg.get("function_min_duration_ms", 50)
         mgr._save_config()
 
         if hasattr(mw, "_log_client") and mw._log_client:
             chronicle_cfg = config.get("chronicle", {})
             chronicle_enabled = master_enabled and chronicle_cfg.get("enabled", True)
             mw._log_client.chronicle_enabled = chronicle_enabled
-            chronicle_config_path = os.path.join(
-                get_resource_root(), "config", "chronicle_config.json"
-            )
+            # log_settings.json 为唯一配置源：只同步运行时，不覆写 chronicle_config.json
             try:
-                chronicle_config = {
-                    "enabled": chronicle_enabled,
-                    "categories": chronicle_cfg.get("categories_active", {}),
-                    "min_duration_ms": chronicle_cfg.get("min_duration_ms", 0),
-                    "max_duration_ms": chronicle_cfg.get("max_duration_ms", {
-                        "feature": 0, "api": 0, "ai": 0, "plugin": 0
-                    }),
-                    "log_level": "INFO",
-                    "snapshot_interval_s": chronicle_cfg.get("snapshot_interval_s", 2.0),
-                    "capture_traceback": chronicle_cfg.get("capture_traceback", True),
-                    "keep_ring_log_lines": 200,
-                }
-                os.makedirs(os.path.dirname(chronicle_config_path), exist_ok=True)
-                with open(chronicle_config_path, "w", encoding="utf-8") as f:
-                    json.dump(chronicle_config, f, indent=4, ensure_ascii=False)
+                mw._log_client.chronicle.apply_runtime_config(chronicle_cfg)
             except Exception:
-                _logger.debug("写入 chronicle_config.json 失败", exc_info=True)
+                _logger.debug("同步起居注运行时配置失败", exc_info=True)
+
+        # 同步底层事件配置到 NativeEventManager（若存在）
+        try:
+            native_mgr = getattr(mw, "_native_event_mgr", None)
+            native_cfg = config.get("native_event", {})
+            if native_mgr is not None and hasattr(mw, "_apply_native_log_settings"):
+                mw._apply_native_log_settings(native_mgr, native_cfg)
+        except Exception:
+            _logger.debug("同步底层事件配置失败", exc_info=True)
     except Exception:
         _logger.debug("同步日志运行时配置失败", exc_info=True)
 
