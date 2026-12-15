@@ -1,7 +1,8 @@
-"""日志流页 — LogStreamWidget
+"""日志流页 — LogStreamWidget（改版：日志页 = .log 文件日志流）
 
-尾随 `.log` 文件增量读取并实时展示，与调试页（内存日志）独立。
-默认跟随主程序 `StarDebate_app._log_path`，可手动切换其他 .log 文件。
+尾随 `.log` 文件增量读取并实时展示，功能与改版前「日志」页一致：
+    默认跟随主程序 `StarDebate_app._log_path`，可手动切换其他 .log 文件；
+    支持暂停 / 自动滚动 / 搜索 / 级别筛选（本改版新增级别筛选）。
 
 机制：
 - 200ms QTimer 轮询 + seek 增量读取（复用 tool_runner 的 UTF-8 增量解码模式）
@@ -11,8 +12,9 @@
 - 首次打开回读尾部约 256KB、最多 MAX_LINES 行
 - 检测 inode / size 变小 → 判定轮转或截断，关闭旧句柄后重新加载尾部
 - 行渲染复用 LogOutputWidget 的 _LogDelegate（时间戳/级别徽章/消息三段式）
+- 所有读入行保存在 `_all_lines`，搜索/级别筛选时据此重建列表（不重新读文件）
 
-暂停 / 自动滚动 / 搜索由窗口工具栏按当前页调用对应 setter。
+暂停 / 自动滚动 / 搜索 / 级别筛选由窗口工具栏按当前视图调用对应 setter。
 """
 
 from __future__ import annotations
@@ -21,20 +23,18 @@ import os
 from pathlib import Path
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QListWidget, QListWidgetItem, QFileDialog,
+    QWidget, QVBoxLayout, QLabel, QListWidget, QListWidgetItem, QFileDialog,
 )
 from PyQt5.QtCore import Qt, QSize, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont
 
-from components.theme.theme_colors import tc
 from ..log_entry import LogEntry
 from .log_output_widget import _LogDelegate, ROW_H
-from .debug_ui_kit import StatusDot
 
 MAX_LINES = 1000
 TAIL_BYTES = 256 * 1024
 POLL_MS = 200
+_LEVEL_NAMES = ["DEBUG", "INFO", "WARN", "ERROR"]
 
 
 class LogStreamWidget(QWidget):
@@ -42,6 +42,7 @@ class LogStreamWidget(QWidget):
 
     count_changed = pyqtSignal(int)
     file_changed = pyqtSignal(str)
+    entry_selected = pyqtSignal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,6 +56,8 @@ class LogStreamWidget(QWidget):
         self._paused = False
         self._auto_scroll = True
         self._search_kw = ""
+        self._levels: set[str] = set()   # 空集 = 全部级别
+        self._all_lines: list[str] = []  # 已读入的原始行（供筛选重建）
         self._setup_ui()
 
         self._timer = QTimer(self)
@@ -65,45 +68,36 @@ class LogStreamWidget(QWidget):
 
     def _setup_ui(self):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 10)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
 
-        # 文件栏
-        bar = QHBoxLayout()
-        self._dot = StatusDot("accent_green", 7)
-        bar.addWidget(self._dot)
-        self._file_label = QLabel("未选择日志文件")
-        self._file_label.setObjectName("debugLogStreamFile")
-        self._file_label.setFont(QFont("Consolas", 9))
-        bar.addWidget(self._file_label, 1)
-        btn = QPushButton("切换文件")
-        btn.setObjectName("debugGhostBtn")
-        btn.setCursor(Qt.PointingHandCursor)
-        btn.clicked.connect(self._choose_file)
-        bar.addWidget(btn)
-        self._status = QLabel("")
-        self._status.setObjectName("debugLogStreamStatus")
-        self._status.setFont(QFont("Microsoft YaHei", 9))
-        bar.addWidget(self._status)
-        lay.addLayout(bar)
-
-        # 暂停缓存横幅
-        self._pause_banner = QLabel("日志流已暂停 · 恢复后继续")
-        self._pause_banner.setObjectName("debugPauseBanner")
-        self._pause_banner.hide()
-        lay.addWidget(self._pause_banner)
-
-        # 列表（复用调试页 delegate）
         self._list = QListWidget()
         self._list.setObjectName("debugLogStreamList")
+        self._list.setUniformItemSizes(True)
+        self._list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        self._list.setMouseTracking(True)
         self._delegate = _LogDelegate(self._list)
         self._list.setItemDelegate(self._delegate)
+        self._list.currentItemChanged.connect(self._on_current_changed)
         lay.addWidget(self._list, 1)
 
-        self._empty = QLabel("选择 .log 文件后开始实时尾随")
-        self._empty.setObjectName("debugEmptySub")
-        self._empty.setAlignment(Qt.AlignCenter)
-        self._empty.setFont(QFont("Microsoft YaHei", 10))
+        self._empty = QWidget()
+        self._empty.setObjectName("debugLogEmpty")
+        el = QVBoxLayout(self._empty)
+        el.setContentsMargins(32, 0, 32, 0)
+        el.setSpacing(6)
+        el.addStretch()
+        self._empty_title = QLabel("暂无日志文件")
+        self._empty_title.setObjectName("debugEmptyTitle")
+        self._empty_title.setAlignment(Qt.AlignCenter)
+        self._empty_title.setFont(QFont("Microsoft YaHei", 13))
+        el.addWidget(self._empty_title)
+        self._empty_sub = QLabel("选择 .log 文件后开始实时尾随")
+        self._empty_sub.setObjectName("debugEmptySub")
+        self._empty_sub.setAlignment(Qt.AlignCenter)
+        self._empty_sub.setFont(QFont("Microsoft YaHei", 11))
+        el.addWidget(self._empty_sub)
+        el.addStretch()
         lay.addWidget(self._empty, 1)
         self._list.hide()
 
@@ -129,28 +123,33 @@ class LogStreamWidget(QWidget):
             self._close_handle()
             self._path = ""
             self._timer.stop()
-            self._file_label.setText("未选择日志文件（文件不存在）")
+            self._all_lines = []
             self._list.clear()
             self._list.hide()
             self._empty.show()
+            self.file_changed.emit("")
+            self.count_changed.emit(0)
             return
         self._close_handle()
         self._path = path
         self._pos = 0
         self._inode = None
         self._pending_bytes = b""
-        self._file_label.setText(os.path.basename(path))
         self.file_changed.emit(path)
         self._load_tail()
         self._timer.start()
-        self._update_status()
 
-    def _choose_file(self):
+    def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "选择日志文件", self._path or str(Path.cwd()),
             "日志文件 (*.log);;所有文件 (*)")
         if path:
             self.open_file(path)
+        return path
+
+    # 兼容旧名
+    def _choose_file(self):
+        return self.choose_file()
 
     def _close_handle(self):
         """关闭常驻读句柄（切换文件 / 隐藏 / 轮转时调用）。"""
@@ -176,7 +175,6 @@ class LogStreamWidget(QWidget):
 
     def _load_tail(self):
         """回读尾部 TAIL_BYTES / MAX_LINES 行，并把 _pos 设为 EOF。"""
-        self._list.clear()
         try:
             st = os.stat(self._path)
             self._inode = st.st_ino
@@ -196,14 +194,9 @@ class LogStreamWidget(QWidget):
         # 回读起点可能在行中间，丢弃第一截
         if size > TAIL_BYTES and lines:
             lines = lines[1:]
-        lines = [ln for ln in lines if ln.strip()][-MAX_LINES:]
-        for line in lines:
-            self._add_line(line)
-        self._trim()
-        self._list.show()
-        self._empty.hide()
-        self._scroll_bottom()
-        self.count_changed.emit(self._list.count())
+        lines = [ln.rstrip("\r") for ln in lines if ln.strip()][-MAX_LINES:]
+        self._all_lines = lines
+        self._rebuild()
 
     # ── 轮询 ──────────────────────────────────────────────
 
@@ -215,13 +208,11 @@ class LogStreamWidget(QWidget):
         except OSError:
             self._close_handle()
             self._timer.stop()
-            self._status.setText("文件已移除")
             return
         rotated = (self._inode is not None and st.st_ino != self._inode) or \
                   (st.st_size < self._pos)
         if rotated:
             self._load_tail()
-            self._status.setText("检测到文件更新，已重新加载")
             return
 
         if st.st_size <= self._pos:
@@ -246,23 +237,49 @@ class LogStreamWidget(QWidget):
         self._pending_bytes = lines.pop().encode("utf-8") if lines else b""
         for line in lines:
             line = line.rstrip("\r")
-            if line.strip():
-                self._add_line(line)
+            if not line.strip():
+                continue
+            self._all_lines.append(line)
+            entry = LogEntry.from_raw(line)
+            if self._passes(entry):
+                self._append_item(entry)
         self._trim()
         if self._auto_scroll and not self._paused:
             self._list.scrollToBottom()
         self.count_changed.emit(self._list.count())
 
-    def _add_line(self, line: str):
-        if self._search_kw and self._search_kw not in line:
-            return
-        entry = LogEntry.from_raw(line)
+    # ── 筛选 / 重建 ───────────────────────────────────────
+
+    def _passes(self, entry: LogEntry) -> bool:
+        if self._search_kw and self._search_kw not in entry.raw:
+            return False
+        if self._levels and entry.level not in self._levels:
+            return False
+        return True
+
+    def _append_item(self, entry: LogEntry):
         item = QListWidgetItem()
         item.setData(Qt.UserRole, entry)
         item.setSizeHint(QSize(0, ROW_H))
         self._list.addItem(item)
 
+    def _rebuild(self):
+        """按当前搜索词 / 级别筛选重建列表（不重读文件）。"""
+        self._list.clear()
+        for line in self._all_lines:
+            entry = LogEntry.from_raw(line)
+            if self._passes(entry):
+                self._append_item(entry)
+        has = self._list.count() > 0
+        self._list.setVisible(has)
+        self._empty.setVisible(not has)
+        self._scroll_bottom()
+        self.count_changed.emit(self._list.count())
+
     def _trim(self):
+        over = len(self._all_lines) - MAX_LINES
+        if over > 0:
+            self._all_lines = self._all_lines[over:]
         over = self._list.count() - MAX_LINES
         for _ in range(max(0, over)):
             self._list.takeItem(0)
@@ -271,19 +288,15 @@ class LogStreamWidget(QWidget):
         if self._auto_scroll and not self._paused:
             self._list.scrollToBottom()
 
-    def _update_status(self):
-        self._status.setText("实时尾随中" if self._timer.isActive() else "已停止")
-
     def closeEvent(self, event):
         self._timer.stop()
         self._close_handle()
         super().closeEvent(event)
 
-    # ── 工具栏 setter（按页调用）──────────────────────────
+    # ── 工具栏 setter（按视图调用）──────────────────────────
 
     def set_paused(self, paused: bool):
         self._paused = bool(paused)
-        self._pause_banner.setVisible(paused)
         if not paused:
             self._scroll_bottom()
 
@@ -292,12 +305,52 @@ class LogStreamWidget(QWidget):
         if on:
             self._scroll_bottom()
 
-    def set_search(self, kw: str):
+    def set_search(self, kw: str) -> int:
         self._search_kw = kw.strip()
         self._delegate.highlight = self._search_kw
-        self._list.clear()
-        if self._path:
-            self._load_tail()
+        self._rebuild()
+        return self._list.count()
+
+    def set_levels(self, levels):
+        """多选级别筛选；空集合或全部四个级别都视为「全部」。"""
+        lv = {str(x).upper() for x in (levels or []) if x}
+        lv &= set(_LEVEL_NAMES)
+        if not lv or lv == set(_LEVEL_NAMES):
+            self._levels = set()
+        else:
+            self._levels = lv
+        self._rebuild()
+
+    def active_levels(self) -> set:
+        return set(self._levels)
+
+    def level_counts(self) -> dict:
+        """返回 {0: 全部数, 1: DEBUG, 2: INFO, 3: WARN, 4: ERROR}。"""
+        counts = {0: len(self._all_lines)}
+        entries = [LogEntry.from_raw(line) for line in self._all_lines]
+        for i, lvl in enumerate(_LEVEL_NAMES, 1):
+            counts[i] = sum(1 for e in entries if e.level == lvl)
+        return counts
+
+    def set_rule_highlights(self, names):
+        self._delegate.rule_names = list(names or [])
+        self._list.viewport().update()
+
+    def current_entry(self):
+        cur = self._list.currentItem()
+        if cur is None:
+            return None
+        return cur.data(Qt.UserRole)
+
+    def _on_current_changed(self, cur, prev):
+        if cur is None:
+            return
+        e = cur.data(Qt.UserRole)
+        if e is not None:
+            self.entry_selected.emit(e)
+
+    def is_tailing(self) -> bool:
+        return bool(self._path) and self._timer.isActive()
 
     # ── 生命周期 ──────────────────────────────────────────
 
@@ -307,7 +360,6 @@ class LogStreamWidget(QWidget):
             self.open_default()
         elif not self._timer.isActive():
             self._timer.start()
-        self._update_status()
 
     def hideEvent(self, event):
         super().hideEvent(event)

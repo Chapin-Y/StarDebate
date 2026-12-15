@@ -655,7 +655,6 @@ class SettingsDialog(QDialog):
         qss = """
             QWidget {
                 color: {text};
-                font-family: "Microsoft YaHei";
             }
             /* 背景只作用于设置对话框的容器：无限定的 background-color 会被所有子控件继承，
                把未显式设色的控件（含主题预览里的色条区）染成本主题底色 */

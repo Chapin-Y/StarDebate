@@ -32,7 +32,7 @@ TitleBar(QWidget) 提供：
 """
 import os
 
-from PyQt5.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton
+from PyQt5.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton, QApplication
 from PyQt5.QtCore import Qt, QPoint, QEvent, pyqtProperty
 from PyQt5.QtGui import (
     QFont, QPainter, QPen, QColor, QMouseEvent, QPainterPath,
@@ -342,7 +342,9 @@ class TitleBar(QWidget):
             self._icon_label.setPixmap(self._render_icon_pixmap())
         else:
             self._icon_label.setText(self._icon)
-            self._icon_label.setFont(QFont("Microsoft YaHei", 18))
+            _icon_font = QFont(QApplication.font())
+            _icon_font.setPointSize(18)
+            self._icon_label.setFont(_icon_font)
 
         # ★ 菜单注入区（menu_area：菜单按钮组，如文件/编辑/视图）
         self._menu_section = QHBoxLayout()

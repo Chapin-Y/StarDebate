@@ -1,20 +1,73 @@
 /* ============================================
-   调试控制台 V2 — 锚定下拉面板 / 卡片 / 列表 / toast / 表格
+   调试台 UI 改版 — 锚定下拉面板 / 卡片 / 列表 / 空状态 / 表格
    ============================================ */
 
 /* ── 锚定下拉面板 ── */
 #debugConsolePanel #debugAnchorPanel {
-    background-color: @surface@;
+    background-color: @overlay@;
     border: 1px solid @border@;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
-/* ── 卡片 ── */
+#debugConsolePanel #debugPanelHead {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+#debugConsolePanel #debugPanelHeadTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPopoverFoot {
+    background-color: @mantle@;
+    border-top: 1px solid @divider@;
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+}
+
+#debugConsolePanel #debugMenuSep {
+    background-color: @divider@;
+    border: none;
+}
+
+#debugConsolePanel #debugLvlCount {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugCheckRow {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}
+
+#debugConsolePanel #debugCheckRow:hover {
+    background-color: @hover@;
+}
+
+#debugConsolePanel #debugSubtleBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: @subtext@;
+    font-size: 10pt;
+    padding: 0 9px;
+}
+
+#debugConsolePanel #debugSubtleBtn:hover {
+    background-color: @hover@;
+    color: @text@;
+}
+
+/* ── 卡片 / 指标卡 ── */
 #debugConsolePanel #debugStatCard,
 #debugConsolePanel #debugCardFrame {
     background-color: @surface@;
     border: 1px solid @border@;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
 #debugConsolePanel #debugStatValue {
@@ -41,53 +94,51 @@
     background: transparent;
 }
 
-/* ── 列表 ── */
+/* ── 面板内列表 ── */
 #debugConsolePanel #debugSessionList,
 #debugConsolePanel #debugHistoryList,
-#debugConsolePanel #debugCmdRefList,
 #debugConsolePanel #debugSearchResultList,
 #debugConsolePanel #debugWatchList {
-    background-color: @base@;
+    background-color: @overlay@;
     border: 1px solid @border@;
-    border-radius: 5px;
+    border-radius: 7px;
     color: @text@;
     outline: none;
-    padding: 2px;
+    padding: 6px;
 }
 
 #debugConsolePanel #debugSessionList::item,
 #debugConsolePanel #debugHistoryList::item,
-#debugConsolePanel #debugCmdRefList::item,
 #debugConsolePanel #debugSearchResultList::item,
 #debugConsolePanel #debugWatchList::item {
-    padding: 4px 6px;
-    border-radius: 4px;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 6px;
 }
 
 #debugConsolePanel #debugSessionList::item:hover,
 #debugConsolePanel #debugHistoryList::item:hover,
-#debugConsolePanel #debugCmdRefList::item:hover,
 #debugConsolePanel #debugSearchResultList::item:hover,
 #debugConsolePanel #debugWatchList::item:hover {
-    background-color: @overlay@;
+    background-color: @hover@;
 }
 
 #debugConsolePanel #debugSessionList::item:selected,
 #debugConsolePanel #debugHistoryList::item:selected,
-#debugConsolePanel #debugCmdRefList::item:selected,
 #debugConsolePanel #debugSearchResultList::item:selected,
 #debugConsolePanel #debugWatchList::item:selected {
     background-color: @selected_bg@;
+    border-color: @accent_blue@;
     color: @accent_blue@;
 }
 
-/* ── 级别筛选行 ── */
+/* ── 级别筛选行（旧单选样式保留兼容）── */
 #debugConsolePanel #debugLevelRow {
     background-color: transparent;
     border: 1px solid transparent;
     border-radius: 5px;
     color: @text@;
-    font-size: 9pt;
+    font-size: 10pt;
     text-align: left;
     padding: 0;
 }
@@ -103,7 +154,7 @@
 
 /* ── toast ── */
 #debugConsolePanel #debugToast {
-    border-radius: 6px;
+    border-radius: 10px;
 }
 
 #debugConsolePanel #debugToastTitle {
@@ -114,7 +165,7 @@
     background: transparent;
 }
 
-/* ── 调用记录表 ── */
+/* ── 调用记录表（AI 仪表盘）── */
 #debugConsolePanel #debugCallTable {
     background-color: @base@;
     border: 1px solid @border@;
@@ -139,19 +190,19 @@
     border: none;
     border-bottom: 1px solid @border@;
     padding: 4px 6px;
-    font-size: 8pt;
+    font-size: 10pt;
 }
 
-/* ── 暂停横幅（STATE 14）── */
+/* ── 暂停横幅 ── */
 #debugConsolePanel #debugPauseBanner {
     background-color: @overlay@;
     color: @accent_yellow@;
     border-bottom: 1px solid @border@;
-    padding: 4px 12px;
+    padding: 4px 16px;
     font-size: 10pt;
 }
 
-/* ── 搜索结果条（STATE 13）── */
+/* ── 搜索结果条 ── */
 #debugConsolePanel #debugSearchResultBar {
     background-color: @overlay@;
     border-bottom: 1px solid @border@;
@@ -168,7 +219,7 @@
     border: 1px solid @border@;
     border-radius: 4px;
     padding: 2px 8px;
-    font-size: 9pt;
+    font-size: 10pt;
 }
 
 #debugConsolePanel #debugMatchBtn:hover {
@@ -176,19 +227,7 @@
     border-color: @accent_blue@;
 }
 
-/* ── 监视总览：活跃目标 Top 5 ── */
-#debugConsolePanel #debugTop5List {
-    background-color: transparent;
-    border: none;
-    outline: none;
-    padding: 0;
-}
-
-#debugConsolePanel #debugTop5List::item {
-    border-radius: 4px;
-}
-
-/* ── 监视总览：Top 5 空状态 ── */
+/* ── 空状态（命令输出 / 日志 / 监视 Top5）── */
 #debugConsolePanel #debugEmptyIcon {
     background: transparent;
 }
@@ -201,4 +240,8 @@
 #debugConsolePanel #debugEmptySub {
     color: @muted@;
     background: transparent;
+}
+
+#debugConsolePanel #debugLogEmpty {
+    background-color: @code_bg@;
 }

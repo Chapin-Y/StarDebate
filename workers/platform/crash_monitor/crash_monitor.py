@@ -34,7 +34,7 @@ from PyQt5.QtCore import (
     pyqtSignal,
 )
 from PyQt5.QtGui import (
-    QIcon, QPixmap, QPainter, QColor, QFont, QFontDatabase, QDesktopServices,
+    QIcon, QPixmap, QPainter, QColor, QDesktopServices,
 )
 from PyQt5.QtSvg import QSvgRenderer
 
@@ -262,14 +262,8 @@ def _show_crash_popup(log_path: str, project_root: str,
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("StarDebate Crash Monitor")
 
-    font_path = os.path.join(
-        project_root, "style", "font", "HarmonyOS_SansSC",
-        "HarmonyOS_SansSC_Regular.ttf"
-    )
-    if os.path.isfile(font_path):
-        fid = QFontDatabase.addApplicationFont(font_path)
-        if fid >= 0:
-            app.setFont(QFont("HarmonyOS Sans SC", 11))
+    from components.theme.app_font import apply_global_font
+    apply_global_font(app, resource_root=project_root)
 
     popup = CrashPopup(log_path, project_root, crash_context=crash_context)
     popup.show()

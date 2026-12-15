@@ -1,34 +1,40 @@
-"""日志输出区 — LogOutputWidget（V2 自绘列表）
+"""日志输出区 — LogOutputWidget（改版自绘列表）
 
-参考设计稿：中栏「日志输出 N」标题行 + 右侧 ● LIVE，
-日志行三段式列对齐（时间戳 | 级别胶囊徽章 | 消息），
-支持级别筛选（标题变「仅 DEBUG」+ 副标题）、搜索高亮、暂停、空状态。
+对齐 UI 改版设计稿：
+    日志行 40px：时间戳列 150 | 级别徽章列 88（徽章 66×22）| 消息列弹性
+    列间距 12、左右内边距 16；选中态左侧 3px 强调色条
+    列表背景 surface，空状态居中提示
 
 用 QListWidget + QStyledItemDelegate 自绘，避免 QTextEdit HTML 的性能与对齐问题。
+页面标题行 / 暂停横幅 / 搜索条 / 列头 / 页脚由 LogsView 承载，本控件只负责列表。
 """
 
 from __future__ import annotations
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem,
-    QStyledItemDelegate, QStyle, QLabel, QPushButton,
+    QWidget, QVBoxLayout, QListWidget, QListWidgetItem,
+    QStyledItemDelegate, QStyle, QLabel,
 )
 from PyQt5.QtCore import Qt, QRectF, QSize, pyqtSignal
 from PyQt5.QtGui import (
-    QFont, QFontMetrics, QColor, QPainter, QPainterPath, QTextOption,
+    QFont, QFontMetrics, QColor, QPainter, QPainterPath,
 )
 
 from components.theme.theme_colors import tc
 from .. import ui_metrics as M
 from ..log_entry import LogEntry
-from .debug_ui_kit import LEVEL_COLOR_KEY, StatusDot, draw_text_with_emoji
+from .debug_ui_kit import LEVEL_COLOR_KEY, draw_text_with_emoji
 
 _LEVEL_ORDER = {"DEBUG": 0, "INFO": 1, "WARN": 2, "ERROR": 3}
+_LEVEL_NAMES = ["DEBUG", "INFO", "WARN", "ERROR"]
 _FILTER_LABELS = ["全部级别", "DEBUG", "INFO", "WARN", "ERROR"]
 
 ROW_H = M.ROW_H
 TS_W = M.TS_W
+LEVEL_COL_W = M.LEVEL_COL_W
 BADGE_W = M.BADGE_W
+COL_GAP = M.COL_GAP
+PAD_X = M.LOG_PAD_X
 
 
 class _LogDelegate(QStyledItemDelegate):
@@ -51,53 +57,64 @@ class _LogDelegate(QStyledItemDelegate):
         level = entry.level if isinstance(entry, LogEntry) else "INFO"
         ts = entry.time if isinstance(entry, LogEntry) else ""
         msg = entry.raw if isinstance(entry, LogEntry) else str(entry or "")
-        # 去掉时间戳与级别前缀，只留消息体
         if isinstance(entry, LogEntry):
             msg = self._message_of(entry)
 
         selected = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
+        # 行底 + 底部分隔线
+        painter.fillRect(rect, QColor(tc("surface")))
         if selected:
             painter.fillRect(rect, QColor(tc("selected_bg")))
+            painter.fillRect(rect.left(), rect.top(), 3, rect.height(),
+                             QColor(tc("accent_blue")))
         elif hover:
-            painter.fillRect(rect, QColor(tc("overlay")))
+            painter.fillRect(rect, QColor(tc("hover")))
+        painter.setPen(QColor(tc("divider")))
+        painter.drawLine(rect.left(), rect.bottom(), rect.right(), rect.bottom())
+
+        x0 = rect.left() + PAD_X
 
         # 时间戳
-        f_ts = QFont("Consolas", 8)
+        f_ts = QFont("Consolas", 10)
         painter.setFont(f_ts)
-        painter.setPen(QColor(tc("muted")))
-        ts_rect = QRectF(rect.left() + 10, rect.top(), TS_W - 10, rect.height())
-        painter.drawText(ts_rect, Qt.AlignLeft | Qt.AlignVCenter,
-                         f"[{ts}]" if ts else "")
+        painter.setPen(QColor(tc("subtext")))
+        ts_rect = QRectF(x0, rect.top(), TS_W, rect.height())
+        painter.drawText(ts_rect, Qt.AlignLeft | Qt.AlignVCenter, ts or "")
 
-        # 级别徽章
+        # 级别徽章：66×22，圆角 5，描边同色 + mantle 底
         key = LEVEL_COLOR_KEY.get(level, "accent_blue")
         color = QColor(tc(key))
-        bg = QColor(color)
-        bg.setAlpha(40)
-        badge_rect = QRectF(rect.left() + TS_W, rect.top() + (ROW_H - M.BADGE_H) / 2,
-                            BADGE_W - 10, M.BADGE_H)
+        bx = x0 + TS_W + COL_GAP
+        badge_rect = QRectF(
+            bx, rect.top() + (ROW_H - M.BADGE_H) / 2, BADGE_W, M.BADGE_H)
         path = QPainterPath()
-        path.addRoundedRect(badge_rect, 3.0, 3.0)
-        painter.fillPath(path, bg)
-        f_b = QFont("Consolas", 7)
-        f_b.setBold(True)
+        path.addRoundedRect(badge_rect, 5.0, 5.0)
+        painter.fillPath(path, QColor(tc("mantle")))
+        pen = painter.pen()
+        pen.setColor(color)
+        pen.setWidth(1)
+        painter.setPen(pen)
+        painter.drawPath(path)
+        f_b = QFont("Consolas", 10)
         painter.setFont(f_b)
         painter.setPen(color)
         painter.drawText(badge_rect, Qt.AlignCenter, level)
 
         # 消息（支持关键词高亮）
-        f_m = QFont("Consolas", 9)
+        f_m = QFont("Consolas", 11)
         painter.setFont(f_m)
-        msg_x = rect.left() + TS_W + BADGE_W
-        msg_rect = QRectF(msg_x, rect.top(), rect.right() - msg_x - 8, rect.height())
+        msg_x = bx + LEVEL_COL_W + COL_GAP
+        msg_rect = QRectF(msg_x, rect.top(),
+                          rect.right() - msg_x - PAD_X, rect.height())
         rule_hit = next((n for n in self.rule_names if n and n in msg), "")
         if self.highlight and self.highlight in msg:
-            self._draw_highlighted(painter, msg_rect, msg, self.highlight)
+            self._draw_highlighted(painter, msg_rect, msg, self.highlight, f_m)
         elif rule_hit:
             # 监视规则命中：黄色高亮（与搜索的蓝色区分）
             self._draw_highlighted(
-                painter, msg_rect, msg, rule_hit, color_key="accent_yellow")
+                painter, msg_rect, msg, rule_hit,
+                f_m, color_key="accent_yellow")
         elif any(e in msg for e in ("✅", "❌", "⚠", "⏱", "▶", "⏸", "✔", "✓", "✗")):
             # 含 emoji → 用主题色 SVG 图标替代
             draw_text_with_emoji(painter, msg_rect, msg, f_m, QColor(tc("text")), 12)
@@ -115,7 +132,7 @@ class _LogDelegate(QStyledItemDelegate):
         # 去掉 "[ts] [LEVEL] " 前缀
         idx = raw.find(f"[{entry.level}]")
         body = raw[idx + len(entry.level) + 2:].lstrip() if idx >= 0 else raw
-        # 去掉监视标签前缀 [VAR]/[FUNC]/[PLUGIN]/[API]/[AI]（左侧树已体现分类）
+        # 去掉监视标签前缀 [VAR]/[FUNC]/[PLUGIN]/[API]/[AI]（徽章列已体现级别）
         for tag in ("VAR", "FUNC", "PLUGIN", "API", "AI"):
             prefix = f"[{tag}] "
             if body.startswith(prefix):
@@ -123,12 +140,14 @@ class _LogDelegate(QStyledItemDelegate):
                 break
         return body
 
-    def _draw_highlighted(self, painter, rect, msg, kw, color_key="accent_blue"):
+    def _draw_highlighted(self, painter, rect, msg, kw, f_m=None,
+                          color_key="accent_blue"):
         """绘制带关键词高亮的消息（单行）。"""
-        f_m = QFont("Consolas", 9)
+        if f_m is None:
+            f_m = QFont("Consolas", 11)
         fm = QFontMetrics(f_m)
+        painter.setFont(f_m)
         x = rect.left()
-        baseline_rect = QRectF(x, rect.top(), rect.width(), rect.height())
         painter.setPen(QColor(tc("text")))
         pos = 0
         while True:
@@ -157,7 +176,7 @@ class _LogDelegate(QStyledItemDelegate):
 
 
 class LogOutputWidget(QWidget):
-    """日志输出区（V2）。"""
+    """日志输出区（列表 + 空状态）。"""
 
     entry_selected = pyqtSignal(object)
     level_changed = pyqtSignal(int)
@@ -167,7 +186,7 @@ class LogOutputWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("debugLogOutput")
         self._log_mgr = log_mgr
-        self._level_index = 0  # 0=全部, 1=DEBUG, 2=INFO, 3=WARN, 4=ERROR
+        self._levels: set[str] = set()   # 空集 = 全部级别
         self._paused = False
         self._auto_scroll = True
         self._pending: list[LogEntry] = []
@@ -182,64 +201,6 @@ class LogOutputWidget(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # 标题行
-        header = QWidget()
-        header.setObjectName("debugPanelHeader")
-        header.setFixedHeight(34)
-        hl = QHBoxLayout(header)
-        hl.setContentsMargins(12, 0, 12, 0)
-        hl.setSpacing(8)
-        self._title = QLabel("日志输出")
-        self._title.setObjectName("debugPanelHeaderTitle")
-        self._title.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
-        hl.addWidget(self._title)
-        self._sub = QLabel("")
-        self._sub.setObjectName("debugPanelHeaderSub")
-        self._sub.setFont(QFont("Consolas", 8))
-        self._sub.setVisible(False)
-        hl.addWidget(self._sub)
-        hl.addStretch()
-        self._live_dot = StatusDot("accent_green", 6)
-        hl.addWidget(self._live_dot)
-        self._live_lbl = QLabel("LIVE")
-        self._live_lbl.setObjectName("debugLiveLbl")
-        self._live_lbl.setFont(QFont("Consolas", 8, QFont.Bold))
-        hl.addWidget(self._live_lbl)
-        lay.addWidget(header)
-
-        # ★ 暂停横幅（STATE 14）
-        self._pause_banner = QLabel()
-        self._pause_banner.setObjectName("debugPauseBanner")
-        self._pause_banner.setText("日志刷新已暂停 · 新日志将缓存，恢复后统一追加")
-        self._pause_banner.setFixedHeight(26)
-        self._pause_banner.setVisible(False)
-        lay.addWidget(self._pause_banner)
-
-        # ★ 搜索结果条（STATE 13）
-        self._search_bar = QWidget()
-        self._search_bar.setObjectName("debugSearchResultBar")
-        sbl = QHBoxLayout(self._search_bar)
-        sbl.setContentsMargins(12, 2, 12, 2)
-        sbl.setSpacing(8)
-        self._search_result_lbl = QLabel("")
-        self._search_result_lbl.setObjectName("debugSearchResultLbl")
-        self._search_result_lbl.setFont(QFont("Consolas", 9))
-        sbl.addWidget(self._search_result_lbl, 1)
-        self._btn_prev_match = QPushButton("上一个")
-        self._btn_prev_match.setObjectName("debugMatchBtn")
-        self._btn_prev_match.setCursor(Qt.PointingHandCursor)
-        self._btn_prev_match.clicked.connect(self.prev_match)
-        sbl.addWidget(self._btn_prev_match)
-        self._btn_next_match = QPushButton("下一个")
-        self._btn_next_match.setObjectName("debugMatchBtn")
-        self._btn_next_match.setCursor(Qt.PointingHandCursor)
-        self._btn_next_match.clicked.connect(self.next_match)
-        sbl.addWidget(self._btn_next_match)
-        self._search_bar.setFixedHeight(30)
-        self._search_bar.setVisible(False)
-        lay.addWidget(self._search_bar)
-
-        # 列表
         self._list = QListWidget()
         self._list.setObjectName("debugLogList")
         self._list.setAlternatingRowColors(False)
@@ -255,6 +216,7 @@ class LogOutputWidget(QWidget):
 
         # 空状态
         self._empty = QWidget()
+        self._empty.setObjectName("debugLogEmpty")
         el = QVBoxLayout(self._empty)
         el.setContentsMargins(0, 0, 0, 0)
         el.setSpacing(6)
@@ -262,12 +224,12 @@ class LogOutputWidget(QWidget):
         self._empty_title = QLabel("暂无日志")
         self._empty_title.setObjectName("debugEmptyTitle")
         self._empty_title.setAlignment(Qt.AlignCenter)
-        self._empty_title.setFont(QFont("Microsoft YaHei", 12))
+        self._empty_title.setFont(QFont("Microsoft YaHei", 13))
         el.addWidget(self._empty_title)
         self._empty_sub = QLabel("日志已清空 · 新的调试输出将继续追加到此处")
         self._empty_sub.setObjectName("debugEmptySub")
         self._empty_sub.setAlignment(Qt.AlignCenter)
-        self._empty_sub.setFont(QFont("Microsoft YaHei", 9))
+        self._empty_sub.setFont(QFont("Microsoft YaHei", 10))
         el.addWidget(self._empty_sub)
         el.addStretch()
         lay.addWidget(self._empty, 1)
@@ -286,22 +248,19 @@ class LogOutputWidget(QWidget):
 
         if self._paused:
             self._pending.append(e)
-            self._pause_banner.setText(
-                f"日志刷新已暂停 · {len(self._pending)} 条新日志已缓存，恢复后统一追加")
             return
 
         self._all_entries.append(e)
         if self._passes_filter(e):
             self._add_item(e)
-            self._update_header()
             if self._auto_scroll:
                 self._list.scrollToBottom()
+        self.count_changed.emit(self._list.count())
 
     def _passes_filter(self, e: LogEntry) -> bool:
-        if self._level_index == 0:
+        if not self._levels:
             return True
-        want = _FILTER_LABELS[self._level_index]
-        return e.level == want
+        return e.level in self._levels
 
     def _add_item(self, e: LogEntry):
         item = QListWidgetItem()
@@ -313,37 +272,15 @@ class LogOutputWidget(QWidget):
 
     # ── 状态 ──────────────────────────────────────────────
 
-    def _update_header(self):
-        n = self._list.count()
-        total = len(self._all_entries)
-        if self._level_index != 0:
-            lvl = _FILTER_LABELS[self._level_index]
-            self._title.setText(f"日志输出 · 仅 {lvl}")
-            self._sub.setText(f"LEVEL FILTER · {lvl} · {n} MATCHES")
-            self._sub.setVisible(True)
-        elif self._search_kw:
-            hits = self._count_matches()
-            self._title.setText(f"日志输出 · 匹配 {hits} / {total} · {self._search_kw}")
-            self._sub.setVisible(False)
-        else:
-            self._title.setText(f"日志输出  {n}")
-            self._sub.setVisible(False)
-        self.count_changed.emit(n)
-
-    def _count_matches(self) -> int:
-        kw = self._search_kw
-        if not kw:
-            return 0
-        c = 0
-        for i in range(self._list.count()):
-            e = self._list.item(i).data(Qt.UserRole)
-            if isinstance(e, LogEntry) and kw in e.raw:
-                c += 1
-        return c
+    def level_counts(self) -> dict:
+        """返回 {0: 全部数, 1: DEBUG, 2: INFO, 3: WARN, 4: ERROR}。"""
+        counts = {0: len(self._all_entries)}
+        for i, lvl in enumerate(_LEVEL_NAMES, 1):
+            counts[i] = sum(1 for e in self._all_entries if e.level == lvl)
+        return counts
 
     def set_paused(self, paused: bool):
         self._paused = paused
-        self._pause_banner.setVisible(paused)
         if not paused:
             self._flush_pending()
 
@@ -356,18 +293,37 @@ class LogOutputWidget(QWidget):
             self._all_entries.append(e)
             if self._passes_filter(e):
                 self._add_item(e)
-        self._update_header()
         if self._auto_scroll:
             self._list.scrollToBottom()
+        self.count_changed.emit(self._list.count())
+
+    def pending_count(self) -> int:
+        return len(self._pending)
 
     def set_auto_scroll(self, on: bool):
         self._auto_scroll = on
 
     def set_level_filter(self, index: int):
-        """0=全部, 1=DEBUG, 2=INFO, 3=WARN, 4=ERROR。"""
-        self._level_index = index
+        """兼容旧接口：0=全部, 1=DEBUG, 2=INFO, 3=WARN, 4=ERROR。"""
+        if index <= 0 or index > len(_LEVEL_NAMES):
+            self._levels = set()
+        else:
+            self._levels = {_LEVEL_NAMES[index - 1]}
         self._rebuild()
         self.level_changed.emit(index)
+
+    def set_levels(self, levels):
+        """多选级别筛选；传入空集合或全部四个级别都视为「全部」。"""
+        lv = {str(x).upper() for x in (levels or []) if x}
+        lv &= set(_LEVEL_NAMES)
+        if not lv or lv == set(_LEVEL_NAMES):
+            self._levels = set()
+        else:
+            self._levels = lv
+        self._rebuild()
+
+    def active_levels(self) -> set:
+        return set(self._levels)
 
     def _rebuild(self):
         self._list.clear()
@@ -377,7 +333,7 @@ class LogOutputWidget(QWidget):
         has = self._list.count() > 0
         self._list.setVisible(has)
         self._empty.setVisible(not has)
-        self._update_header()
+        self.count_changed.emit(self._list.count())
 
     def reload_all(self, entries=None):
         """从 LogManager 全量重载。"""
@@ -392,7 +348,7 @@ class LogOutputWidget(QWidget):
         self._list.clear()
         self._list.setVisible(False)
         self._empty.setVisible(True)
-        self._update_header()
+        self.count_changed.emit(0)
 
     def total_count(self) -> int:
         return len(self._all_entries)
@@ -410,13 +366,18 @@ class LogOutputWidget(QWidget):
         self._delegate.highlight = kw
         self._rebuild()
         self._list.viewport().update()
-        hits = self._count_matches()
-        # ★ 搜索结果条（STATE 13）
-        self._search_bar.setVisible(bool(kw))
-        if kw:
-            self._search_result_lbl.setText(
-                f"匹配 {hits} 条 · {kw}" if hits else f"无匹配 · {kw}")
-        return hits
+        return self._count_matches()
+
+    def _count_matches(self) -> int:
+        kw = self._search_kw
+        if not kw:
+            return 0
+        c = 0
+        for i in range(self._list.count()):
+            e = self._list.item(i).data(Qt.UserRole)
+            if isinstance(e, LogEntry) and kw in e.raw:
+                c += 1
+        return c
 
     def next_match(self):
         if not self._search_kw or self._list.count() == 0:
@@ -448,6 +409,12 @@ class LogOutputWidget(QWidget):
                 return
 
     # ── 选中 ──────────────────────────────────────────────
+
+    def current_entry(self):
+        cur = self._list.currentItem()
+        if cur is None:
+            return None
+        return cur.data(Qt.UserRole)
 
     def _on_current_changed(self, cur, prev):
         if cur is None:

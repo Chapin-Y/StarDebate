@@ -1328,7 +1328,6 @@ class RefDocManager:
             QDialog {{
                 background-color: {tc("base")};
                 color: {tc("text")};
-                font-family: "Microsoft YaHei";
             }}
             #mappingWidget {{
                 background-color: {tc("surface")};

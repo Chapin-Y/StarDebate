@@ -10,11 +10,11 @@ import json
 import re
 
 from PyQt5.QtWidgets import (
-    QFrame, QListWidget, QListWidgetItem, QVBoxLayout,
-    QStyledItemDelegate, QStyle, QAbstractItemView, QApplication,
+    QFrame, QListWidget, QListWidgetItem, QVBoxLayout, QHBoxLayout, QLabel,
+    QStyledItemDelegate, QStyle, QAbstractItemView, QApplication, QWidget,
 )
-from PyQt5.QtCore import Qt, QEvent, QPoint, QSize
-from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter
+from PyQt5.QtCore import Qt, QEvent, QPoint, QSize, QRectF
+from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter, QPen
 
 from components.theme.theme_colors import tc, refresh as refresh_theme_cache
 
@@ -48,42 +48,74 @@ class HintDelegate(QStyledItemDelegate):
         desc = index.data(DESC_ROLE) or ""
         itype = index.data(ITEM_TYPE_ROLE) or ""
 
-        # 背景
+        # 背景与选中描边
         is_selected = bool(option.state & QStyle.State_Selected)
         is_hover = bool(option.state & QStyle.State_MouseOver)
         if is_selected:
             painter.fillRect(rect, QColor(tc("selected_bg")))
+            painter.setPen(QPen(QColor(tc("accent_blue")), 1))
+            painter.drawRect(rect.adjusted(0, 0, -1, -1))
         elif is_hover:
             painter.fillRect(rect, QColor(tc("hover")))
 
         main_color = tc("accent_blue") if is_selected else tc("text")
+        row_h = rect.height()
+        cy = rect.top() + row_h // 2
 
-        if desc:
-            # 命令名
-            painter.setPen(QColor(main_color))
-            painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter, text)
-            # 提示文字从 max_label_width 右侧 28px 处开始
-            desc_x = 28 + self.max_label_width
-            painter.setPen(QColor(tc("subtext")))
-            desc_rect = rect.adjusted(desc_x, 0, -8, 0)
-            painter.drawText(desc_rect, Qt.AlignVCenter | Qt.AlignLeft, desc)
-        elif itype == "placeholder":
-            # 占位符：弱化色斜体
+        if itype == "placeholder":
             painter.setPen(QColor(tc("muted")))
             font = painter.font()
             font.setItalic(True)
             painter.setFont(font)
-            painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter, text)
-        else:
-            painter.setPen(QColor(main_color))
-            painter.drawText(rect.adjusted(10, 0, 0, 0), Qt.AlignVCenter, text)
+            painter.drawText(rect.adjusted(12, 0, -10, 0), Qt.AlignVCenter, text)
+            painter.restore()
+            return
+
+        left = rect.left() + 10
+        try:
+            from .widgets.debug_ui_kit import icon as dbg_icon
+            ic = dbg_icon("command.svg" if text.strip() not in ("@",) else "debug_play.svg",
+                          16, "accent_blue" if is_selected else "subtext")
+            pm = ic.pixmap(16, 16)
+            if not pm.isNull():
+                painter.drawPixmap(left, cy - 8, pm)
+        except Exception:
+            pass
+
+        x = left + 24
+        f_cmd = QFont("Consolas", 11)
+        painter.setFont(f_cmd)
+        painter.setPen(QColor(main_color))
+        fm_cmd = QFontMetrics(f_cmd)
+        painter.drawText(QRectF(x, rect.top(), 150, row_h),
+                         Qt.AlignLeft | Qt.AlignVCenter,
+                         fm_cmd.elidedText(text, Qt.ElideRight, 146))
+
+        dx = x + 150 + 8
+        kind_w = 82
+        desc_w = max(0, rect.right() - 10 - kind_w - 8 - dx)
+        if desc and desc_w > 8:
+            f_desc = QFont("Microsoft YaHei", 10)
+            painter.setFont(f_desc)
+            painter.setPen(QColor(tc("subtext")))
+            fm_desc = QFontMetrics(f_desc)
+            painter.drawText(
+                QRectF(dx, rect.top(), desc_w, row_h),
+                Qt.AlignLeft | Qt.AlignVCenter,
+                fm_desc.elidedText(str(desc), Qt.ElideRight, int(desc_w)))
+
+        if itype:
+            f_kind = QFont("Microsoft YaHei", 10)
+            painter.setFont(f_kind)
+            painter.setPen(QColor(tc("muted")))
+            painter.drawText(
+                QRectF(rect.right() - 10 - kind_w, rect.top(), kind_w, row_h),
+                Qt.AlignRight | Qt.AlignVCenter, str(itype))
 
         painter.restore()
 
     def sizeHint(self, option, index):
-        desc = index.data(DESC_ROLE) or ""
-        w = 400 if desc else 200
-        return QSize(w, 26)
+        return QSize(616, 38)
 
 
 class SuggestPopup(QFrame):
@@ -115,18 +147,47 @@ class SuggestPopup(QFrame):
         self._current_completions: list[dict] = []  # 当前显示的补全项
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+
+        head = QWidget()
+        head.setObjectName("suggestHead")
+        head.setFixedHeight(42)
+        hl = QHBoxLayout(head)
+        hl.setContentsMargins(12, 0, 12, 0)
+        self._head_title = QLabel("命令补全")
+        self._head_title.setObjectName("suggestHeadTitle")
+        self._head_title.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
+        hl.addWidget(self._head_title)
+        hl.addStretch()
+        self._head_hint = QLabel("命令")
+        self._head_hint.setObjectName("suggestHeadHint")
+        self._head_hint.setFont(QFont("Microsoft YaHei", 10))
+        hl.addWidget(self._head_hint)
+        layout.addWidget(head)
 
         self._list = QListWidget()
         self._list.setObjectName("suggestList")
         self._list.setFont(QFont("Consolas", 10))
+        self._list.setUniformItemSizes(True)
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setFocusPolicy(Qt.NoFocus)
         self._list.setItemDelegate(HintDelegate(self._list))
         self._list.installEventFilter(self)
-        layout.addWidget(self._list)
+        layout.addWidget(self._list, 1)
+
+        foot = QWidget()
+        foot.setObjectName("suggestFoot")
+        foot.setFixedHeight(46)
+        fl = QHBoxLayout(foot)
+        fl.setContentsMargins(12, 0, 12, 0)
+        foot_lbl = QLabel("Tab 补全 · Enter 执行 · Esc 关闭")
+        foot_lbl.setObjectName("suggestFootHint")
+        foot_lbl.setFont(QFont("Microsoft YaHei", 10))
+        fl.addWidget(foot_lbl)
+        fl.addStretch()
+        layout.addWidget(foot)
 
         self._load_qss()
         self.hide()
@@ -544,13 +605,12 @@ class SuggestPopup(QFrame):
         if self._dialog_parent:
             self._dialog_parent.installEventFilter(self)
 
-    # 浮层总高度中除列表行以外的开销：布局 4 + 列表内边距 6
-    _FRAME_OVERHEAD = 10
+    # 浮层总高度中除列表行以外的开销：头 42 + 底 46
+    _FRAME_OVERHEAD = 88
 
     def _fit_plan(self) -> tuple[int, bool]:
         """计算可见行数与弹出方向（下方优先，放不下则翻到上方）。"""
-        fm = QFontMetrics(self._list.font())
-        item_h = fm.height() + 6
+        item_h = 38
         count = self._list.count()
         desired = max(1, min(count, 14))
 
@@ -579,34 +639,14 @@ class SuggestPopup(QFrame):
         return min(desired, max_items), above
 
     def _resize_to_content(self, max_items: int = 14):
-        fm = QFontMetrics(self._list.font())
-        item_h = fm.height() + 6
+        item_h = 38
         count = self._list.count()
-        # 匹配项数与可见项数相同，上限 14 项
-        n_visible = min(count, 14, max(1, max_items))
-        n_visible = max(1, n_visible)
-        list_h = n_visible * item_h + 6
-
-        max_px = 0
-        for i in range(self._list.count()):
-            item = self._list.item(i)
-            label_w = fm.boundingRect(item.text()).width()
-            desc = item.data(DESC_ROLE) or ""
-            total_w = label_w
-            if desc:
-                # 包含 [desc] 的完整宽度 + 28px 间距
-                desc_full = f"[{desc}]"
-                desc_w = fm.boundingRect(desc_full).width()
-                total_w = label_w + 28 + desc_w
-            if total_w > max_px:
-                max_px = total_w
-        # 一次函数冗余：内容越长冗余越大，最小 20px
-        redundancy = max(20, int(max_px * 0.1))
-        lw = max_px + redundancy
-        lw = min(max(180, lw), 520)
-
-        self.setFixedSize(lw + 4, list_h + 4)
-        self._list.setFixedSize(lw, list_h)
+        n_visible = max(1, min(count, 14, max(1, max_items)))
+        list_h = n_visible * item_h
+        self.setFixedWidth(620)
+        total_h = list_h + self._FRAME_OVERHEAD
+        self.setFixedHeight(total_h)
+        self._list.setFixedHeight(list_h)
         self.updateGeometry()
 
     def _position_popup(self, above: bool):
@@ -619,9 +659,9 @@ class SuggestPopup(QFrame):
             popup_x = input_global.x()
 
         if above:
-            popup_y = input_global.y() - self.height() - 2
+            popup_y = input_global.y() - self.height() - 8
         else:
-            popup_y = input_global.y() + cursor_rect.bottom() + 2
+            popup_y = input_global.y() + cursor_rect.bottom() + 8
 
         screen = QApplication.screenAt(input_global) or QApplication.primaryScreen()
         if screen is not None:

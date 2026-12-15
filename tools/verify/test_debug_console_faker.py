@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
+_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_ROOT))
 
 from workers.diagnostics.debug_console.ai_stats_collector import AIStatsCollector
@@ -167,11 +167,12 @@ class StateRunner:
     def reset(self):
         """重置到干净的默认状态（每个 state 前调用）。"""
         w = self.w
-        w._log_output.clear()
-        w._log_output.set_paused(False)
-        w._log_output.set_search("")
-        w._log_output.set_level_filter(0)
+        w._log_stream.set_paused(False)
+        w._log_stream.set_search("")
+        w._log_stream.set_levels([])
         w._switch_tab(0)
+        w._cmd_output.clear()
+        w._log_detail.hide()
         for p in w._panels.values():
             p.hide()
         w._hide_toast()
@@ -203,63 +204,68 @@ class StateRunner:
 
     def state_01(self):
         self.reset()
+        self.w._switch_tab(1)
         self.fill_logs(6)
-        if self.w._log_output._list.count():
-            self.w._log_output._list.setCurrentRow(0)
+        self.w._log_stream.open_file(self.w._log_mgr.log_path)
+        self._pump(2)
+        if self.w._log_stream._list.count():
+            self.w._log_stream._list.setCurrentRow(0)
         self.shot(1)
 
     def state_02(self):
         self.reset()
         self.fill_logs(7)
-        self.w._switch_tab(1)
+        self.w._switch_tab(2)
         self.w._monitor_view.show_overview()
         self.shot(2)
 
     def state_03(self):
         self.reset()
-        self.w._switch_tab(2)
+        self.w._switch_tab(3)
         self.shot(3)
 
     def state_04(self):
         self.reset()
         self.fill_logs(6)
-        self.w._switch_tab(1)
+        self.w._switch_tab(2)
         self.w._monitor_view.show_category("api")
         self.shot(4)
 
     def state_05(self):
         self.reset()
         self.fill_ai_stats(8)
-        self.w._switch_tab(1)
+        self.w._switch_tab(2)
         self.w._monitor_view.show_category("ai")
         self.shot(5)
 
     def state_06(self):
         self.reset()
         self.fill_logs(5)
-        self.w._switch_tab(1)
+        self.w._switch_tab(2)
         self.w._monitor_view.show_category("variable")
         self.shot(6)
 
     def state_07(self):
         self.reset()
         self.fill_logs(5)
-        self.w._switch_tab(1)
+        self.w._switch_tab(2)
         self.w._monitor_view.show_category("function")
         self.shot(7)
 
     def state_08(self):
         self.reset()
         self.fill_logs(5)
-        self.w._switch_tab(1)
+        self.w._switch_tab(2)
         self.w._monitor_view.show_category("plugin")
         self.shot(8)
 
     def _state_level(self, state_id: int, level: str):
         self.reset()
+        self.w._switch_tab(1)
         self.fill_logs(8)
-        idx = {"DEBUG": 1, "INFO": 2, "WARN": 3, "ERROR": 4}[level]
-        self.w._log_output.set_level_filter(idx)
+        self.w._log_stream.open_file(self.w._log_mgr.log_path)
+        self._pump(2)
+        self.w._log_stream.set_levels([level])
         self.shot(state_id)
 
     def state_09(self): self._state_level(9, "DEBUG")
@@ -269,26 +275,35 @@ class StateRunner:
 
     def state_13(self):
         self.reset()
+        self.w._switch_tab(1)
         self.fill_logs(8)
+        self.w._log_stream.open_file(self.w._log_mgr.log_path)
+        self._pump(2)
         kw = self.faker.keyword()
-        self.w._log_output.set_search(kw)
+        self.w._log_stream.set_search(kw)
         self.shot(13)
 
     def state_14(self):
         self.reset()
+        self.w._switch_tab(1)
         self.fill_logs(4)
-        self.w._log_output.set_paused(True)
+        self.w._log_stream.open_file(self.w._log_mgr.log_path)
+        self._pump(2)
+        self.w._log_stream.set_paused(True)
         self.fill_logs(3)  # 暂停期间缓存
         self.shot(14)
 
     def state_15(self):
         self.reset()
+        self.w._switch_tab(1)
         self.fill_logs(5)
         self.w._on_auto_scroll(False)
         self.shot(15, keep_toast=True)
 
     def state_16(self):
         self.reset()
+        self.w._switch_tab(1)
+        self.w._log_stream.open_file("")
         self.shot(16)
 
     def state_17(self):
@@ -302,7 +317,7 @@ class StateRunner:
         self.reset()
         self.fill_logs(5)
         self.w._ensure_panels()
-        self.w._show_panel("session", self.w._btn_config)
+        self.w._show_panel("session", self.w._btn_session_menu)
         self.shot(18)
 
     def state_19(self):
@@ -327,8 +342,13 @@ class StateRunner:
 
     def state_22(self):
         self.reset()
+        self.w._switch_tab(1)
         self.fill_logs(5)
-        self.w._log_detail._on_collapse()
+        self.w._log_stream.open_file(self.w._log_mgr.log_path)
+        self._pump(2)
+        if self.w._log_stream._list.count():
+            self.w._log_stream._list.setCurrentRow(0)
+            self.w._log_detail._on_collapse()
         self.shot(22)
 
     RUNNERS = {

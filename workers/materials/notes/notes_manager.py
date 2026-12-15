@@ -912,7 +912,7 @@ class NotesManager:
         color_hex = NOTE_COLOR_MAP.get(note["color"], "#a6e3a1")
         sticker_win.setStyleSheet(
             f"background-color: #181825; border: 2px solid {color_hex}; border-radius: 10px;"
-            "QWidget { color: #cdd6f4; font-family: 'Microsoft YaHei'; }"
+            "QWidget { color: #cdd6f4; }"
             "#smallBtn {"
             "  background-color: #313244; border: 1px solid #45475a;"
             "  border-radius: 6px; padding: 2px 10px;"

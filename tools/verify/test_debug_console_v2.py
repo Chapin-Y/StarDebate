@@ -94,10 +94,10 @@ def test_window():
     w.show()
     app.processEvents()
 
-    # 四标签（调试/日志/监视/命令参考）+ 全局三栏
-    assert len(w._tab_buttons) == 4, len(w._tab_buttons)
+    # 四视图（命令 / 日志 / 监视 / 命令参考）+ 右侧详情抽屉
+    assert len(w._nav_buttons) == 4, len(w._nav_buttons)
     assert w._stack.count() == 4, w._stack.count()
-    assert w._splitter.count() == 3, w._splitter.count()
+    assert w._current_view == 0
 
     # 结构化日志追加 + 详情选中
     before = len(w._log_mgr.structured_entries)
@@ -106,40 +106,62 @@ def test_window():
     assert len(w._log_mgr.structured_entries) == before + 1
     last = w._log_mgr.structured_entries[-1]
     assert last.source == "test" and last.target == "demo", (last.source, last.target)
-    assert w._log_output.total_count() >= 1
 
-    # 切四标签
+    # 切四视图
     for idx in (0, 1, 2, 3):
-        w._switch_tab(idx)
+        w._switch_view(idx)
         app.processEvents()
         assert w._stack.currentIndex() == idx
+        assert w._current_view == idx
+
+    # 日志视图：.log 文件日志流；选中日志行 → 右侧详情抽屉显示
+    w._switch_view(1)
+    app.processEvents()
+    w._log_stream.open_file(w._log_mgr.log_path)
+    app.processEvents()
+    if w._log_stream._list.count():
+        w._log_stream._list.setCurrentRow(0)
+        app.processEvents()
+        assert w._log_detail.isVisible()
+
+    # 命令执行：创建命令块 + 结构化输出 + 结果胶囊
+    w._switch_view(0)
+    w._cmd_input.setText("status")
+    w._on_execute_command()
+    app.processEvents()
+    assert w._cmd_output.count() >= 1
+    assert w._cmd_output._result_pill.isVisible()
+    assert w._log_mgr.structured_entries[-1] is not None
 
     # 监视视图：总览 + 各类专属
+    w._switch_view(2)
     w._monitor_view.show_overview()
     w._monitor_view.show_category("api")
     assert w._monitor_view.current_category() == "api"
-
-    # 点分类后点子节点：中栏必须回到监视总览（不能停在分类专属页）
     w._on_category_selected("function")
     app.processEvents()
+    assert w._current_view == 2
     assert w._monitor_view.current_category() == "function"
-    w._on_target_selected("function", "demo:func")
-    app.processEvents()
-    assert w._current_tab == 2, w._current_tab
-    assert w._monitor_view.current_category() == "", \
-        f"点目标后未回到总览: {w._monitor_view.current_category()}"
+    w._monitor_view.show_overview()
+    assert w._monitor_view.current_category() == ""
 
     # AI 仪表盘（AI 分类页，含甜甜圈/堆叠条/面积图/表格）
     w._monitor_view.show_category("ai")
     app.processEvents()
     assert w._monitor_view.current_category() == "ai"
 
-    # 级别筛选 + 搜索
-    w._on_level_filter(3)  # WARN
+    # 级别筛选（多选）+ 搜索
+    w._switch_view(1)
+    w._on_levels_changed(["WARN"])
+    assert w._logs_view.active_levels() == {"WARN"}
+    w._on_levels_changed([])
+    assert w._logs_view.active_levels() == set()
+    w._on_level_filter(3)  # 兼容旧接口：WARN
     w._on_level_filter(0)  # 全部
-    w._log_output.set_search("测试")
+    w._on_search_text("测试")
+    w._on_search_text("")
 
-    # 面板锚定显示
+    # 面板锚定显示（父级为窗口面板容器）
     w._ensure_panels()
     w._show_panel("export", w._btn_export)
     app.processEvents()
@@ -150,13 +172,21 @@ def test_window():
     assert w._panels["level"].isVisible()
     w._panels["level"].hide()
 
+    # 紧凑模式：窄于 1200px 自动收起
+    w.resize(1000, 700)
+    app.processEvents()
+    assert w._compact is True
+    w.resize(1296, 900)
+    app.processEvents()
+    assert w._compact is False
+
     # toast
     w._show_toast("测试提示", "12ms", ok=True)
     app.processEvents()
 
     w.close()
     app.processEvents()
-    print("[OK] 窗口三标签 + 全局三栏 + 日志/监视/图表/筛选/面板/toast 正常")
+    print("[OK] 窗口四视图 + 命令输出/日志/监视/图表/筛选/面板/toast/紧凑模式 正常")
 
 
 if __name__ == "__main__":

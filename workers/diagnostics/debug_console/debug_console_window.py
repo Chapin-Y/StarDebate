@@ -1,16 +1,14 @@
-"""调试台主窗口 — DebugConsoleWindow（V2 全局三栏组装器）
+"""调试台主窗口 — DebugConsoleWindow（UI 改版：命令优先工作台）
 
-参考设计稿结构：
-    标题栏（图标 + 调试 ▼ | CONSOLE | 窗口按钮）
-    胶囊标签栏（调试 / 日志 / 监视 / 命令参考 + 右侧 Ctrl+1/2/3/4）
-    工具栏（清空 | 暂停 | 自动滚动 toggle | 级别 | 搜索框 | 导出 | 配置）
-    ┌──────────────────────────────────────────────┐
-    │ 监视目标树 │ 中栏内容(QStackedWidget) │ 日志详情 │   ← 全局恒定
-    └──────────────────────────────────────────────┘
-    命令栏（>_ | 历史 | 输入框 | ▶ 执行）
-    状态栏（● 调试运行中 | 共 N 条 | 监视 N 项 | 会话已保存 | 日志路径）
+设计稿：StarDebate-Debug-Console-Prototype.html
+结构（1296×900，最小 1000×700）：
+    标题栏 42px（TitleBar：图标 + 调试台 + 调试▾ + 会话▾ | 主题切换 + 窗口按钮）
+    主工具栏 56px（命令/日志/监视/命令参考 | 搜索 | 级别 | 清空 | 暂停 | 自动滚动 | 导出 | 配置）
+    内容区（QStackedWidget：命令输出 / 日志 / 监视 / 命令参考）+ 右侧详情抽屉（360 / 折叠 44）
+    命令坞 76px（>_ | 历史 | 输入框 | 执行）+ 顶部 3px 进度条
+    状态栏 32px（● 运行状态 | 共 N 条日志 | 监视 N 项 | 消息 | 日志路径）
 
-中栏随标签切换：日志列表 / 监视视图 / 命令参考。
+窄于 1200px 进入紧凑模式：隐藏工具栏按钮文字 / 自动滚动标签 / 状态栏路径，搜索框与命令坞收窄。
 所有面板为锚定在触发按钮下方的下拉浮层。
 """
 
@@ -23,14 +21,13 @@ from datetime import datetime
 
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel,
-    QLineEdit, QComboBox, QFrame, QSplitter, QSizePolicy,
-    QMenu, QAction, QApplication, QPushButton, QStackedWidget,
-    QScrollArea,
+    QLineEdit, QFrame, QMenu, QAction, QApplication, QPushButton,
+    QStackedWidget, QProgressBar, QFileDialog, QSizePolicy, QToolButton,
 )
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QEvent
-from PyQt5.QtGui import QFont, QKeyEvent, QIcon
+from PyQt5.QtGui import QFont, QKeyEvent
 
-from qfluentwidgets import InfoBar, InfoBarPosition, SwitchButton
+from qfluentwidgets import InfoBar, InfoBarPosition
 
 from components.theme.theme_colors import tc, refresh
 from components.widgets.title_bar import TitleBar
@@ -52,15 +49,15 @@ from .ai_stats_collector import AIStatsCollector
 from .session_manager import SessionManager
 
 from .widgets import (
-    MonitorTreeWidget, LogOutputWidget, LogStreamWidget, LogDetailWidget,
-    MonitoringView, AIDashboardWidget, CommandReferenceWidget,
+    LogsView, CommandOutputView, LogDetailWidget,
+    MonitoringView, CommandReferenceWidget,
 )
 from .widgets.debug_ui_kit import (
-    icon, StatusDot, LEVEL_COLOR_KEY, sync_window_corners,
+    icon, StatusDot, LEVEL_COLOR_KEY, sync_window_corners, StarToggle,
 )
 from .widgets.panels import (
     ExportPanel, SessionPanel, ThemePanel, CommandHistoryPanel,
-    LevelFilterPanel, SearchPanel, WatchManagePanel,
+    LevelFilterPanel, WatchManagePanel,
 )
 
 _QSS_TEMPLATES = (
@@ -71,7 +68,8 @@ _QSS_TEMPLATES = (
     "title_bar.qss",
 )
 
-_TAB_NAMES = ["调试", "日志", "监视", "命令参考"]
+_VIEW_NAMES = ["命令", "日志", "监视", "命令参考"]
+_VIEW_ICONS = ["terminal.svg", "log.svg", "monitor.svg", "book.svg"]
 
 
 def render_debug_console_qss(root: str, theme_dir: str) -> str:
@@ -102,19 +100,8 @@ def render_debug_console_qss(root: str, theme_dir: str) -> str:
     return "\n".join(chunks)
 
 
-class _TabButton(QPushButton):
-    """胶囊标签按钮（选中态蓝底/蓝框）。"""
-
-    def __init__(self, text: str, parent=None):
-        super().__init__(text, parent)
-        self.setObjectName("debugTabBtn")
-        self.setCheckable(True)
-        self.setCursor(Qt.PointingHandCursor)
-        self.setFixedHeight(M.TAB_BTN_H)
-
-
 class DebugConsoleWindow(QDialog):
-    """调试台独立窗口（V2）。"""
+    """调试台独立窗口（UI 改版）。"""
 
     closed = pyqtSignal()
 
@@ -161,7 +148,6 @@ class DebugConsoleWindow(QDialog):
 
         self._watch_registry = WatchRuleRegistry.instance()
         # ★ 监视事件总线：主进程结构化镜像 + SQLite 跨会话历史
-        #   监视目标树的真实数据源（不再读没有写入方的 LogManager）
         self._watch_bus = WatchEventBus.instance(project_root)
         self._rule_hl_cache = None
         self._ai_collector = AIStatsCollector.instance()
@@ -181,15 +167,19 @@ class DebugConsoleWindow(QDialog):
 
         # ── 状态 ──
         self._paused = False
-        self._log_level_index = 0
+        self._level_filter: set[str] = set()   # 空集 = 全部级别
         self._pending: list[LogEntry] = []
         self._timer_seconds = 0
         self._timer: Optional[QTimer] = None
         self._panels: dict[str, QWidget] = {}
-        self._current_tab = 0
+        self._current_view = 0
+        self._active_cmd_block = None
+        self._compact = None
+        self._auto_save = True
 
         self._setup_ui()
         self._load_style()
+        self._apply_compact(self.width() < M.COMPACT_BREAKPOINT)
 
         self._log_mgr.info("═══ StarDebate 调试台界面已打开 ═══")
         if not self._reused_logger:
@@ -205,8 +195,7 @@ class DebugConsoleWindow(QDialog):
             self._log_mgr.info(f"日志文件: {self._log_mgr.log_path}")
             self._log_mgr.auto_clean()
 
-        # 首屏载入已有日志
-        self._log_output.reload_all()
+        self._update_statusbar()
 
         QTimer.singleShot(100, lambda: self._cmd_input.setFocus())
 
@@ -230,53 +219,37 @@ class DebugConsoleWindow(QDialog):
         root.setSpacing(0)
 
         root.addWidget(self._build_titlebar())
-        root.addWidget(self._build_tabbar())
         root.addWidget(self._build_toolbar())
 
-        # 三栏
-        self._splitter = QSplitter(Qt.Horizontal)
-        self._splitter.setObjectName("debugMainSplitter")
-        self._splitter.setChildrenCollapsible(False)
-
-        self._monitor_tree = MonitorTreeWidget(self._watch_registry)
-        self._monitor_tree.category_selected.connect(self._on_category_selected)
-        self._monitor_tree.target_selected.connect(self._on_target_selected)
-        self._monitor_tree.manage_requested.connect(self._on_open_watch_manage)
-        self._splitter.addWidget(self._monitor_tree)
+        # 内容区：视图栈 + 右侧详情抽屉
+        self._content_wrap = QWidget()
+        self._content_wrap.setObjectName("debugContentArea")
+        content_lay = QHBoxLayout(self._content_wrap)
+        content_lay.setContentsMargins(0, 0, 0, 0)
+        content_lay.setSpacing(0)
 
         self._stack = QStackedWidget()
         self._stack.setObjectName("debugCenterStack")
-        self._log_output = LogOutputWidget(self._log_mgr)
-        self._log_output.entry_selected.connect(self._on_log_selected)
-        self._log_output.count_changed.connect(lambda _: self._update_statusbar())
-        self._stack.addWidget(self._log_output)  # page 0 调试
 
-        self._log_stream = LogStreamWidget()
-        self._log_stream.count_changed.connect(lambda _: self._update_statusbar())
-        self._stack.addWidget(self._log_stream)  # page 1 日志
-
+        self._cmd_output = CommandOutputView()
+        self._logs_view = LogsView(self._log_mgr)
+        self._log_stream = self._logs_view.log_stream
         self._monitor_view = MonitoringView(self._watch_registry, self._log_mgr)
-        # Top 5 点击 / 首次自动选中：只更新右栏详情，中栏留在总览
-        self._monitor_view.target_activated.connect(self._on_top5_target_activated)
-        self._monitor_view.auto_target_selected.connect(self._on_top5_target_activated)
-        self._stack.addWidget(self._monitor_view)
-
         self._cmd_ref = CommandReferenceWidget()
-        self._cmd_ref.command_selected.connect(self._on_command_ref_selected)
-        self._stack.addWidget(self._cmd_ref)
-        self._splitter.addWidget(self._stack)
+
+        self._stack.addWidget(self._cmd_output)    # 0 命令
+        self._stack.addWidget(self._logs_view)     # 1 日志
+        self._stack.addWidget(self._monitor_view)  # 2 监视
+        self._stack.addWidget(self._cmd_ref)       # 3 命令参考
+        content_lay.addWidget(self._stack, 1)
 
         self._log_detail = LogDetailWidget()
-        self._log_detail.collapsed.connect(self._on_detail_collapsed)
-        self._splitter.addWidget(self._log_detail)
+        self._log_detail.set_expanded_width(M.DRAWER_W)
+        self._log_detail.hide()
+        content_lay.addWidget(self._log_detail)
+        root.addWidget(self._content_wrap, 1)
 
-        self._splitter.setStretchFactor(0, 0)
-        self._splitter.setStretchFactor(1, 1)
-        self._splitter.setStretchFactor(2, 0)
-        self._splitter.setSizes([M.LEFT_W, M.WINDOW_W - M.LEFT_W - M.RIGHT_W, M.RIGHT_W])
-        root.addWidget(self._splitter, 1)
-
-        # InfoBar 覆盖层：独立于 splitter 的普通 QWidget，避免被当成第 4 个窗格
+        # InfoBar 覆盖层：独立于内容区的普通 QWidget
         self._toast_host = QWidget(self)
         self._toast_host.setObjectName("debugToastHost")
         self._toast_host.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -288,6 +261,14 @@ class DebugConsoleWindow(QDialog):
         self._status_bar = self._build_statusbar()
         root.addWidget(self._status_bar)
 
+        # 信号接线
+        self._logs_view.entry_selected.connect(self._on_log_selected)
+        self._logs_view.count_changed.connect(lambda _: self._update_statusbar())
+        self._monitor_view.target_activated.connect(self._on_top5_target_activated)
+        self._monitor_view.category_selected.connect(self._on_category_selected)
+        self._monitor_view.manage_requested.connect(self._on_open_watch_manage)
+        self._cmd_ref.command_selected.connect(self._on_command_ref_selected)
+
         # 监视数据刷新防抖：日志涌入时只在静默后聚合一次
         self._monitor_debounce = QTimer(self)
         self._monitor_debounce.setSingleShot(True)
@@ -297,122 +278,161 @@ class DebugConsoleWindow(QDialog):
     def _build_titlebar(self) -> QWidget:
         try:
             from components.resources.icon_loader import common_icon_path
-            dbg_icon_path = common_icon_path("wrench.svg")
+            dbg_icon_path = common_icon_path("terminal.svg")
         except Exception:
             dbg_icon_path = ""
         self._title_bar = TitleBar(self, "调试台", "", icon_path=dbg_icon_path)
-        self._btn_debug_menu = QPushButton("调试  ▾")
+        self._title_bar._icon_label.setPixmap(
+            icon("terminal.svg", 22, "accent_blue").pixmap(22, 22))
+        menu = self._title_bar.get_menu_section()
+
+        title_lbl = QLabel("调试台")
+        title_lbl.setObjectName("debugTitleText")
+        title_lbl.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
+        menu.addWidget(title_lbl)
+
+        # 调试▾ 菜单（QToolButton + RightToLeft：文字在左、SVG 箭头在右）
+        self._btn_debug_menu = QToolButton()
+        self._btn_debug_menu.setText("调试")
         self._btn_debug_menu.setObjectName("debugTitleMenuBtn")
         self._btn_debug_menu.setCursor(Qt.PointingHandCursor)
-        self._btn_debug_menu.setFixedHeight(24)
+        self._btn_debug_menu.setFixedHeight(30)
+        self._btn_debug_menu.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._btn_debug_menu.setLayoutDirection(Qt.RightToLeft)
+        self._btn_debug_menu.setIcon(icon("chevron_down.svg", 14, "subtext"))
         self._debug_menu = QMenu(self)
         self._debug_menu.setObjectName("debugMonitorMenu")
         self._setup_debug_menu()
         self._btn_debug_menu.clicked.connect(self._on_show_debug_menu)
-        self._title_bar.get_menu_section().addWidget(self._btn_debug_menu)
+        menu.addWidget(self._btn_debug_menu)
 
-        # CONSOLE 小标
-        console_lbl = QLabel("CONSOLE")
-        console_lbl.setObjectName("debugConsoleTag")
-        console_lbl.setFont(QFont("Consolas", 8, QFont.Bold))
-        self._title_bar.get_menu_section().addWidget(console_lbl)
+        # 会话▾ 菜单
+        self._btn_session_menu = QToolButton()
+        self._btn_session_menu.setText("会话")
+        self._btn_session_menu.setObjectName("debugTitleMenuBtn")
+        self._btn_session_menu.setCursor(Qt.PointingHandCursor)
+        self._btn_session_menu.setFixedHeight(30)
+        self._btn_session_menu.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._btn_session_menu.setLayoutDirection(Qt.RightToLeft)
+        self._btn_session_menu.setIcon(icon("chevron_down.svg", 14, "subtext"))
+        self._session_menu = QMenu(self)
+        self._session_menu.setObjectName("debugMonitorMenu")
+        self._setup_session_menu()
+        self._btn_session_menu.clicked.connect(self._on_show_session_menu)
+        menu.addWidget(self._btn_session_menu)
+
+        # 主题切换按钮（右侧）
+        self._btn_theme = QPushButton()
+        self._btn_theme.setObjectName("debugTitleThemeBtn")
+        self._btn_theme.setCursor(Qt.PointingHandCursor)
+        self._btn_theme.setFixedSize(36, 30)
+        self._btn_theme.setToolTip("切换深浅主题")
+        self._btn_theme.clicked.connect(self._on_toggle_theme)
+        self._title_bar.get_right_section().addWidget(self._btn_theme)
         return self._title_bar
-
-    def _build_tabbar(self) -> QWidget:
-        bar = QWidget()
-        bar.setObjectName("debugTabBar")
-        bar.setFixedHeight(M.TAB_H)
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(12, 5, 12, 5)
-        lay.setSpacing(6)
-
-        self._tab_buttons: list[_TabButton] = []
-        prefixes = ["▤", "≡", "+", ">"]
-        for i, name in enumerate(_TAB_NAMES):
-            btn = _TabButton(f"{prefixes[i]}  {name}")
-            btn.clicked.connect(lambda _=False, idx=i: self._switch_tab(idx))
-            lay.addWidget(btn)
-            self._tab_buttons.append(btn)
-        self._tab_buttons[0].setChecked(True)
-
-        lay.addStretch()
-        hint = QLabel("Ctrl+1 / 2 / 3 / 4  切换")
-        hint.setObjectName("debugMutedHint")
-        hint.setFont(QFont("Consolas", 8))
-        lay.addWidget(hint)
-        return bar
 
     def _build_toolbar(self) -> QWidget:
         bar = QWidget()
-        bar.setObjectName("debugToolbar")
+        bar.setObjectName("debugPrimaryToolbar")
         bar.setFixedHeight(M.TOOLBAR_H)
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(12, 12, 12, 12)
+        self._toolbar_lay = lay
+        lay.setContentsMargins(12, 0, 12, 0)
         lay.setSpacing(8)
+
+        # 主视图切换：组内 4px 间距，与工具栏其它控件保持 8px
+        self._nav_buttons: list[QPushButton] = []
+        nav_group = QWidget()
+        nav_group.setObjectName("debugViewNav")
+        nav_lay = QHBoxLayout(nav_group)
+        nav_lay.setContentsMargins(0, 0, 0, 0)
+        nav_lay.setSpacing(4)
+        for i, (name, svg) in enumerate(zip(_VIEW_NAMES, _VIEW_ICONS)):
+            btn = QPushButton(name)
+            btn.setObjectName("debugNavBtn")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(M.NAV_BTN_H)
+            btn.setIcon(icon(svg, 16, "accent_blue" if i == 0 else "subtext"))
+            btn.clicked.connect(lambda _=False, idx=i: self._switch_view(idx))
+            nav_lay.addWidget(btn)
+            self._nav_buttons.append(btn)
+        self._nav_buttons[0].setChecked(True)
+        lay.addWidget(nav_group)
+
+        lay.addStretch(1)
+
+        # 搜索框
+        self._search = QLineEdit()
+        self._search.setObjectName("debugToolbarSearch")
+        self._search.setPlaceholderText("搜索日志/命令")
+        self._search.setToolTip("搜索日志 / 目标 / 命令（Ctrl+F）")
+        self._search.setClearButtonEnabled(True)
+        self._search.setFixedHeight(M.SEARCH_H)
+        self._search.setMinimumWidth(140)
+        self._search.setMaximumWidth(M.SEARCH_W)
+        self._search.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._search_action = self._search.addAction(
+            icon("search.svg", 16, "muted"), QLineEdit.LeadingPosition)
+        self._search.textChanged.connect(self._on_search_text)
+        self._search.installEventFilter(self)
+        lay.addWidget(self._search, 3)
+
+        # 级别筛选（胶囊）
+        self._btn_level = QPushButton("全部级别")
+        self._btn_level.setObjectName("debugLevelPill")
+        self._btn_level.setCursor(Qt.PointingHandCursor)
+        self._btn_level.setFixedHeight(M.LEVEL_SELECT_H)
+        self._btn_level.setIcon(icon("filter.svg", 16, "subtext"))
+        self._btn_level.clicked.connect(
+            lambda: self._show_panel("level", self._btn_level))
+        lay.addWidget(self._btn_level)
 
         # 清空
         self._btn_clear = QPushButton("清空")
-        self._btn_clear.setObjectName("debugToolIconBtn")
+        self._btn_clear.setObjectName("debugToolBtn")
         self._btn_clear.setCursor(Qt.PointingHandCursor)
-        self._btn_clear.setIcon(icon("debug_clear.svg", 14))
+        self._btn_clear.setIcon(icon("debug_clear.svg", 16, "subtext"))
         self._btn_clear.setFixedHeight(M.TOOL_BTN_H)
         self._btn_clear.clicked.connect(self._on_clear)
         lay.addWidget(self._btn_clear)
 
         # 暂停（可切换）
         self._btn_pause = QPushButton("暂停")
-        self._btn_pause.setObjectName("debugToolIconBtn")
+        self._btn_pause.setObjectName("debugToolBtn")
         self._btn_pause.setCheckable(True)
         self._btn_pause.setCursor(Qt.PointingHandCursor)
-        self._btn_pause.setIcon(icon("debug_pause.svg", 14))
+        self._btn_pause.setIcon(icon("debug_pause.svg", 16, "subtext"))
         self._btn_pause.setFixedHeight(M.TOOL_BTN_H)
         self._btn_pause.toggled.connect(self._on_toggle_pause)
         lay.addWidget(self._btn_pause)
 
-        lay.addSpacing(4)
-        # 自动滚动开关（Fluent SwitchButton，文字由控件自带）
-        self._toggle_auto = SwitchButton()
-        self._toggle_auto.setOnText("自动滚动")
-        self._toggle_auto.setOffText("自动滚动")
-        self._toggle_auto.setChecked(True)
-        self._toggle_auto.checkedChanged.connect(self._on_auto_scroll)
+        # 自动滚动开关（原型 42×24）
+        self._auto_label = QLabel("自动滚动")
+        self._auto_label.setObjectName("debugToolText")
+        self._auto_label.setFont(QFont("Microsoft YaHei", 10))
+        lay.addSpacing(2)
+        lay.addWidget(self._auto_label)
+        self._toggle_auto = StarToggle(True)
+        self._toggle_auto.toggled.connect(self._on_auto_scroll)
         lay.addWidget(self._toggle_auto)
-
-        lay.addSpacing(8)
-        # 级别下拉（胶囊）
-        self._btn_level = QPushButton("全部级别  ▾")
-        self._btn_level.setObjectName("debugLevelPill")
-        self._btn_level.setCursor(Qt.PointingHandCursor)
-        self._btn_level.setFixedHeight(M.LEVEL_SELECT_H)
-        self._btn_level.clicked.connect(
-            lambda: self._show_panel("level", self._btn_level))
-        lay.addWidget(self._btn_level)
-
-        # 搜索框（占剩余）
-        self._search = QLineEdit()
-        self._search.setObjectName("debugToolbarSearch")
-        self._search.setPlaceholderText("搜索日志 / 目标 / 调用...")
-        self._search.setClearButtonEnabled(True)
-        self._search.setFixedHeight(M.SEARCH_H)
-        self._search.textChanged.connect(self._on_search_text)
-        self._search.installEventFilter(self)
-        lay.addWidget(self._search, 1)
 
         # 导出
         self._btn_export = QPushButton("导出")
-        self._btn_export.setObjectName("debugToolIconBtn")
+        self._btn_export.setObjectName("debugToolBtn")
         self._btn_export.setCursor(Qt.PointingHandCursor)
-        self._btn_export.setIcon(icon("export.svg", 14))
+        self._btn_export.setIcon(icon("export.svg", 16, "subtext"))
         self._btn_export.setFixedHeight(M.TOOL_BTN_H)
         self._btn_export.clicked.connect(self._on_open_export)
         lay.addWidget(self._btn_export)
 
-        # 配置
-        self._btn_config = QPushButton("配置")
+        # 配置（图标按钮）
+        self._btn_config = QPushButton()
         self._btn_config.setObjectName("debugToolIconBtn")
         self._btn_config.setCursor(Qt.PointingHandCursor)
-        self._btn_config.setIcon(icon("debug_config.svg", 14))
-        self._btn_config.setFixedHeight(M.TOOL_BTN_H)
+        self._btn_config.setIcon(icon("debug_config.svg", 16, "subtext"))
+        self._btn_config.setFixedSize(M.ICON_BTN_W, M.TOOL_BTN_H)
+        self._btn_config.setToolTip("配置")
         self._btn_config.clicked.connect(self._on_open_config)
         lay.addWidget(self._btn_config)
 
@@ -420,61 +440,73 @@ class DebugConsoleWindow(QDialog):
 
     def _build_command_bar(self) -> QWidget:
         bar = QWidget()
+        self._cmd_bar = bar
         bar.setObjectName("debugCmdBar")
+        bar.setFixedHeight(M.COMMAND_H)
         lay = QVBoxLayout(bar)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # ★ 执行中进度条（STATE 20）：浮在命令栏上沿的细条
-        from PyQt5.QtWidgets import QProgressBar
+        # ★ 执行中进度条：覆盖在命令坞上沿，不占布局高度
         self._cmd_progress = QProgressBar(bar)
         self._cmd_progress.setObjectName("debugCmdProgress")
         self._cmd_progress.setFixedHeight(3)
         self._cmd_progress.setTextVisible(False)
         self._cmd_progress.setRange(0, 0)  # 不确定进度
         self._cmd_progress.setVisible(False)
-        lay.addWidget(self._cmd_progress)
+        self._cmd_progress.raise_()
+        bar.installEventFilter(self)
 
         inner = QWidget()
         inner.setObjectName("debugCmdBarInner")
-        lay.addWidget(inner)
-        bar.setFixedHeight(M.COMMAND_H)
+        lay.addWidget(inner, 1)
         lay2 = QHBoxLayout(inner)
-        lay2.setContentsMargins(12, 14, 12, 14)
+        self._cmd_inner_lay = lay2
+        lay2.setContentsMargins(14, 13, 14, 13)
         lay2.setSpacing(8)
 
-        prompt = QLabel(">_")
-        prompt.setObjectName("debugPrompt")
-        prompt.setFont(QFont("Consolas", 12, QFont.Bold))
-        lay2.addWidget(prompt)
-
+        # 历史
         self._btn_history = QPushButton("历史")
-        self._btn_history.setObjectName("debugGhostBtn")
+        self._btn_history.setObjectName("debugDockBtn")
         self._btn_history.setCursor(Qt.PointingHandCursor)
-        self._btn_history.setIcon(icon("debug_history.svg", 13))
+        self._btn_history.setIcon(icon("debug_history.svg", 16, "subtext"))
         self._btn_history.setFixedHeight(M.CMD_BTN_H)
+        self._btn_history.setFixedWidth(M.HISTORY_BTN_W)
         self._btn_history.clicked.connect(self._on_open_history)
         lay2.addWidget(self._btn_history)
 
+        # 输入框容器
+        self._cmd_input_wrap = QFrame()
+        self._cmd_input_wrap.setObjectName("debugCmdInputWrap")
+        self._cmd_input_wrap.setAttribute(Qt.WA_StyledBackground, True)
+        self._cmd_input_wrap.setFixedHeight(M.CMD_INPUT_H)
+        wl = QHBoxLayout(self._cmd_input_wrap)
+        wl.setContentsMargins(12, 0, 12, 0)
+        wl.setSpacing(9)
+        term_icon = QLabel()
+        term_icon.setObjectName("debugCmdInputIcon")
+        term_icon.setPixmap(icon("terminal.svg", 16, "accent_blue").pixmap(16, 16))
+        wl.addWidget(term_icon)
         self._cmd_input = QLineEdit()
         self._cmd_input.setObjectName("debugConsoleInput")
         self._cmd_input.setPlaceholderText("输入命令，Tab 补全 · @ 工具 · ↑↓ 历史")
-        self._cmd_input.setFont(QFont("Consolas", 10))
-        self._cmd_input.setFixedHeight(M.CMD_INPUT_H)
+        self._cmd_input.setFont(QFont("Consolas", 11))
         self._cmd_input.returnPressed.connect(self._on_execute_command)
         self._cmd_input.textChanged.connect(self._on_input_text_changed)
         self._cmd_input.installEventFilter(self)
-        lay2.addWidget(self._cmd_input, 1)
+        wl.addWidget(self._cmd_input, 1)
+        lay2.addWidget(self._cmd_input_wrap, 1)
 
         self._suggest_popup = SuggestPopup(self, self._cmd_input)
         self._suggest_popup._main_window = self._main_window
 
+        # 执行
         self._btn_execute = QPushButton("执行")
         self._btn_execute.setObjectName("debugExecuteBtn")
         self._btn_execute.setCursor(Qt.PointingHandCursor)
-        self._btn_execute.setIcon(icon("debug_play.svg", 12))
+        self._btn_execute.setIcon(icon("debug_play.svg", 16, "white"))
         self._btn_execute.setFixedHeight(M.CMD_BTN_H)
-        self._btn_execute.setMinimumWidth(84)
+        self._btn_execute.setFixedWidth(M.EXECUTE_BTN_W)
         self._btn_execute.clicked.connect(self._on_execute_clicked)
         lay2.addWidget(self._btn_execute)
 
@@ -485,36 +517,42 @@ class DebugConsoleWindow(QDialog):
         bar.setObjectName("debugStatusBar")
         bar.setFixedHeight(M.STATUS_H)
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(12, 0, 12, 0)
+        lay.setContentsMargins(14, 0, 14, 0)
         lay.setSpacing(14)
 
         self._status_dot = StatusDot("accent_green", 6)
-        lay.addWidget(self._status_dot)
+        run_item = QWidget()
+        run_item.setObjectName("debugStatusItem")
+        run_lay = QHBoxLayout(run_item)
+        run_lay.setContentsMargins(0, 0, 0, 0)
+        run_lay.setSpacing(6)
+        run_lay.addWidget(self._status_dot)
         self._status_run = QLabel("调试运行中")
         self._status_run.setObjectName("debugStatusLbl")
-        self._status_run.setFont(QFont("Microsoft YaHei", 9))
-        lay.addWidget(self._status_run)
+        self._status_run.setFont(QFont("Microsoft YaHei", 10))
+        run_lay.addWidget(self._status_run)
+        lay.addWidget(run_item)
 
         self._status_count = QLabel("共 0 条日志")
         self._status_count.setObjectName("debugStatusLbl")
-        self._status_count.setFont(QFont("Microsoft YaHei", 9))
+        self._status_count.setFont(QFont("Microsoft YaHei", 10))
         lay.addWidget(self._status_count)
 
         self._status_monitor = QLabel("监视 0 项")
         self._status_monitor.setObjectName("debugStatusLbl")
-        self._status_monitor.setFont(QFont("Microsoft YaHei", 9))
+        self._status_monitor.setFont(QFont("Microsoft YaHei", 10))
         lay.addWidget(self._status_monitor)
 
         lay.addStretch()
 
         self._status_saved = QLabel("")
         self._status_saved.setObjectName("debugStatusAccent")
-        self._status_saved.setFont(QFont("Microsoft YaHei", 9))
+        self._status_saved.setFont(QFont("Microsoft YaHei", 10))
         lay.addWidget(self._status_saved)
 
         self._status_path = QLabel("")
         self._status_path.setObjectName("debugStatusPath")
-        self._status_path.setFont(QFont("Consolas", 8))
+        self._status_path.setFont(QFont("Consolas", 10))
         lay.addWidget(self._status_path)
 
         return bar
@@ -543,6 +581,22 @@ class DebugConsoleWindow(QDialog):
             self._debug_menu.addAction(action)
             self._monitor_actions[mtype] = action
 
+    def _setup_session_menu(self):
+        self._session_menu.clear()
+        self._session_menu.setFont(QFont("Microsoft YaHei", 10))
+        act_cfg = QAction("会话配置管理...", self._session_menu)
+        act_cfg.triggered.connect(self._on_open_session_panel)
+        self._session_menu.addAction(act_cfg)
+        act_export = QAction("导出会话...", self._session_menu)
+        act_export.triggered.connect(self._on_export_session)
+        self._session_menu.addAction(act_export)
+        self._session_menu.addSeparator()
+        self._act_auto_save = QAction("自动保存", self._session_menu)
+        self._act_auto_save.setCheckable(True)
+        self._act_auto_save.setChecked(True)
+        self._act_auto_save.toggled.connect(self._on_auto_save_toggled)
+        self._session_menu.addAction(self._act_auto_save)
+
     # ═══════════════════════════════════════════════════
     #  样式
     # ═══════════════════════════════════════════════════
@@ -567,7 +621,7 @@ class DebugConsoleWindow(QDialog):
 
     def _load_style(self):
         refresh()
-        # 同步 Fluent 主题，使 InfoBar 跟随项目明暗模式与强调色
+        # 同步 Fluent 主题，使 InfoBar / SwitchButton 跟随项目明暗模式与强调色
         try:
             from workers.shell.settings.fluent.theme_bridge import apply_theme
             apply_theme()
@@ -578,16 +632,45 @@ class DebugConsoleWindow(QDialog):
             self.setStyleSheet(qss)
             self._sync_corners()
         # 图标在主题切换后需重取
-        self._btn_clear.setIcon(icon("debug_clear.svg", 14))
-        self._btn_pause.setIcon(icon("debug_pause.svg", 14))
-        self._btn_export.setIcon(icon("export.svg", 14))
-        self._btn_config.setIcon(icon("debug_config.svg", 14))
-        self._btn_history.setIcon(icon("debug_history.svg", 13))
+        self._title_bar._icon_label.setPixmap(
+            icon("terminal.svg", 22, "accent_blue").pixmap(22, 22))
+        self._btn_clear.setIcon(icon("debug_clear.svg", 16, "subtext"))
+        self._btn_pause.setIcon(icon(
+            "debug_play.svg" if self._paused else "debug_pause.svg", 16, "subtext"))
+        self._btn_export.setIcon(icon("export.svg", 16, "subtext"))
+        self._btn_config.setIcon(icon("debug_config.svg", 16, "subtext"))
+        self._btn_history.setIcon(icon("debug_history.svg", 16, "subtext"))
         self._btn_execute.setIcon(icon(
-            "cross.svg" if self._tool_runner.is_running() else "debug_play.svg", 12))
+            "cross.svg" if self._tool_runner.is_running() else "debug_play.svg",
+            16, "white"))
+        self._btn_level.setIcon(icon("filter.svg", 16, "subtext"))
+        self._btn_debug_menu.setIcon(icon("chevron_down.svg", 14, "subtext"))
+        self._btn_session_menu.setIcon(icon("chevron_down.svg", 14, "subtext"))
+        self._search_action.setIcon(icon("search.svg", 16, "muted"))
+        self._refresh_nav_icons()
+        self._update_theme_button()
+        try:
+            self._logs_view.refresh_theme()
+            self._cmd_output.refresh_theme()
+            self._monitor_view.refresh_theme()
+            self._cmd_ref.refresh()
+            self._log_detail.refresh_theme()
+            for p in self._panels.values():
+                if hasattr(p, "refresh_theme"):
+                    p.refresh_theme()
+        except Exception:
+            pass
         # 补全浮层是独立顶层窗口，不会继承主窗口 QSS，需单独重渲染
         if hasattr(self, "_suggest_popup"):
             self._suggest_popup.refresh_theme()
+
+    def _update_theme_button(self):
+        name = self._get_theme_name()
+        is_dark = "dark" in name.lower()
+        self._btn_theme.setIcon(icon(
+            "moon.svg" if is_dark else "sun.svg", 16, "subtext"))
+        self._btn_theme.setToolTip(
+            "切换深浅主题（当前：深色）" if is_dark else "切换深浅主题（当前：浅色）")
 
     def _sync_corners(self):
         """按最大化状态切换圆角：最大化时归零，避免四角漏出桌面。"""
@@ -600,137 +683,116 @@ class DebugConsoleWindow(QDialog):
         )
 
     # ═══════════════════════════════════════════════════
-    #  标签 / 栏切换
+    #  视图切换
     # ═══════════════════════════════════════════════════
 
-    def _switch_tab(self, idx: int):
-        self._current_tab = idx
+    def _refresh_nav_icons(self):
+        for i, (btn, svg) in enumerate(zip(self._nav_buttons, _VIEW_ICONS)):
+            btn.setIcon(icon(
+                svg, 16, "accent_blue" if i == self._current_view else "subtext"))
+
+    def _switch_view(self, idx: int):
+        idx = max(0, min(int(idx), len(_VIEW_NAMES) - 1))
+        self._current_view = idx
         self._stack.setCurrentIndex(idx)
-        for i, b in enumerate(self._tab_buttons):
+        for i, b in enumerate(self._nav_buttons):
             b.setChecked(i == idx)
+        self._refresh_nav_icons()
         if idx == 0:
-            # 右栏回到日志详情
-            cur = self._log_output._list.currentItem()
-            if cur is not None:
-                self._on_log_selected(cur.data(Qt.UserRole))
-            else:
-                self._log_detail.show_plain("日志详情", "选中一条日志查看详情")
+            self._hide_detail()
         elif idx == 1:
-            # 日志页：右栏显示文件信息，不占据调试页的日志详情
-            self._log_detail.show_plain(
-                "日志详情", "日志页实时尾随 .log 文件；点击「切换文件」选择其他日志")
+            cur = self._logs_view.current_entry()
+            if cur is not None:
+                self._show_detail_entry(cur)
+            else:
+                self._hide_detail()
         elif idx == 2:
             self._monitor_view.show_overview()
             self._refresh_monitor_data()
-            self._sync_monitor_detail()
+            self._hide_detail()
         elif idx == 3:
             self._cmd_ref.refresh()
-            self._log_detail.show_plain("命令参考", "点击任意命令查看说明与用法")
-        # 调试页专属按钮：日志页（文件视图）下置灰
-        debug_only = idx != 1
-        self._btn_clear.setEnabled(debug_only)
-        self._btn_level.setEnabled(debug_only)
-        self._btn_export.setEnabled(debug_only)
+            self._hide_detail()
+        self._update_toolbar_state()
+        self._on_search_text(self._search.text())
         self._update_statusbar()
 
-    def _on_category_selected(self, cat: str):
-        # 点击分类 → 切到「监视」标签并显示该类视图
-        if self._current_tab != 2:
-            self._switch_tab(2)
-        self._refresh_monitor_data()
-        self._monitor_view.show_category(cat)
-        label = MONITOR_LABELS.get(cat + "_watch", cat)
-        if cat == "ai":
-            snap = self._ai_collector.snapshot()
-            self._log_detail.show_plain(
-                "AI 调用详情",
-                f"调用 {snap['calls']} 次\n"
-                f"Token {snap['total_tokens']}（输入 {snap['prompt_tokens']} / 输出 {snap['completion_tokens']}）\n"
-                f"平均延迟 {snap['avg_duration_ms']:.0f}ms · 错误率 {snap['error_rate']}%\n"
-                f"按模型: {', '.join(snap['by_model'].keys()) or '暂无'}")
-        else:
-            agg = self._monitor_view.aggregate()
-            data = agg.get("categories", {}).get(cat, {})
-            n = len(data.get("targets", {}))
-            self._log_detail.show_plain(
-                f"{label}详情",
-                f"当前查看「{label}」类别，共 {n} 个目标，命中 {data.get('count', 0)} 次。\n"
-                f"点击左侧具体目标可查看最新值与耗时。")
+    # 兼容旧名
+    def _switch_tab(self, idx: int):
+        self._switch_view(idx)
 
-    def _on_target_selected(self, cat: str, name: str):
-        """左侧树点击目标：切到监视页 → 回到监视总览 → 展示详情。
+    def _update_toolbar_state(self):
+        # 日志页是 .log 文件日志流（不可清空），清空只在命令输出视图可用；
+        # 级别筛选对文件日志流同样生效，保持可用
+        self._btn_clear.setEnabled(self._current_view == 0)
+        self._btn_level.setEnabled(True)
 
-        先点分类再点子节点时，原本会停留在该分类专属页；这里显式切回
-        总览，让 Top 5 高亮与右侧详情同时可见。
-        """
-        # 先设选中，避免 show_overview() 里的首次逻辑自动选中 Top 1
-        self._monitor_view.select_target(cat, name)
-        if self._current_tab != 2:
-            self._switch_tab(2)
-        else:
-            self._monitor_view.show_overview()
-        self._refresh_monitor_data()
-        self._show_target_detail(cat, name)
+    # ═══════════════════════════════════════════════════
+    #  详情抽屉
+    # ═══════════════════════════════════════════════════
+
+    def _detail_width(self) -> int:
+        return M.DRAWER_W_COMPACT if self._compact else M.DRAWER_W
+
+    def _show_detail_entry(self, entry):
+        self._log_detail.set_expanded_width(self._detail_width())
+        self._log_detail.set_entry(entry)
+        self._log_detail.show()
+
+    def _hide_detail(self):
+        if hasattr(self, "_log_detail"):
+            self._log_detail.hide()
+
+    def _on_log_selected(self, entry):
+        if self._current_view != 1:
+            return
+        self._logs_view._foot_lbl.setText("已选择 1 条日志")
+        self._show_detail_entry(entry)
+
+    def _on_detail_collapsed(self, collapsed: bool):
+        pass
 
     def _on_top5_target_activated(self, cat: str, name: str):
-        """总览页 Top 5 点击 / 首次自动选中：只更新右栏，不切页。"""
+        """Top 5 点击：在右侧抽屉显示该目标详情。"""
         self._show_target_detail(cat, name)
 
-    def _sync_monitor_detail(self):
-        """按 Top 5 当前选中恢复右栏；无选中时显示引导提示。"""
-        sel = self._monitor_view.selected_target()
-        if sel:
-            self._show_target_detail(*sel)
-        else:
-            self._log_detail.show_plain(
-                "监视详情",
-                "点击左侧分类或目标查看该类别的最新值、命中次数与耗时")
-
     def _show_target_detail(self, cat: str, name: str):
-        """把目标统计（当前会话）+ 跨会话历史填入右栏详情。"""
         agg = self._monitor_view.aggregate()
         data = agg.get("categories", {}).get(cat, {}).get("targets", {}).get(name, {})
         history = self._watch_bus.history(cat, name, limit=8)
         summary = self._watch_bus.summary(cat, name)
+        self._log_detail.set_expanded_width(self._detail_width())
         self._log_detail.show_monitor(
             cat, name, data, history=history, summary=summary)
+        self._log_detail.show()
+
+    def _on_category_selected(self, cat: str):
+        """分类卡点击 → 切到监视视图并显示该类视图。"""
+        if self._current_view != 2:
+            self._switch_view(2)
+        self._refresh_monitor_data()
+        self._monitor_view.show_category(cat)
+        self._hide_detail()
 
     def _on_command_ref_selected(self, cmd: str, desc: str):
+        self._log_detail.set_expanded_width(self._detail_width())
         self._log_detail.show_plain(
             "命令详情", f"命令: {cmd}\n\n{desc or '无描述'}", [cmd])
-
-    def _on_log_selected(self, entry):
-        self._log_detail.set_entry(entry)
-
-    def _on_detail_collapsed(self, collapsed: bool):
-        sizes = self._splitter.sizes()
-        if collapsed:
-            self._splitter.setSizes([sizes[0], sizes[1] + sizes[2] - M.DETAIL_COLLAPSED_W,
-                                     M.DETAIL_COLLAPSED_W])
-        else:
-            self._splitter.setSizes([sizes[0], max(sizes[1] - M.RIGHT_W, 240), M.RIGHT_W])
+        self._log_detail.show()
 
     # ═══════════════════════════════════════════════════
     #  日志回调
     # ═══════════════════════════════════════════════════
 
     def _on_log_entry(self, entry: str):
-        se = self._log_mgr.structured_entries
-        structured = se[-1] if se else None
-        if self._paused:
-            self._pending.append(structured or LogEntry.from_raw(entry))
-            return
-        self._log_output.append_entry(entry, structured)
+        # 日志页已改为 .log 文件日志流（独立读取文件），内存日志不再单独成页；
+        # 这里只需更新状态栏计数并防抖刷新监视数据
         self._update_statusbar()
-        # 防抖刷新监视树/视图（避免每条日志都做全量聚合）
         if hasattr(self, "_monitor_debounce"):
             self._monitor_debounce.start()
 
     def _flush_pending(self):
-        pend = self._pending
         self._pending = []
-        for e in pend:
-            self._log_output.append_entry(e, e)
         self._update_statusbar()
 
     # ═══════════════════════════════════════════════════
@@ -738,36 +800,35 @@ class DebugConsoleWindow(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _on_clear(self):
-        if self._current_tab == 1:
-            return  # 日志页是文件视图，不可清空
-        self._log_output.clear()
-        self._log_mgr.info("日志显示区已清空")
+        if self._current_view == 0:
+            self._cmd_output.clear()
+            self._status_saved.setText("命令输出已清空")
+        elif self._current_view == 1:
+            # 日志页是 .log 文件日志流，不可清空（与改版前一致）
+            return
+        else:
+            self._status_saved.setText("当前视图无可清空内容")
+        self._update_statusbar()
 
     def _on_toggle_pause(self, checked: bool):
         self._paused = checked
-        self._btn_pause.setText("继续" if checked else "暂停")
+        self._btn_pause.setText(
+            "" if self._compact else ("继续" if checked else "暂停"))
         self._btn_pause.setIcon(
             icon("debug_play.svg" if checked else "debug_pause.svg", 14))
-        if self._current_tab == 1:
-            self._log_stream.set_paused(checked)
-        else:
-            self._log_output.set_paused(checked)
+        self._logs_view.set_paused(checked)
         if checked:
             self._log_mgr.info("日志刷新已暂停")
-            self._status_run.setText("已暂停")
+            self._status_run.setText("日志已暂停")
             self._status_dot.set_color("accent_yellow")
         else:
             self._log_mgr.info("日志刷新已恢复")
-            self._flush_pending()
             self._status_run.setText("调试运行中")
             self._status_dot.set_color("accent_green")
+        self._update_statusbar()
 
     def _on_auto_scroll(self, on: bool):
-        if self._current_tab == 1:
-            self._log_stream.set_auto_scroll(on)
-        else:
-            self._log_output.set_auto_scroll(on)
-        # ★ 自动滚动 toast（STATE 15）：复用顶部 toast
+        self._logs_view.set_auto_scroll(on)
         self._show_toast(
             f"自动滚动已{'开启' if on else '关闭'}",
             "新日志将自动滚动到底部" if on else "新日志不再自动滚动",
@@ -775,26 +836,49 @@ class DebugConsoleWindow(QDialog):
 
     def _on_search_text(self, text: str):
         kw = text.strip()
-        if self._current_tab == 1:
-            self._log_stream.set_search(kw)
-            self._status_saved.setText(f"日志流搜索 {kw}" if kw else "")
-        elif self._current_tab == 0:
-            n = self._log_output.set_search(kw)
-            if kw:
-                self._status_saved.setText(f"搜索 {kw} · {n} 处")
-            else:
-                self._status_saved.setText("")
+        view = self._current_view
+        if view == 0:
+            n = self._cmd_output.set_search(kw)
+            self._status_saved.setText(f"搜索 {kw} · {n} 块" if kw else "")
+        elif view == 1:
+            n = self._logs_view.set_search(kw)
+            self._status_saved.setText(f"搜索 {kw} · {n} 条" if kw else "")
+        elif view == 3:
+            self._cmd_ref.set_search(kw)
+            self._status_saved.setText(f"搜索 {kw}" if kw else "")
+        else:
+            self._status_saved.setText(f"搜索 {kw}" if kw else "")
 
     def _on_open_export(self):
         self._ensure_panels()
-        self._panels["export"].update_range(self._log_output.total_count())
+        self._panels["export"].update_range(len(self._log_mgr.structured_entries))
         self._show_panel("export", self._btn_export)
 
     def _on_open_config(self):
-        self._ensure_panels()
-        self._panels["session"].set_theme_name(self._get_theme_name())
-        self._panels["session"].refresh()
-        self._show_panel("session", self._btn_config)
+        menu = QMenu(self)
+        menu.setObjectName("debugMonitorMenu")
+        menu.setFont(QFont("Microsoft YaHei", 10))
+        act_theme = QAction("切换深浅主题", menu)
+        act_theme.triggered.connect(self._on_toggle_theme)
+        menu.addAction(act_theme)
+        act_auto = QAction("自动滚动", menu)
+        act_auto.setCheckable(True)
+        act_auto.setChecked(self._toggle_auto.isChecked())
+        act_auto.toggled.connect(self._toggle_auto.setChecked)
+        menu.addAction(act_auto)
+        act_keys = QAction("快捷键提示", menu)
+        act_keys.triggered.connect(lambda: self._show_toast(
+            "快捷键", "Tab 补全 · @ 工具 · ↑↓ 历史 · Ctrl+1~4 视图 · Ctrl+F 搜索"))
+        menu.addAction(act_keys)
+        menu.addSeparator()
+        act_session = QAction("会话配置管理...", menu)
+        act_session.triggered.connect(self._on_open_session_panel)
+        menu.addAction(act_session)
+        act_theme_panel = QAction("主题与外观...", menu)
+        act_theme_panel.triggered.connect(self._on_open_theme_panel)
+        menu.addAction(act_theme_panel)
+        menu.exec_(self._btn_config.mapToGlobal(
+            self._btn_config.rect().bottomLeft()))
 
     def _on_open_history(self):
         self._ensure_panels()
@@ -804,7 +888,52 @@ class DebugConsoleWindow(QDialog):
     def _on_open_watch_manage(self):
         self._ensure_panels()
         self._panels["watch"].refresh()
-        self._show_panel("watch", self._monitor_tree.add_button())
+        self._show_panel("watch", self._monitor_view.manage_button())
+
+    def _on_open_session_panel(self):
+        self._ensure_panels()
+        self._panels["session"].set_theme_name(self._get_theme_name())
+        self._panels["session"].refresh()
+        self._show_panel("session", self._btn_session_menu)
+
+    def _on_open_theme_panel(self):
+        self._ensure_panels()
+        self._panels["theme"].set_current(self._get_theme_name())
+        self._show_panel("theme", self._btn_config)
+
+    def _on_show_session_menu(self):
+        if hasattr(self, "_act_auto_save"):
+            self._act_auto_save.blockSignals(True)
+            self._act_auto_save.setChecked(bool(self._auto_save))
+            self._act_auto_save.blockSignals(False)
+        pos = self._btn_session_menu.mapToGlobal(
+            self._btn_session_menu.rect().bottomLeft())
+        self._session_menu.exec_(pos)
+
+    def _on_export_session(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "导出会话配置",
+            f"debug_session_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            "JSON 文件 (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self._collect_ui_state(), f,
+                          ensure_ascii=False, indent=2)
+            self._show_toast("会话已导出", os.path.basename(path))
+            self._log_mgr.info(f"会话配置已导出: {path}")
+        except Exception as e:
+            self._show_toast("导出失败", str(e), ok=False)
+
+    def _on_auto_save_toggled(self, checked: bool):
+        self._auto_save = bool(checked)
+        if "session" in self._panels:
+            try:
+                self._panels["session"]._toggle.setChecked(self._auto_save)
+            except Exception:
+                pass
+        self._log_mgr.info(f"会话自动保存: {'开启' if checked else '关闭'}")
 
     # ═══════════════════════════════════════════════════
     #  面板
@@ -813,23 +942,20 @@ class DebugConsoleWindow(QDialog):
     def _ensure_panels(self):
         if self._panels:
             return
-        self._panels["export"] = ExportPanel(self._log_mgr, self)
+        self._panels["export"] = ExportPanel(self._log_mgr, self._panel)
         self._panels["export"].exported.connect(self._on_export_done)
-        self._panels["session"] = SessionPanel(self._session_mgr, self)
+        self._panels["session"] = SessionPanel(self._session_mgr, self._panel)
         self._panels["session"].session_saved.connect(self._on_session_saved)
         self._panels["session"].session_restored.connect(self._on_session_restored)
         self._panels["session"].session_deleted.connect(self._on_session_deleted)
-        self._panels["theme"] = ThemePanel(self)
+        self._panels["session"].auto_save_changed.connect(self._on_auto_save_toggled)
+        self._panels["theme"] = ThemePanel(self._panel)
         self._panels["theme"].theme_selected.connect(self._on_theme_selected)
-        self._panels["history"] = CommandHistoryPanel(self)
+        self._panels["history"] = CommandHistoryPanel(self._panel)
         self._panels["history"].command_selected.connect(self._cmd_input.setText)
-        self._panels["level"] = LevelFilterPanel(self)
-        self._panels["level"].level_selected.connect(self._on_level_filter)
-        self._panels["search"] = SearchPanel(self)
-        self._panels["search"].search_changed.connect(self._on_search_panel)
-        self._panels["search"].next_clicked.connect(self._log_output.next_match)
-        self._panels["search"].prev_clicked.connect(self._log_output.prev_match)
-        self._panels["watch"] = WatchManagePanel(self._watch_registry, self)
+        self._panels["level"] = LevelFilterPanel(self._panel)
+        self._panels["level"].levels_changed.connect(self._on_levels_changed)
+        self._panels["watch"] = WatchManagePanel(self._watch_registry, self._panel)
         self._panels["watch"].rules_changed.connect(self._refresh_monitor_data)
 
     def _show_panel(self, name: str, anchor: QWidget):
@@ -844,34 +970,45 @@ class DebugConsoleWindow(QDialog):
             panel.hide()
             return
         panel.adjustSize()
-        # 命令栏按钮（历史/搜索）向上弹出，其余向下
+        # 命令坞按钮（历史）向上弹出，其余向下
         above = name in ("history",)
         panel.show_at(anchor, above=above)
         if name == "level":
-            counts = {0: self._log_output.total_count()}
-            for i, lvl in enumerate(["DEBUG", "INFO", "WARN", "ERROR"], 1):
-                counts[i] = len([e for e in self._log_output._all_entries
-                                 if e.level == lvl])
-            panel.set_counts(counts, self._log_level_index)
+            counts = self._logs_view.level_counts()
+            panel.set_counts(counts, self._level_filter)
         elif name == "theme":
             panel.set_current(self._get_theme_name())
 
-    def _on_level_filter(self, idx: int):
-        self._log_level_index = idx
-        self._btn_level.setText(
-            ["全部级别", "DEBUG", "INFO", "WARN", "ERROR"][idx] + "  ▾")
-        self._log_output.set_level_filter(idx)
-        if idx == 0:
+    def _on_levels_changed(self, levels: list):
+        lv = {str(x).upper() for x in (levels or []) if x}
+        self._level_filter = lv
+        self._logs_view.set_levels(lv)
+        self._update_level_button()
+        if not lv:
             self._status_saved.setText("")
+        elif len(lv) == 1:
+            self._status_saved.setText(f"已筛选 {next(iter(lv))}")
         else:
-            self._status_saved.setText(
-                f"已筛选 {['', 'DEBUG', 'INFO', 'WARN', 'ERROR'][idx]}")
+            self._status_saved.setText(f"已筛选 {len(lv)} 个级别")
+        self._update_statusbar()
 
-    def _on_search_panel(self, kw: str, case: bool):
-        self._search.setText(kw)
-        n = self._log_output.set_search(kw)
-        rows = [e.raw for e in self._log_output._all_entries if kw and kw in e.raw]
-        self._panels["search"].set_results(n, rows)
+    def _update_level_button(self):
+        lv = self._level_filter
+        if not lv:
+            label = "全部级别"
+        elif len(lv) == 1:
+            label = f"仅 {next(iter(lv))}"
+        else:
+            label = f"{len(lv)} 项级别"
+        self._btn_level.setText(label)
+
+    def _on_level_filter(self, idx: int):
+        """兼容旧接口：0=全部, 1=DEBUG, 2=INFO, 3=WARN, 4=ERROR。"""
+        levels = ["DEBUG", "INFO", "WARN", "ERROR"]
+        if idx <= 0 or idx > len(levels):
+            self._on_levels_changed([])
+        else:
+            self._on_levels_changed([levels[idx - 1]])
 
     def _on_export_done(self, path: str):
         self._log_mgr.info(f"结构化导出成功: {path}")
@@ -902,17 +1039,37 @@ class DebugConsoleWindow(QDialog):
             if self._main_window and hasattr(self._main_window, "_app_cfg"):
                 self._main_window._app_cfg.switch_theme(name)
             self._load_style()
-            self._panels["theme"].set_current(name)
+            if "theme" in self._panels:
+                self._panels["theme"].set_current(name)
             self._log_mgr.info(f"主题已切换: {name}")
         except Exception as e:
             self._log_mgr.error(f"切换主题失败: {e}")
 
+    def _on_toggle_theme(self):
+        cur = self._get_theme_name()
+        target = "notion_light" if "dark" in cur.lower() else "notion_dark"
+        themes_dir = os.path.join(get_resource_root(), "style", "themes")
+        if not os.path.isdir(os.path.join(themes_dir, target)):
+            # 回退：挑另一个存在的主题目录
+            try:
+                cands = [d for d in sorted(os.listdir(themes_dir))
+                         if os.path.isfile(os.path.join(themes_dir, d, "theme.json"))]
+            except Exception:
+                cands = []
+            others = [d for d in cands if d != cur]
+            if not others:
+                return
+            target = others[0]
+        if target == cur:
+            return
+        self._on_theme_selected(target)
+
     def _collect_ui_state(self) -> dict:
         return {
             "watch_rules": self._watch_registry.rules,
-            "level_index": self._log_level_index,
+            "level_filter": sorted(self._level_filter),
             "auto_scroll": self._toggle_auto.isChecked(),
-            "splitter_sizes": list(self._splitter.sizes()),
+            "view": self._current_view,
             "theme": self._get_theme_name(),
         }
 
@@ -921,12 +1078,14 @@ class DebugConsoleWindow(QDialog):
             self._watch_registry.remove_rule(r["id"])
         for r in state.get("watch_rules", []):
             self._watch_registry.add_rule(r.get("category", "variable"), r.get("name", ""))
-        if state.get("splitter_sizes"):
-            self._splitter.setSizes(state["splitter_sizes"])
         if "auto_scroll" in state:
             self._toggle_auto.setChecked(state["auto_scroll"])
-        if "level_index" in state:
+        if "level_filter" in state:
+            self._on_levels_changed(list(state.get("level_filter") or []))
+        elif "level_index" in state:
             self._on_level_filter(state["level_index"])
+        if "view" in state:
+            self._switch_view(int(state["view"]))
         self._refresh_monitor_data()
 
     # ═══════════════════════════════════════════════════
@@ -955,20 +1114,27 @@ class DebugConsoleWindow(QDialog):
         self._cmd_input.clear()
         self._cmd_handler.add_history(cmd_line)
         self._log_mgr.info(f"> {cmd_line}")
-        # ★ 执行中进度（STATE 20）：先显示再同步执行，保证至少可见 300ms
+        # 命令执行为主场景：执行时切到命令视图并创建命令块
+        if self._current_view != 0:
+            self._switch_view(0)
+        ts = datetime.now().strftime("%H:%M:%S")
+        self._active_cmd_block = self._cmd_output.add_command(cmd_line, ts)
         self._cmd_progress.setVisible(True)
         self._cmd_progress.setRange(0, 0)
         QApplication.processEvents()
         import time
         t0 = time.perf_counter()
         success = self._cmd_handler.execute(
-            cmd_line, log_fn=self._cmd_log_fn, mw=self._main_window)
+            cmd_line, log_fn=self._cmd_log_fn, mw=self._main_window,
+            structured_fn=self._on_structured_output)
         elapsed = (time.perf_counter() - t0) * 1000
         # 异步工具已接管进度条 / 按钮状态，由 finished 信号恢复
         if self._tool_runner.is_running():
             return
         QTimer.singleShot(max(300 - int(elapsed), 0),
                           lambda: self._cmd_progress.setVisible(False))
+        self._cmd_output.finish_command(self._active_cmd_block, bool(success), elapsed)
+        self._active_cmd_block = None
         # @ 指令的结果由 handler / runner 自己写入日志，不再重复 toast
         if is_tool_cmd:
             return
@@ -976,6 +1142,11 @@ class DebugConsoleWindow(QDialog):
             self._show_toast(f"{cmd_line} 执行完成", f"耗时 {elapsed:.0f}ms", ok=True)
         else:
             self._show_toast(f"{cmd_line} 执行失败", f"耗时 {elapsed:.0f}ms", ok=False)
+
+    def _on_structured_output(self, payload: dict):
+        """命令处理器投递的结构化结果（help / status / plugin list）。"""
+        if self._active_cmd_block is not None and payload:
+            self._cmd_output.set_structured(self._active_cmd_block, payload)
 
     def _cmd_log_fn(self, level: str, message: str):
         if message.startswith("[TOOL"):
@@ -991,10 +1162,12 @@ class DebugConsoleWindow(QDialog):
                 self._log_mgr.debug(message, source="TOOL", target=target)
             else:
                 self._log_mgr.info(message, source="TOOL", target=target)
+            if self._active_cmd_block is not None:
+                self._cmd_output.append_plain(self._active_cmd_block, lvl, message)
             return
 
         if level == "__CLEAR__":
-            self._log_output.clear()
+            self._cmd_output.clear()
         elif level == "__LEVEL__":
             lvl_map = {"DEBUG": 1, "INFO": 2, "WARN": 3, "ERROR": 4}
             self._on_level_filter(lvl_map.get(message.upper(), 0))
@@ -1010,6 +1183,11 @@ class DebugConsoleWindow(QDialog):
                 getattr(self._log_mgr, lvl.lower(), self._log_mgr.info)(message)
             else:
                 self._log_mgr.info(message)
+            if self._active_cmd_block is not None:
+                self._cmd_output.append_plain(
+                    self._active_cmd_block,
+                    lvl if lvl in ("WARN", "ERROR", "DEBUG") else "INFO",
+                    message)
 
     # ── tools 执行回调 ────────────────────────────────────────
 
@@ -1029,6 +1207,10 @@ class DebugConsoleWindow(QDialog):
     def _on_tool_started(self, name: str, cmdline: str):
         self._set_tool_busy(True)
         self._show_toast(f"已启动 @{name}", "输出将实时写入日志")
+        if self._active_cmd_block is not None:
+            self._cmd_output.append_plain(
+                self._active_cmd_block, "INFO",
+                f"[TOOL @{name}] 开始执行 · {cmdline}")
 
     def _on_tool_output(self, level: str, text: str, name: str):
         target = f"@{name}"
@@ -1039,38 +1221,49 @@ class DebugConsoleWindow(QDialog):
             self._log_mgr.warn(message, source="TOOL", target=target)
         else:
             self._log_mgr.info(message, source="TOOL", target=target)
+        if self._active_cmd_block is not None:
+            self._cmd_output.append_plain(self._active_cmd_block, level, message)
 
     def _on_tool_finished(self, name: str, code: int, elapsed_ms: int,
                           state: str):
         self._set_tool_busy(False)
         target = f"@{name}"
         if state == "ok":
-            self._log_mgr.info(
-                f"[TOOL {target}] 执行完成 · 退出码 {code} · {elapsed_ms}ms",
-                source="TOOL", target=target)
+            msg = f"[TOOL {target}] 执行完成 · 退出码 {code} · {elapsed_ms}ms"
+            self._log_mgr.info(msg, source="TOOL", target=target)
             self._show_toast(f"@{name} 执行完成", f"耗时 {elapsed_ms}ms", ok=True)
+            ok = True
         elif state == "timeout":
-            self._log_mgr.error(
-                f"[TOOL {target}] 执行超时，已自动终止 · {elapsed_ms}ms",
-                source="TOOL", target=target)
+            msg = f"[TOOL {target}] 执行超时，已自动终止 · {elapsed_ms}ms"
+            self._log_mgr.error(msg, source="TOOL", target=target)
             self._show_toast(f"@{name} 执行超时", "已自动终止", ok=False)
+            ok = False
         elif state == "cancelled":
-            self._log_mgr.warn(
-                f"[TOOL {target}] 已取消 · {elapsed_ms}ms",
-                source="TOOL", target=target)
+            msg = f"[TOOL {target}] 已取消 · {elapsed_ms}ms"
+            self._log_mgr.warn(msg, source="TOOL", target=target)
             self._show_toast(f"@{name} 已取消", "", ok=False)
+            ok = False
         else:
-            self._log_mgr.error(
-                f"[TOOL {target}] 执行失败 · 退出码 {code} · {elapsed_ms}ms",
-                source="TOOL", target=target)
+            msg = f"[TOOL {target}] 执行失败 · 退出码 {code} · {elapsed_ms}ms"
+            self._log_mgr.error(msg, source="TOOL", target=target)
             self._show_toast(f"@{name} 执行失败", f"退出码 {code}", ok=False)
+            ok = False
+        if self._active_cmd_block is not None:
+            lvl = "INFO" if ok else "ERROR"
+            self._cmd_output.append_plain(self._active_cmd_block, lvl, msg)
+            self._cmd_output.finish_command(
+                self._active_cmd_block, ok, float(elapsed_ms))
+            self._active_cmd_block = None
 
     def _on_tool_failed(self, message: str):
         # finished 信号随后会恢复按钮状态，这里只记录原因
         self._log_mgr.error(f"[TOOL] {message}", source="TOOL")
+        if self._active_cmd_block is not None:
+            self._cmd_output.append_plain(
+                self._active_cmd_block, "ERROR", f"[TOOL] {message}")
 
     def _set_tool_busy(self, busy: bool):
-        """切换命令栏的执行 / 取消态。"""
+        """切换命令坞的执行 / 取消态。"""
         self._cmd_progress.setVisible(busy)
         if busy:
             self._cmd_progress.setRange(0, 0)
@@ -1081,7 +1274,7 @@ class DebugConsoleWindow(QDialog):
             self._status_run.setText("工具运行中")
             self._status_dot.set_color("accent_yellow")
         else:
-            self._status_run.setText("已暂停" if self._paused else "调试运行中")
+            self._status_run.setText("日志已暂停" if self._paused else "调试运行中")
             self._status_dot.set_color(
                 "accent_yellow" if self._paused else "accent_green")
 
@@ -1135,10 +1328,10 @@ class DebugConsoleWindow(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _show_toast(self, title: str, sub: str = "", ok: bool = True):
-        """在日志区右上角显示 InfoBar，接口与旧 toast 保持一致。"""
+        """在内容区右上角显示 InfoBar，接口与旧 toast 保持一致。"""
         content = sub or ""
         try:
-            self._toast_host.setGeometry(self._splitter.geometry())
+            self._toast_host.setGeometry(self._content_wrap.geometry())
             factory = InfoBar.success if ok else InfoBar.error
             factory(
                 title, content,
@@ -1167,14 +1360,12 @@ class DebugConsoleWindow(QDialog):
     # ═══════════════════════════════════════════════════
 
     def _refresh_monitor_data(self) -> dict:
-        """刷新监视目标树 / 监视页 / 规则高亮。
+        """刷新监视页 / 规则高亮 / 状态栏。
 
-        数据源是主进程结构化事件镜像（DebugMonitorManager 投递队列时同步写入），
-        不再读没有写入方的 LogManager —— 这是面板长期为 0 的直接原因。
+        数据源是主进程结构化事件镜像（DebugMonitorManager 投递队列时同步写入）。
         """
         events = self._watch_bus.events()
         agg = self._watch_registry.aggregate(events=events)
-        self._monitor_tree.set_aggregate(agg)
         self._monitor_view.refresh(events=events)
         self._sync_rule_highlights()
         self._update_statusbar()
@@ -1187,7 +1378,7 @@ class DebugConsoleWindow(QDialog):
             if names == self._rule_hl_cache:
                 return
             self._rule_hl_cache = names
-            self._log_output.set_rule_highlights(sorted(names))
+            self._logs_view.set_rule_highlights(sorted(names))
         except Exception:
             pass
 
@@ -1195,22 +1386,25 @@ class DebugConsoleWindow(QDialog):
         self._refresh_monitor_data()
 
     def _update_statusbar(self):
-        if getattr(self, "_current_tab", 0) == 1:
+        if getattr(self, "_current_view", 0) == 1:
             n = self._log_stream._list.count()
             self._status_count.setText(f"日志流 {n} 行")
         else:
-            n = self._log_output.total_count()
+            n = len(self._log_mgr.structured_entries)
             self._status_count.setText(f"共 {n} 条日志")
         # 用监视页缓存的总数，避免每条日志都做全量聚合（性能）
         agg = self._monitor_view.aggregate() if hasattr(self, "_monitor_view") else {}
         total_targets = agg.get("totals", {}).get("targets", 0)
         self._status_monitor.setText(f"监视 {total_targets} 项")
-        if getattr(self, "_current_tab", 0) == 1:
+        if getattr(self, "_current_view", 0) == 1:
             log_path = self._log_stream._path
         else:
             log_path = self._log_mgr.log_path
         root = get_resource_root()
-        rel = os.path.relpath(log_path, root) if log_path else ""
+        try:
+            rel = os.path.relpath(log_path, root) if log_path else ""
+        except Exception:
+            rel = log_path or ""
         self._status_path.setText(rel)
 
     # ═══════════════════════════════════════════════════
@@ -1223,7 +1417,8 @@ class DebugConsoleWindow(QDialog):
             action.blockSignals(True)
             action.setChecked(self._monitor_mgr.is_monitor_enabled(mtype))
             action.blockSignals(False)
-        pos = self._btn_debug_menu.mapToGlobal(self._btn_debug_menu.rect().bottomLeft())
+        pos = self._btn_debug_menu.mapToGlobal(
+            self._btn_debug_menu.rect().bottomLeft())
         self._debug_menu.exec_(pos)
 
     def _on_open_debug_mode_dialog(self):
@@ -1247,6 +1442,54 @@ class DebugConsoleWindow(QDialog):
         self._refresh_monitor_data()
 
     # ═══════════════════════════════════════════════════
+    #  紧凑模式
+    # ═══════════════════════════════════════════════════
+
+    def _apply_compact(self, compact: bool):
+        compact = bool(compact)
+        if compact == self._compact:
+            return
+        self._compact = compact
+        # 原型紧凑规则：收窄导航/搜索/命令坞/抽屉，保留清空/暂停/导出文字
+        self._btn_clear.setText("清空")
+        self._btn_export.setText("导出")
+        self._btn_pause.setText("继续" if self._paused else "暂停")
+        self._auto_label.setVisible(not compact)
+        self._search.setMaximumWidth(
+            M.SEARCH_W_COMPACT if compact else M.SEARCH_W)
+        self._search.setMinimumWidth(110 if compact else 140)
+        self._search.setPlaceholderText(
+            "搜索日志" if compact else "搜索日志/命令")
+        self._toolbar_lay.setSpacing(6)
+        self._toolbar_lay.setContentsMargins(
+            9 if compact else 12, 0, 9 if compact else 12, 0)
+        self._btn_config.setFixedSize(34 if compact else M.ICON_BTN_W,
+                                     M.TOOL_BTN_H)
+        self._primary_toolbar = self.findChild(QWidget, "debugPrimaryToolbar")
+        if self._primary_toolbar is not None:
+            self._primary_toolbar.setFixedHeight(
+                M.TOOLBAR_H_COMPACT if compact else M.TOOLBAR_H)
+        # 状态栏：隐藏日志路径
+        self._status_path.setVisible(not compact)
+        # 命令坞
+        self._cmd_bar.setFixedHeight(
+            M.COMMAND_H_COMPACT if compact else M.COMMAND_H)
+        self._cmd_inner_lay.setContentsMargins(
+            12 if compact else 14, 11 if compact else 13,
+            12 if compact else 14, 11 if compact else 13)
+        self._btn_history.setFixedWidth(
+            M.HISTORY_BTN_W_COMPACT if compact else M.HISTORY_BTN_W)
+        self._btn_execute.setFixedWidth(
+            M.EXECUTE_BTN_W_COMPACT if compact else M.EXECUTE_BTN_W)
+        # 详情抽屉展开宽度
+        self._log_detail.set_expanded_width(
+            M.DRAWER_W_COMPACT if compact else M.DRAWER_W)
+        if hasattr(self._cmd_ref, "set_compact"):
+            self._cmd_ref.set_compact(compact)
+        if hasattr(self._monitor_view, "set_compact"):
+            self._monitor_view.set_compact(compact)
+
+    # ═══════════════════════════════════════════════════
     #  事件
     # ═══════════════════════════════════════════════════
 
@@ -1254,20 +1497,20 @@ class DebugConsoleWindow(QDialog):
         mods = event.modifiers()
         if mods == Qt.ControlModifier:
             if event.key() == Qt.Key_1:
-                self._switch_tab(0)
+                self._switch_view(0)
                 return
             if event.key() == Qt.Key_2:
-                self._switch_tab(1)
+                self._switch_view(1)
                 return
             if event.key() == Qt.Key_3:
-                self._switch_tab(2)
+                self._switch_view(2)
                 return
             if event.key() == Qt.Key_4:
-                self._switch_tab(3)
+                self._switch_view(3)
                 return
             if event.key() == Qt.Key_F:
-                self._ensure_panels()
-                self._show_panel("search", self._search)
+                self._search.setFocus()
+                self._search.selectAll()
                 return
             if event.key() == Qt.Key_L:
                 self._on_clear()
@@ -1295,28 +1538,42 @@ class DebugConsoleWindow(QDialog):
         super().keyPressEvent(event)
 
     def eventFilter(self, obj, event):
+        if obj is getattr(self, "_cmd_bar", None) and event.type() == QEvent.Resize:
+            progress = getattr(self, "_cmd_progress", None)
+            if progress is not None:
+                progress.setGeometry(0, 0, obj.width(), 3)
         # 注意：工具栏搜索框在命令栏之前构造，early event 时 _cmd_input 尚未存在
         cmd_input = getattr(self, "_cmd_input", None)
-        if cmd_input is not None and obj is cmd_input and event.type() == event.KeyPress:
-            key = event.key()
-            if self._suggest_popup.isVisible():
-                if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab,
-                           Qt.Key_Escape, Qt.Key_Right):
-                    self._suggest_popup.eventFilter(self._suggest_popup._list, event)
-                    return True
-                if key in (Qt.Key_Return, Qt.Key_Enter):
-                    return False
-            else:
-                if key == Qt.Key_Up:
-                    cmd = self._cmd_handler.history_up()
-                    if cmd is not None:
-                        self._cmd_input.setText(cmd)
-                    return True
-                if key == Qt.Key_Down:
-                    cmd = self._cmd_handler.history_down()
-                    if cmd is not None:
-                        self._cmd_input.setText(cmd)
-                    return True
+        if cmd_input is not None and obj is cmd_input:
+            if event.type() in (QEvent.FocusIn, QEvent.FocusOut):
+                wrap = getattr(self, "_cmd_input_wrap", None)
+                if wrap is not None:
+                    wrap.setProperty(
+                        "focused", "true" if event.type() == QEvent.FocusIn else "false")
+                    wrap.style().unpolish(wrap)
+                    wrap.style().polish(wrap)
+                return False
+            if event.type() == QEvent.KeyPress:
+                key = event.key()
+                if self._suggest_popup.isVisible():
+                    if key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab,
+                               Qt.Key_Escape, Qt.Key_Right):
+                        self._suggest_popup.eventFilter(
+                            self._suggest_popup._list, event)
+                        return True
+                    if key in (Qt.Key_Return, Qt.Key_Enter):
+                        return False
+                else:
+                    if key == Qt.Key_Up:
+                        cmd = self._cmd_handler.history_up()
+                        if cmd is not None:
+                            self._cmd_input.setText(cmd)
+                        return True
+                    if key == Qt.Key_Down:
+                        cmd = self._cmd_handler.history_down()
+                        if cmd is not None:
+                            self._cmd_input.setText(cmd)
+                        return True
         return super().eventFilter(obj, event)
 
     def mousePressEvent(self, event):
@@ -1370,10 +1627,13 @@ class DebugConsoleWindow(QDialog):
         for p in getattr(self, "_panels", {}).values():
             if p.isVisible():
                 p.hide()
-        # InfoBar 覆盖层跟随 splitter 几何
+        # InfoBar 覆盖层跟随内容区几何
         if hasattr(self, "_toast_host"):
-            self._toast_host.setGeometry(self._splitter.geometry())
+            self._toast_host.setGeometry(self._content_wrap.geometry())
             self._toast_host.raise_()
+        # 窄窗口折叠规则（<1200px 进入紧凑模式）
+        if hasattr(self, "_cmd_bar"):
+            self._apply_compact(self.width() < M.COMPACT_BREAKPOINT)
 
     def closeEvent(self, event):
         try:

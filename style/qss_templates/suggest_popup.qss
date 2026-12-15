@@ -1,34 +1,44 @@
 /* ============================================
-   Text editing suggestions popup — theme template
+   调试台命令补全浮层 — theme template
    ============================================ */
 
 #suggestPopup {
-    background-color: @surface@;
+    background-color: @overlay@;
     border: 1px solid @border@;
-    border-radius: 6px;
-    padding: 4px;
+    border-radius: 10px;
+}
+
+#suggestHead {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+#suggestHeadTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#suggestHeadHint {
+    color: @muted@;
+    background: transparent;
+}
+
+#suggestFoot {
+    background-color: @mantle@;
+    border-top: 1px solid @divider@;
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+}
+
+#suggestFootHint {
+    color: @muted@;
+    background: transparent;
 }
 
 #suggestList {
     background-color: transparent;
     border: none;
     outline: 0;
-}
-
-#suggestList::item {
-    background-color: transparent;
-    border: none;
-    border-radius: 4px;
-    padding: 6px 10px;
-    color: @text@;
-    font-size: 11pt;
-}
-
-#suggestList::item:hover {
-    background-color: @hover@;
-}
-
-#suggestList::item:selected {
-    background-color: @selected_bg@;
-    color: @accent_blue@;
 }

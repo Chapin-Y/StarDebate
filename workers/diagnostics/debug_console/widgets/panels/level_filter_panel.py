@@ -1,111 +1,171 @@
-"""日志级别筛选面板（锚定下拉）— LevelFilterPanel
+"""日志级别筛选面板（锚定下拉）— LevelFilterPanel（改版）
 
-参考设计稿 09-12：
-    标题「日志级别筛选」
-    四个级别行：色点 + 级别名 + 计数 + 条形占比
-    选中行高亮（单选，含「全部级别」）
+对齐 UI 改版设计稿（状态 07 级别筛选弹层）：
+    宽 284；标题「日志级别」+ 右侧「可多选」
+    全部级别（复选 + 计数）
+    分隔线
+    DEBUG / INFO / WARN / ERROR 四行（复选 + 级别徽章 + 计数）
+    底部：重置（幽灵按钮） / 应用（主按钮）
+
+选中结果通过 levels_changed(list[str]) 发出：空列表 = 全部级别。
 """
 
 from __future__ import annotations
 
 from PyQt5.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QWidget,
+    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCheckBox, QWidget, QFrame,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont, QPainter, QColor, QPainterPath
-from PyQt5.QtCore import QRectF
+from PyQt5.QtGui import QFont
 
-from components.theme.theme_colors import tc
-from ..debug_ui_kit import AnchorPanel, section_label, muted_label, hline, LEVEL_COLOR_KEY
+from ..debug_ui_kit import AnchorPanel, LevelBadge, panel_header, panel_footer
 
-_LEVELS = [("全部级别", "text"), ("DEBUG", "muted"), ("INFO", "accent_blue"),
-           ("WARN", "accent_yellow"), ("ERROR", "accent_red")]
-
-
-class _BarWidget(QWidget):
-    """细条形占比指示。"""
-
-    def __init__(self, ratio: float, color_key: str, parent=None):
-        super().__init__(parent)
-        self._ratio = max(0.0, min(1.0, ratio))
-        self._key = color_key
-        self.setFixedHeight(6)
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        bg = QPainterPath()
-        bg.addRoundedRect(QRectF(0, 0, self.width(), 6), 3, 3)
-        p.fillPath(bg, QColor(tc("overlay")))
-        if self._ratio > 0:
-            fg = QPainterPath()
-            fg.addRoundedRect(QRectF(0, 0, self.width() * self._ratio, 6), 3, 3)
-            p.fillPath(fg, QColor(tc(self._key)))
+_LEVELS = ["DEBUG", "INFO", "WARN", "ERROR"]
 
 
 class LevelFilterPanel(AnchorPanel):
-    """级别筛选面板。"""
+    """级别筛选面板（多选）。"""
 
-    level_selected = pyqtSignal(int)  # 0=全部,1=DEBUG,2=INFO,3=WARN,4=ERROR
+    levels_changed = pyqtSignal(list)   # 选中级别列表；空列表=全部
+    level_selected = pyqtSignal(int)    # 兼容旧接口（单选语义）
 
     def __init__(self, parent=None):
-        super().__init__(parent, width=260)
-        self._counts = {}
-        self._current = 0
-        self._rows: list[QPushButton] = []
+        super().__init__(parent, width=284)
+        self._counts: dict = {}
+        self._counts_raw: dict = {}
+        self._checks: dict[str, QCheckBox] = {}
+        self._badges: list[LevelBadge] = []
         self._setup()
 
     def _setup(self):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(6)
-        lay.addWidget(section_label("日志级别筛选", 11))
-        lay.addWidget(hline())
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
 
-        for idx, (name, key) in enumerate(_LEVELS):
-            btn = QPushButton()
-            btn.setObjectName("debugLevelRow")
-            btn.setCheckable(True)
-            btn.setChecked(idx == self._current)
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.setFixedHeight(34)
-            btn.clicked.connect(lambda _=False, i=idx: self._on_pick(i))
+        lay.addWidget(panel_header("日志级别", "可多选"))
 
-            row = QHBoxLayout(btn)
-            row.setContentsMargins(10, 2, 10, 2)
-            row.setSpacing(8)
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(6, 6, 6, 6)
+        bl.setSpacing(2)
 
-            dot = QLabel("●")
-            dot.setFont(QFont("Consolas", 9))
-            dot.setStyleSheet(
-                f"QLabel {{ color: {tc(key)}; background: transparent; }}")
-            row.addWidget(dot)
+        all_row = QWidget()
+        all_row.setObjectName("debugCheckRow")
+        arl = QHBoxLayout(all_row)
+        arl.setContentsMargins(10, 0, 10, 0)
+        arl.setSpacing(9)
+        self._check_all = QCheckBox("全部级别")
+        self._check_all.setObjectName("debugCheckBox")
+        self._check_all.setChecked(True)
+        self._check_all.setCursor(Qt.PointingHandCursor)
+        self._check_all.toggled.connect(self._on_all_toggled)
+        arl.addWidget(self._check_all, 1)
+        self._count_all = QLabel("0")
+        self._count_all.setObjectName("debugLvlCount")
+        self._count_all.setFont(QFont("Consolas", 10))
+        arl.addWidget(self._count_all)
+        all_row.setFixedHeight(38)
+        bl.addWidget(all_row)
 
-            nm = QLabel(name)
-            nm.setFont(QFont("Microsoft YaHei", 9))
-            row.addWidget(nm)
-            row.addStretch()
+        sep = QFrame()
+        sep.setObjectName("debugMenuSep")
+        sep.setFixedHeight(1)
+        bl.addSpacing(4)
+        bl.addWidget(sep)
+        bl.addSpacing(4)
 
+        for lvl in _LEVELS:
+            row = QWidget()
+            row.setObjectName("debugCheckRow")
+            row.setFixedHeight(38)
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(10, 0, 10, 0)
+            rl.setSpacing(9)
+            chk = QCheckBox()
+            chk.setObjectName("debugCheckBox")
+            chk.setChecked(True)
+            chk.setCursor(Qt.PointingHandCursor)
+            chk.setFixedWidth(18)
+            chk.toggled.connect(self._on_item_toggled)
+            self._checks[lvl] = chk
+            rl.addWidget(chk)
+            badge = LevelBadge(lvl)
+            self._badges.append(badge)
+            rl.addWidget(badge)
+            rl.addStretch()
             cnt = QLabel("0")
-            cnt.setObjectName(f"debugLvlCount{idx}")
-            cnt.setFont(QFont("Consolas", 9))
-            row.addWidget(cnt)
+            cnt.setObjectName("debugLvlCount")
+            cnt.setFont(QFont("Consolas", 10))
+            cnt.setFixedWidth(28)
+            cnt.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            rl.addWidget(cnt)
+            self._counts[lvl] = cnt
+            bl.addWidget(row)
+        lay.addWidget(body)
 
-            lay.addWidget(btn)
-            self._rows.append(btn)
-            self._counts[idx] = cnt
+        btn_reset = QPushButton("重置")
+        btn_reset.setObjectName("debugSubtleBtn")
+        btn_reset.setCursor(Qt.PointingHandCursor)
+        btn_reset.setFixedHeight(30)
+        btn_reset.clicked.connect(self._on_reset)
+        btn_apply = QPushButton("应用")
+        btn_apply.setObjectName("debugPrimaryBtn")
+        btn_apply.setCursor(Qt.PointingHandCursor)
+        btn_apply.setFixedHeight(30)
+        btn_apply.clicked.connect(self._on_apply)
+        lay.addWidget(panel_footer(btn_reset, btn_apply))
 
-        lay.addWidget(muted_label("点击级别仅显示该类日志"))
+    # ── 数据 ──────────────────────────────────────────────
 
-    def set_counts(self, counts: dict, current: int = 0):
-        """counts: {0: 全部数, 1: DEBUG 数, ...}"""
-        self._current = current
-        total = max(counts.get(0, 1), 1)
-        for idx in self._counts:
-            self._counts[idx].setText(str(counts.get(idx, 0)))
-        for idx, btn in enumerate(self._rows):
-            btn.setChecked(idx == current)
+    def set_counts(self, counts: dict, active_levels=None):
+        """counts: {0: 全部数, 1: DEBUG 数, ...}；active_levels: set/None(全部)。"""
+        self._counts_raw = dict(counts or {})
+        self._count_all.setText(str(self._counts_raw.get(0, 0)))
+        for i, lvl in enumerate(_LEVELS, 1):
+            self._counts[lvl].setText(str(self._counts_raw.get(i, 0)))
+        active = set(active_levels or [])
+        all_on = (not active) or active == set(_LEVELS)
+        self._check_all.blockSignals(True)
+        self._check_all.setChecked(all_on)
+        self._check_all.blockSignals(False)
+        for lvl, chk in self._checks.items():
+            chk.blockSignals(True)
+            chk.setChecked(all_on or lvl in active)
+            chk.blockSignals(False)
 
-    def _on_pick(self, idx: int):
+    def _on_all_toggled(self, checked: bool):
+        for chk in self._checks.values():
+            chk.blockSignals(True)
+            chk.setChecked(checked)
+            chk.blockSignals(False)
+
+    def _on_item_toggled(self, _checked: bool):
+        all_on = all(c.isChecked() for c in self._checks.values())
+        self._check_all.blockSignals(True)
+        self._check_all.setChecked(all_on)
+        self._check_all.blockSignals(False)
+
+    def _selected_levels(self) -> list[str]:
+        if self._check_all.isChecked() and all(
+                c.isChecked() for c in self._checks.values()):
+            return []
+        return [lvl for lvl in _LEVELS if self._checks[lvl].isChecked()]
+
+    def refresh_theme(self):
+        for badge in self._badges:
+            badge.set_level(badge._level)
+
+    def _on_reset(self):
+        self._check_all.setChecked(True)
+        self._on_all_toggled(True)
+
+    def _on_apply(self):
+        levels = self._selected_levels()
         self.hide()
-        self.level_selected.emit(idx)
+        self.levels_changed.emit(levels)
+        if not levels:
+            self.level_selected.emit(0)
+        elif len(levels) == 1:
+            self.level_selected.emit(_LEVELS.index(levels[0]) + 1)
+        else:
+            self.level_selected.emit(-1)

@@ -16,13 +16,15 @@ import os
 from datetime import datetime
 
 from PyQt5.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCheckBox,
+    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QCheckBox, QWidget,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
 from components.theme.theme_colors import tc
-from ..debug_ui_kit import AnchorPanel, section_label, muted_label, hline
+from ..debug_ui_kit import (
+    AnchorPanel, muted_label, hline, panel_header, panel_footer,
+)
 
 
 class ExportPanel(AnchorPanel):
@@ -38,11 +40,14 @@ class ExportPanel(AnchorPanel):
 
     def _setup(self):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(10)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(panel_header("结构化导出", "JSON / CSV"))
 
-        lay.addWidget(section_label("结构化导出", 12))
-        lay.addWidget(hline())
+        body = QWidget()
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(14, 12, 14, 12)
+        body_lay.setSpacing(10)
 
         # 格式
         fmt_row = QHBoxLayout()
@@ -55,19 +60,15 @@ class ExportPanel(AnchorPanel):
             b.setObjectName("debugSegBtn")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.setFixedHeight(24)
+            b.setFixedHeight(30)
             fmt_row.addWidget(b)
         self._btn_json.setChecked(True)
         self._btn_json.clicked.connect(lambda: self._set_fmt("JSON"))
         self._btn_csv.clicked.connect(lambda: self._set_fmt("CSV"))
-        lay.addLayout(fmt_row)
+        body_lay.addLayout(fmt_row)
 
         # 字段
-        field_row = QHBoxLayout()
-        field_row.setSpacing(8)
-        field_row.addWidget(muted_label("包含字段"))
-        field_row.addStretch()
-        lay.addLayout(field_row)
+        body_lay.addWidget(muted_label("包含字段"))
         chk_row = QHBoxLayout()
         chk_row.setSpacing(10)
         self._chks = {}
@@ -79,12 +80,13 @@ class ExportPanel(AnchorPanel):
             chk_row.addWidget(c)
             self._chks[name] = c
         chk_row.addStretch()
-        lay.addLayout(chk_row)
-        lay.addWidget(hline())
+        body_lay.addLayout(chk_row)
+        body_lay.addWidget(hline())
 
         # 范围
         self._range = muted_label("导出范围 · 当前筛选 · 0 条", mono=True)
-        lay.addWidget(self._range)
+        body_lay.addWidget(self._range)
+        lay.addWidget(body)
 
         # 导出按钮
         self._btn_export = QPushButton("导出 debug_YYYYMMDD.log")
@@ -92,7 +94,7 @@ class ExportPanel(AnchorPanel):
         self._btn_export.setCursor(Qt.PointingHandCursor)
         self._btn_export.setFixedHeight(34)
         self._btn_export.clicked.connect(self._on_export)
-        lay.addWidget(self._btn_export)
+        lay.addWidget(panel_footer(right=self._btn_export))
 
     def _set_fmt(self, fmt: str):
         self._fmt = fmt

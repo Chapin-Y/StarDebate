@@ -1,141 +1,259 @@
 /* ============================================
-   调试控制台 V2 — 布局（标签栏 / 三栏 / 各面板容器 / 详情）
+   调试台 UI 改版 — 布局样式（主工具栏 / 内容区 / 日志视图 / 详情抽屉 /
+   命令输出视图 / 监视总览 / 命令参考）
    ============================================ */
 
-/* ── 标题栏内元素 ── */
-#debugConsolePanel #debugConsoleTag {
-    color: @muted@;
-    background: transparent;
-    padding-left: 10px;
-}
-
-#debugConsolePanel #debugTitleMenuBtn {
-    background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    color: @text@;
-    font-size: 9pt;
-    padding: 2px 10px;
-}
-
-#debugConsolePanel #debugTitleMenuBtn:hover {
-    background-color: @overlay@;
-}
-
-/* ── 胶囊标签栏 ── */
-#debugConsolePanel #debugTabBar {
-    background-color: @base@;
+/* ── 主工具栏 ── */
+#debugConsolePanel #debugPrimaryToolbar {
+    background-color: @surface@;
     border-bottom: 1px solid @border@;
 }
 
-#debugConsolePanel #debugTabBtn {
+#debugConsolePanel #debugNavBtn {
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 7px;
     color: @subtext@;
-    font-size: 9pt;
-    padding: 0 14px;
+    font-size: 10pt;
+    padding: 0 11px;
 }
 
-#debugConsolePanel #debugTabBtn:hover {
-    background-color: @overlay@;
+#debugConsolePanel #debugNavBtn:hover {
+    background-color: @hover@;
     color: @text@;
 }
 
-#debugConsolePanel #debugTabBtn:checked {
+#debugConsolePanel #debugNavBtn:checked {
     background-color: @selected_bg@;
     border: 1px solid @accent_blue@;
     color: @accent_blue@;
 }
 
-/* ── 三栏 ── */
-#debugConsolePanel #debugMainSplitter::handle {
-    background-color: @border@;
-    width: 1px;
+#debugConsolePanel #debugToolbarSearch {
+    background-color: @overlay@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    padding: 2px 10px;
+    color: @text@;
+    font-size: 10pt;
 }
 
-#debugConsolePanel #debugMainSplitter::handle:hover {
-    background-color: @accent_blue@;
+#debugConsolePanel #debugToolbarSearch:focus {
+    border: 1px solid @accent_blue@;
 }
 
-#debugConsolePanel #debugMonitorTreePane,
-#debugConsolePanel #debugDetailPane {
-    background-color: @mantle@;
+#debugConsolePanel #debugToolText {
+    color: @subtext@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#debugConsolePanel #debugLevelPill {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    color: @subtext@;
+    font-size: 10pt;
+    padding: 0 6px;
+}
+
+#debugConsolePanel #debugLevelPill:hover {
+    background-color: @hover@;
+    color: @text@;
+}
+
+#debugConsolePanel #debugLevelPill:disabled {
+    color: @muted@;
+    border-color: @divider@;
+}
+
+#debugConsolePanel #debugToolBtn {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    color: @text@;
+    font-size: 10pt;
+    padding: 0 9px;
+}
+
+#debugConsolePanel #debugToolBtn:hover {
+    background-color: @hover@;
+}
+
+#debugConsolePanel #debugToolBtn:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+#debugConsolePanel #debugToolBtn:disabled {
+    color: @muted@;
+    border-color: @divider@;
+}
+
+#debugConsolePanel #debugToolIconBtn {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    padding: 0;
+}
+
+#debugConsolePanel #debugToolIconBtn:hover {
+    background-color: @hover@;
+}
+
+/* ── 内容区 / 视图栈 ── */
+#debugConsolePanel #debugContentArea {
+    background-color: @base@;
 }
 
 #debugConsolePanel #debugCenterStack {
     background-color: @base@;
 }
 
-/* ── 面板标题行（各栏通用） ── */
-#debugConsolePanel #debugPanelHeader {
+/* ── 视图标题行（各视图通用 50px）── */
+#debugConsolePanel #debugPaneHeader {
+    background-color: @surface@;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugPaneTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPaneIcon {
+    background: transparent;
+}
+
+#debugConsolePanel #debugCountBadge {
     background-color: @mantle@;
-    border-bottom: 1px solid @border@;
+    border: 1px solid @border@;
+    border-radius: 11px;
+    color: @subtext@;
+    padding: 0 7px;
 }
 
-#debugConsolePanel #debugPanelHeaderTitle {
-    color: @text@;
-    background: transparent;
+#debugConsolePanel #debugLivePill {
+    background-color: @surface@;
+    border: 1px solid @accent_green@;
+    border-radius: 12px;
 }
 
-#debugConsolePanel #debugPanelHeaderSub {
-    color: @muted@;
-    background: transparent;
+#debugConsolePanel #debugLivePill[paused="true"] {
+    border-color: @accent_yellow@;
 }
 
-/* ── 监视树 ── */
-#debugConsolePanel #debugMonitorTree {
-    background-color: transparent;
-    border: none;
-    outline: none;
-    color: @text@;
-}
-
-#debugConsolePanel #debugMonitorTree::item {
-    padding: 2px 4px;
-    border-radius: 4px;
-}
-
-#debugConsolePanel #debugMonitorTree::item:hover {
-    background-color: @overlay@;
-}
-
-#debugConsolePanel #debugMonitorTree::item:selected {
-    background-color: @selected_bg@;
-    color: @accent_blue@;
-}
-
-/* ── 日志列表 ── */
-#debugConsolePanel #debugLogList {
-    background-color: @base@;
-    border: none;
-    outline: none;
-}
-
-#debugConsolePanel #debugLogList::item {
-    border: none;
-}
-
-/* ── LIVE ── */
 #debugConsolePanel #debugLiveLbl {
     color: @accent_green@;
     background: transparent;
 }
 
-/* ── 空状态 ── */
-#debugConsolePanel #debugEmptyTitle {
+#debugConsolePanel #debugLiveLbl[paused="true"] {
+    color: @accent_yellow@;
+}
+
+#debugConsolePanel #debugSegBtn {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 6px;
     color: @subtext@;
+    font-size: 10pt;
+    padding: 0 10px;
+}
+
+#debugConsolePanel #debugSegBtn:hover {
+    background-color: @hover@;
+    color: @text@;
+}
+
+#debugConsolePanel #debugSegBtn:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+    color: @accent_blue@;
+}
+
+#debugConsolePanel #debugFileBtn {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    color: @subtext@;
+    font-size: 10pt;
+    padding: 0 9px;
+}
+
+#debugConsolePanel #debugFileBtn:hover {
+    border-color: @accent_blue@;
+    color: @text@;
+}
+
+/* ── 日志视图 ── */
+#debugConsolePanel #debugLogsView {
+    background-color: @surface@;
+}
+
+#debugConsolePanel #debugLogColumns {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugLogColLabel {
+    color: @muted@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+#debugConsolePanel #debugLogList,
+#debugConsolePanel #debugLogStreamList {
+    background-color: @surface@;
+    border: none;
+    outline: none;
+}
+
+#debugConsolePanel #debugLogList::item,
+#debugConsolePanel #debugLogStreamList::item {
+    border: none;
+}
+
+#debugConsolePanel #debugLogStream {
+    background-color: @surface@;
+}
+
+#debugConsolePanel #debugLogFileLbl {
+    color: @text@;
     background: transparent;
 }
 
-#debugConsolePanel #debugEmptySub {
+#debugConsolePanel #debugLogStatusLbl {
     color: @muted@;
     background: transparent;
 }
 
-/* ── 详情栏 ── */
-#debugConsolePanel #debugDetailBody {
-    background-color: transparent;
+#debugConsolePanel #debugLogFoot {
+    background-color: @mantle@;
+    border-top: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugLogFootLbl {
+    color: @muted@;
+    background: transparent;
+    font-size: 10pt;
+}
+
+/* ── 详情抽屉 ── */
+#debugConsolePanel #debugDetailPane {
+    background-color: @surface@;
+    border-left: 1px solid @border@;
+}
+
+#debugConsolePanel #debugDrawerHeader {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugDrawerTitle {
+    color: @text@;
+    background: transparent;
 }
 
 #debugConsolePanel #debugDetailScroll {
@@ -143,12 +261,21 @@
     border: none;
 }
 
-#debugConsolePanel #debugDetailLevel {
-    background: transparent;
+#debugConsolePanel #debugDetailBody {
+    background-color: transparent;
+}
+
+#debugConsolePanel #debugDetailFields {
+    background-color: transparent;
 }
 
 #debugConsolePanel #debugDetailFieldKey {
     color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugDetailSectionTitle {
+    color: @subtext@;
     background: transparent;
 }
 
@@ -157,87 +284,19 @@
     background: transparent;
 }
 
-#debugConsolePanel #debugDetailMsg {
-    color: @text@;
-    background-color: @surface@;
-    border-radius: 5px;
-    padding: 8px;
+#debugConsolePanel #debugDetailLevel {
+    background: transparent;
 }
 
-/* ── 调用上下文卡片 ── */
-#debugConsolePanel #debugContextCard {
-    background-color: @surface@;
+#debugConsolePanel #debugCodeBlock {
+    background-color: @code_bg@;
     border: 1px solid @border@;
-    border-radius: 5px;
-}
-
-#debugConsolePanel #debugContextNum {
-    color: @muted@;
-    background: transparent;
-}
-
-#debugConsolePanel #debugContextName {
-    color: @subtext@;
-    background: transparent;
-}
-
-/* ── 折叠条（32px 窄条：箭头 + 竖排文字）── */
-#debugConsolePanel #debugCollapsedBar {
-    background-color: transparent;
-    border: none;
-    border-left: 1px solid @border@;
-    color: @subtext@;
-    font-size: 9pt;
-    padding: 2px 0;
-    text-align: center;
-}
-
-#debugConsolePanel #debugCollapsedBar:hover {
-    color: @accent_blue@;
-}
-
-/* ── 日志流页 ── */
-#debugConsolePanel #debugLogStream {
-    background-color: @base@;
-}
-
-#debugConsolePanel #debugLogStreamFile {
+    border-radius: 7px;
+    padding: 11px;
     color: @text@;
-    background-color: transparent;
+    font-size: 10pt;
 }
 
-#debugConsolePanel #debugLogStreamStatus {
-    color: @subtext@;
-    background-color: transparent;
-}
-
-#debugConsolePanel #debugLogStreamList {
-    background-color: transparent;
-    border: none;
-}
-
-/* ── 监视页 / 命令参考页 ── */
-#debugConsolePanel #debugMonitoringView,
-#debugConsolePanel #debugCommandReference,
-#debugConsolePanel #debugAIDashboard {
-    background-color: @base@;
-}
-
-#debugConsolePanel #debugDashboardScroll,
-#debugConsolePanel #debugDashboardBody {
-    background-color: transparent;
-    border: none;
-}
-
-/* 监视总览滚动容器（viewport 必须单独声明，否则深色主题出现白块） */
-#debugConsolePanel #debugMonitorOverviewScroll,
-#debugConsolePanel #debugMonitorOverviewScroll > QWidget > QWidget,
-#debugConsolePanel #debugMonitorOverviewBody {
-    background-color: transparent;
-    border: none;
-}
-
-/* ── 监视详情：历史耗时提示行（仅 duration > 0 时显示）── */
 #debugConsolePanel #debugDurChip {
     background-color: @surface@;
     color: @accent_yellow@;
@@ -247,13 +306,11 @@
     padding: 3px 8px;
 }
 
-/* ── 监视详情：最近记录 ── */
 #debugConsolePanel #debugRecordsList {
     color: @subtext@;
     background: transparent;
 }
 
-/* ── 监视详情：调用上下文 chip（模块 / 函数 分色）── */
 #debugConsolePanel #debugContextChip {
     background-color: @surface@;
     border: 1px solid @border@;
@@ -274,4 +331,547 @@
 
 #debugConsolePanel #debugChipFunc {
     color: @accent_blue@;
+}
+
+#debugConsolePanel #debugContextCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 5px;
+}
+
+#debugConsolePanel #debugContextNum {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugContextName {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugCollapsedBar {
+    background-color: @mantle@;
+    border: none;
+    border-left: 1px solid @border@;
+    border-radius: 0px;
+    padding: 6px 0;
+}
+
+#debugConsolePanel #debugCollapsedBar:hover {
+    background-color: @hover@;
+}
+
+#debugConsolePanel #debugIconBtn {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    padding: 0;
+}
+
+#debugConsolePanel #debugIconBtn:hover {
+    background-color: @hover@;
+    color: @text@;
+}
+
+/* ── 命令输出视图 ── */
+#debugConsolePanel #debugCommandView {
+    background-color: @mantle@;
+}
+
+#debugConsolePanel #debugCmdOutputScroll,
+#debugConsolePanel #debugCmdOutputScroll > QWidget > QWidget,
+#debugConsolePanel #debugCmdOutputBody {
+    background-color: @mantle@;
+    border: none;
+}
+
+#debugConsolePanel #debugCmdEmpty {
+    background-color: @mantle@;
+}
+
+#debugConsolePanel #debugCmdBlock {
+    background: transparent;
+}
+
+#debugConsolePanel #debugCmdEchoPrompt {
+    color: @accent_blue@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugCmdEchoText {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugCmdEchoTime {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPlainLine {
+    background: transparent;
+}
+
+#debugConsolePanel #debugPlainText {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugStructuredCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 10px;
+}
+
+#debugConsolePanel #debugStructuredHead {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+#debugConsolePanel #debugStructuredTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugStructuredMeta {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugStructuredContent {
+    background: transparent;
+}
+
+#debugConsolePanel #debugStatusCellLabel {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugStatusCellValue {
+    background: transparent;
+}
+
+#debugConsolePanel #debugStatusCellSub {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugHelpCat {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugHelpCmd {
+    color: @accent_blue@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugHelpArgs {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugHelpDesc {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugFallbackToggle {
+    background-color: @mantle@;
+    border: none;
+    border-top: 1px solid @divider@;
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+    color: @subtext@;
+    font-size: 10pt;
+    text-align: left;
+    padding: 0 13px;
+}
+
+#debugConsolePanel #debugFallbackToggle:hover {
+    color: @text@;
+}
+
+#debugConsolePanel #debugFallbackText {
+    background-color: @code_bg@;
+    border: none;
+    border-top: 1px solid @divider@;
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+    padding: 13px 15px;
+    color: @text@;
+    font-size: 11pt;
+}
+
+#debugConsolePanel #debugResultPill {
+    background-color: @surface@;
+    border: 1px solid @accent_green@;
+    border-radius: 13px;
+}
+
+#debugConsolePanel #debugResultPill[ok="false"] {
+    border-color: @accent_red@;
+}
+
+#debugConsolePanel #debugResultLbl {
+    font-size: 10pt;
+    background: transparent;
+}
+
+/* ── 命令输出：属性驱动配色（跟随主题热切换）── */
+#debugConsolePanel #debugLineMark[level="INFO"] {
+    background-color: @accent_green@;
+    border: none;
+    border-radius: 2px;
+}
+
+#debugConsolePanel #debugLineMark[level="WARN"] {
+    background-color: @accent_yellow@;
+    border: none;
+    border-radius: 2px;
+}
+
+#debugConsolePanel #debugLineMark[level="ERROR"] {
+    background-color: @accent_red@;
+    border: none;
+    border-radius: 2px;
+}
+
+#debugConsolePanel #debugLineMark[level="DEBUG"] {
+    background-color: @muted@;
+    border: none;
+    border-radius: 2px;
+}
+
+#debugConsolePanel #debugStatusSep {
+    background-color: @divider@;
+    border: none;
+}
+
+#debugConsolePanel #debugStatusCellValue[colorKey="text"],
+#debugConsolePanel #debugAiStatValue[colorKey="text"] {
+    color: @text@;
+}
+
+#debugConsolePanel #debugStatusCellValue[colorKey="accent_blue"] {
+    color: @accent_blue@;
+}
+
+#debugConsolePanel #debugStatusCellValue[colorKey="accent_green"] {
+    color: @accent_green@;
+}
+
+#debugConsolePanel #debugStatusCellValue[colorKey="accent_yellow"] {
+    color: @accent_yellow@;
+}
+
+#debugConsolePanel #debugStatusCellValue[colorKey="accent_red"],
+#debugConsolePanel #debugAiStatValue[colorKey="accent_red"] {
+    color: @accent_red@;
+}
+
+#debugConsolePanel #debugStatusCellValue[colorKey="subtext"] {
+    color: @subtext@;
+}
+
+#debugConsolePanel #debugResultLbl[ok="true"] {
+    color: @accent_green@;
+}
+
+#debugConsolePanel #debugResultLbl[ok="false"] {
+    color: @accent_red@;
+}
+
+#debugConsolePanel #debugPluginTh {
+    color: @muted@;
+    background: transparent;
+    padding: 6px 0;
+}
+
+#debugConsolePanel #debugPluginName {
+    color: @text@;
+    background: transparent;
+    padding: 6px 0;
+}
+
+#debugConsolePanel #debugPluginVer {
+    color: @subtext@;
+    background: transparent;
+    padding: 6px 0;
+}
+
+#debugConsolePanel #debugPluginStatus {
+    background: transparent;
+    padding: 6px 0;
+}
+
+#debugConsolePanel #debugPluginStatus[enabled="true"] {
+    color: @accent_green@;
+}
+
+#debugConsolePanel #debugPluginStatus[enabled="false"] {
+    color: @muted@;
+}
+
+#debugConsolePanel #debugPluginEmpty {
+    color: @muted@;
+    background: transparent;
+    padding: 10px 0;
+}
+
+/* ── 监视视图 ── */
+#debugConsolePanel #debugMonitoringView,
+#debugConsolePanel #debugAIDashboard {
+    background-color: @base@;
+}
+
+#debugConsolePanel #debugMonitorStack {
+    background: transparent;
+}
+
+#debugConsolePanel #debugMonitorOverviewScroll,
+#debugConsolePanel #debugMonitorOverviewScroll > QWidget > QWidget,
+#debugConsolePanel #debugMonitorOverviewBody {
+    background-color: transparent;
+    border: none;
+}
+
+#debugConsolePanel #debugMonitorTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugMonitorSub {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugMonitorBackBar {
+    background-color: @surface@;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugCategoryCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 10px;
+    text-align: left;
+}
+
+#debugConsolePanel #debugCategoryCard:hover {
+    background-color: @hover@;
+    border-color: @accent_blue@;
+}
+
+#debugConsolePanel #debugCategoryIcon {
+    background: transparent;
+}
+
+#debugConsolePanel #debugCategoryCount {
+    color: @accent_blue@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugCategoryName {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPanelCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 10px;
+}
+
+#debugConsolePanel #debugPanelCardHead {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}
+
+#debugConsolePanel #debugPanelCardTitle {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPanelCardMeta {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugPanelCardBody {
+    background: transparent;
+}
+
+#debugConsolePanel #debugTopTh {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugTopRow {
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid @divider@;
+    text-align: left;
+    padding: 0;
+}
+
+#debugConsolePanel #debugTopRow:hover {
+    background-color: @hover@;
+}
+
+#debugConsolePanel #debugTopName {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugTopCat {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugTopCount {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugTopTime {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugTopEmpty {
+    color: @muted@;
+    background: transparent;
+}
+
+/* AI 摘要卡 */
+#debugConsolePanel #debugAiModel {
+    color: @text@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugAiSub {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugAiStat {
+    background-color: @mantle@;
+    border: 1px solid @divider@;
+    border-radius: 7px;
+}
+
+#debugConsolePanel #debugAiStatLabel {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugAiStatValue {
+    background: transparent;
+}
+
+/* ── 命令参考 ── */
+#debugConsolePanel #debugCommandReference {
+    background-color: @surface@;
+}
+
+#debugConsolePanel #debugRefSidebar {
+    background-color: @mantle@;
+    border-right: 1px solid @border@;
+}
+
+#debugConsolePanel #debugRefSideHead {
+    color: @muted@;
+    background: transparent;
+    padding-left: 8px;
+}
+
+#debugConsolePanel #debugRefCatBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    text-align: left;
+    padding: 0;
+}
+
+#debugConsolePanel #debugRefCatBtn:hover {
+    background-color: @hover@;
+}
+
+#debugConsolePanel #debugRefCatBtn:hover #debugRefCatName {
+    color: @text@;
+}
+
+#debugConsolePanel #debugRefCatBtn:checked {
+    background-color: @selected_bg@;
+    border-color: @accent_blue@;
+}
+
+#debugConsolePanel #debugRefCatBtn:checked #debugRefCatName {
+    color: @accent_blue@;
+}
+
+#debugConsolePanel #debugRefCatIcon {
+    background: transparent;
+}
+
+#debugConsolePanel #debugRefCatName {
+    color: @subtext@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugRefCatCount {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugRefTools {
+    background-color: @surface@;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugRefCount {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugRefHead {
+    background-color: @mantle@;
+    border-bottom: 1px solid @divider@;
+}
+
+#debugConsolePanel #debugRefTh {
+    color: @muted@;
+    background: transparent;
+}
+
+#debugConsolePanel #debugSearchInput {
+    background-color: @overlay@;
+    border: 1px solid @border@;
+    border-radius: 7px;
+    padding: 2px 10px;
+    color: @text@;
+    font-size: 11pt;
+}
+
+#debugConsolePanel #debugSearchInput:focus {
+    border-color: @accent_blue@;
+}
+
+#debugConsolePanel #debugCmdRefList {
+    background-color: @surface@;
+    border: none;
+    outline: none;
+    padding: 0;
+}
+
+/* ── 监视分类页 / 仪表盘滚动容器 ── */
+#debugConsolePanel #debugDashboardScroll,
+#debugConsolePanel #debugDashboardBody {
+    background-color: transparent;
+    border: none;
 }

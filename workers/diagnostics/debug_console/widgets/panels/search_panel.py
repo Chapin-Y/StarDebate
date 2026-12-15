@@ -11,14 +11,12 @@ from __future__ import annotations
 
 from PyQt5.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
-    QListWidget, QListWidgetItem,
+    QListWidget, QListWidgetItem, QWidget,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
-from qfluentwidgets import SwitchButton
-
-from ..debug_ui_kit import AnchorPanel, section_label, muted_label, hline
+from ..debug_ui_kit import AnchorPanel, muted_label, panel_header, StarToggle
 
 
 class SearchPanel(AnchorPanel):
@@ -34,29 +32,29 @@ class SearchPanel(AnchorPanel):
 
     def _setup(self):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(panel_header("搜索与过滤", "当前视图"))
 
-        lay.addWidget(section_label("搜索与过滤", 11))
-        lay.addWidget(hline())
+        body = QWidget()
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(14, 12, 14, 12)
+        body_lay.setSpacing(10)
 
         self._edit = QLineEdit()
         self._edit.setObjectName("debugSearchInput")
         self._edit.setPlaceholderText("搜索日志内容...")
         self._edit.setClearButtonEnabled(True)
         self._edit.textChanged.connect(self._emit_search)
-        lay.addWidget(self._edit)
+        body_lay.addWidget(self._edit)
 
         case_row = QHBoxLayout()
         case_row.addWidget(muted_label("大小写敏感"))
         case_row.addStretch()
-        self._case = SwitchButton()
-        self._case.setOnText("大小写敏感")
-        self._case.setOffText("大小写敏感")
-        self._case.setChecked(False)
-        self._case.checkedChanged.connect(lambda _: self._emit_search())
+        self._case = StarToggle(False)
+        self._case.toggled.connect(lambda _: self._emit_search())
         case_row.addWidget(self._case)
-        lay.addLayout(case_row)
+        body_lay.addLayout(case_row)
 
         nav_row = QHBoxLayout()
         nav_row.setSpacing(6)
@@ -66,29 +64,32 @@ class SearchPanel(AnchorPanel):
         btn_prev = QPushButton("上一条")
         btn_prev.setObjectName("debugGhostBtn")
         btn_prev.setCursor(Qt.PointingHandCursor)
+        btn_prev.setFixedHeight(30)
         btn_prev.clicked.connect(self.prev_clicked.emit)
         nav_row.addWidget(btn_prev)
         btn_next = QPushButton("下一条")
         btn_next.setObjectName("debugGhostBtn")
         btn_next.setCursor(Qt.PointingHandCursor)
+        btn_next.setFixedHeight(30)
         btn_next.clicked.connect(self.next_clicked.emit)
         nav_row.addWidget(btn_next)
-        lay.addLayout(nav_row)
+        body_lay.addLayout(nav_row)
 
-        lay.addWidget(muted_label("匹配结果"))
+        body_lay.addWidget(muted_label("匹配结果"))
         self._list = QListWidget()
         self._list.setObjectName("debugSearchResultList")
         self._list.setFixedHeight(160)
         self._list.itemClicked.connect(
             lambda it: self._emit_search())
-        lay.addWidget(self._list)
+        body_lay.addWidget(self._list)
+        lay.addWidget(body)
 
     def set_results(self, count: int, rows: list[str]):
         self._count.setText(f"{count} 处匹配")
         self._list.clear()
         for r in rows[:50]:
             it = QListWidgetItem(r)
-            it.setFont(QFont("Consolas", 8))
+            it.setFont(QFont("Consolas", 10))
             self._list.addItem(it)
 
     def _emit_search(self):

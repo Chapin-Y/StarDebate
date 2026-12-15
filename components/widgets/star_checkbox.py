@@ -339,7 +339,8 @@ class StarCheckBox(QWidget):
             self._text_label.setFont(self._external_font)
         else:
             font_size = max(10, int(self._checkbox_size * 0.7))
-            font = QFont("Microsoft YaHei", font_size)
+            font = QFont(QApplication.font())
+            font.setPointSize(font_size)
             self._text_label.setFont(font)
 
     def setFont(self, font: QFont):

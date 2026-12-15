@@ -768,7 +768,9 @@ class _BaseSpinBox(QWidget):
             size = max(10, self._font_size)
         else:
             size = max(10, int(self._spin_height * 0.33))
-        self._line_edit.setFont(QFont("Microsoft YaHei", size))
+        font = QFont(QApplication.font())
+        font.setPointSize(size)
+        self._line_edit.setFont(font)
 
     def setFontSize(self, size: int | None):
         """设置文字大小（None=自动，int=固定 ≥10px）。"""

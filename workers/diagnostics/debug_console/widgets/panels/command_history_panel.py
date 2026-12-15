@@ -5,11 +5,11 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QVBoxLayout, QListWidget, QListWidgetItem
+from PyQt5.QtWidgets import QVBoxLayout, QListWidget, QListWidgetItem, QLabel
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
-from ..debug_ui_kit import AnchorPanel, section_label, muted_label, hline
+from ..debug_ui_kit import AnchorPanel, muted_label, panel_header, panel_footer, icon
 
 
 class CommandHistoryPanel(AnchorPanel):
@@ -18,17 +18,17 @@ class CommandHistoryPanel(AnchorPanel):
     command_selected = pyqtSignal(str)
 
     def __init__(self, parent=None):
-        super().__init__(parent, width=380)
+        super().__init__(parent, width=320)
         self._setup()
 
     def _setup(self):
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
 
-        self._title = section_label("命令历史", 11)
-        lay.addWidget(self._title)
-        lay.addWidget(hline())
+        head = panel_header("命令历史", "↑↓ 选择")
+        self._title = head.findChild(QLabel, "debugPanelHeadTitle")
+        lay.addWidget(head)
 
         self._list = QListWidget()
         self._list.setObjectName("debugHistoryList")
@@ -36,14 +36,15 @@ class CommandHistoryPanel(AnchorPanel):
         self._list.itemClicked.connect(self._on_pick)
         lay.addWidget(self._list)
 
-        lay.addWidget(muted_label("点击历史命令回填到输入框"))
+        lay.addWidget(panel_footer(left=muted_label("点击历史命令回填到输入框")))
 
     def set_history(self, history: list[str]):
         self._list.clear()
         for cmd in reversed(history):
             item = QListWidgetItem(cmd)
             item.setData(Qt.UserRole, cmd)
-            item.setFont(QFont("Consolas", 9))
+            item.setFont(QFont("Consolas", 10))
+            item.setIcon(icon("command.svg", 16, "subtext"))
             self._list.addItem(item)
         self._title.setText(f"命令历史 · {len(history)} 条")
 

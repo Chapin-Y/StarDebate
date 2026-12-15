@@ -4,11 +4,20 @@
 可复用于: 启动加载、AI 调用、插件加载等异步操作场景。
 """
 import time
-from PyQt5.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QProgressBar, QLabel, QFrame
+from PyQt5.QtWidgets import (
+    QWidget, QHBoxLayout, QVBoxLayout, QProgressBar, QLabel, QFrame, QApplication,
+)
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont
 
 from components.theme.theme_colors import tc
+
+
+def _ui_font(point_size: int) -> QFont:
+    """跟随 QApplication 全局默认字体，仅覆盖字号。"""
+    font = QFont(QApplication.font())
+    font.setPointSize(point_size)
+    return font
 
 
 class TimeoutProgressLoader(QWidget):
@@ -65,7 +74,7 @@ class TimeoutProgressLoader(QWidget):
         if show_countdown:
             self._countdown_label = QLabel(f"0/{self._max_timeout}s")
             self._countdown_label.setObjectName("progressCountdown")
-            self._countdown_label.setFont(QFont("Microsoft YaHei", 9))
+            self._countdown_label.setFont(_ui_font(9))
             self._countdown_label.setFixedWidth(60)
             self._countdown_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             layout.addWidget(self._countdown_label)
@@ -233,7 +242,7 @@ class MultiProgressLoader(QFrame):
 
         overall_label = QLabel("加载进度:")
         overall_label.setObjectName("overallProgressLabel")
-        overall_label.setFont(QFont("Microsoft YaHei", 10))
+        overall_label.setFont(_ui_font(10))
         overall_row.addWidget(overall_label)
 
         self._overall_bar = QProgressBar()
@@ -246,7 +255,7 @@ class MultiProgressLoader(QFrame):
 
         self._overall_countdown = QLabel("0s")
         self._overall_countdown.setObjectName("overallCountdown")
-        self._overall_countdown.setFont(QFont("Microsoft YaHei", 9))
+        self._overall_countdown.setFont(_ui_font(9))
         self._overall_countdown.setFixedWidth(80)
         self._overall_countdown.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         overall_row.addWidget(self._overall_countdown)
@@ -284,7 +293,7 @@ class MultiProgressLoader(QFrame):
 
         label = QLabel(name)
         label.setObjectName("taskProgressName")
-        label.setFont(QFont("Microsoft YaHei", 10))
+        label.setFont(_ui_font(10))
         label.setFixedWidth(140)
         row.addWidget(label)
 
@@ -298,7 +307,7 @@ class MultiProgressLoader(QFrame):
 
         status_label = QLabel("等待中")
         status_label.setObjectName("taskProgressStatus")
-        status_label.setFont(QFont("Microsoft YaHei", 9))
+        status_label.setFont(_ui_font(9))
         status_label.setFixedWidth(70)
         status_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(status_label)

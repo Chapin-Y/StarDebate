@@ -160,6 +160,18 @@ class CommandHandler:
         self._tool_registry = None
         self._tool_runner = None
         self._confirm_tool_cb = None
+        # ── 结构化输出通道（由调试台窗口在 execute 时注入）──
+        self._structured_fn = None
+
+    def _emit_structured(self, payload: dict):
+        """向调试台命令输出视图投递结构化结果（help / status / plugin list）。"""
+        fn = getattr(self, "_structured_fn", None)
+        if fn is None:
+            return
+        try:
+            fn(payload)
+        except Exception:
+            pass
 
     def bind_tools(self, registry, runner, confirm_cb=None):
         """注入 tools 注册表、执行器与危险脚本确认回调。"""
@@ -281,14 +293,18 @@ class CommandHandler:
 
     def execute(self, cmd_line: str,
                 log_fn: Callable[[str, str], None],
-                mw=None) -> bool:
+                mw=None,
+                structured_fn: Callable[[dict], None] = None) -> bool:
         """解析并执行一条命令。
 
         沿命令树逐层匹配，最长的匹配路径为命令名，剩余部分为参数。
+        structured_fn: 可选，接收 help / status / plugin list 的结构化 payload。
         """
         cmd_line = cmd_line.strip()
         if not cmd_line:
             return True
+        if structured_fn is not None:
+            self._structured_fn = structured_fn
 
         # !! 重复上一条命令
         if cmd_line == "!!":
@@ -600,41 +616,95 @@ class CommandHandler:
         # 添加 tools 指令（@scan 始终可见）
         if self._tool_registry is not None:
             flat.extend(self._tool_registry.help_entries())
-        log_fn("INFO", "═══ 可用命令列表 ═══")
+        lines: list[str] = []
+
+        def _emit(msg: str):
+            log_fn("INFO", msg)
+            lines.append(msg)
+
+        categories: list[dict] = []
+        cat_map: dict[str, dict] = {}
+        _emit("═══ 可用命令列表 ═══")
         current_cat = ""
         for entry in sorted(flat, key=lambda x: (x.get("cat", ""), x["cmd"])):
-            if entry["cat"] != current_cat:
-                current_cat = entry["cat"]
-                log_fn("INFO", f"  ── {current_cat} ──")
+            cat = entry.get("cat", "未分类") or "未分类"
+            if cat != current_cat:
+                current_cat = cat
+                _emit(f"  ── {cat} ──")
             args_str = f" {entry['args']}" if entry.get("args") else ""
-            log_fn("INFO", f"  {entry['cmd']}{args_str}  —  {entry.get('desc', '')}")
-        log_fn("INFO", "═══ 共 {} 条命令 ═══".format(len(flat)))
+            _emit(f"  {entry['cmd']}{args_str}  —  {entry.get('desc', '')}")
+            group = cat_map.get(cat)
+            if group is None:
+                group = {"name": cat, "items": []}
+                cat_map[cat] = group
+                categories.append(group)
+            group["items"].append({
+                "cmd": entry["cmd"],
+                "args": entry.get("args", "") or "",
+                "desc": entry.get("desc", "") or "",
+            })
+        _emit("═══ 共 {} 条命令 ═══".format(len(flat)))
+        self._emit_structured({
+            "kind": "help",
+            "categories": categories,
+            "total": len(flat),
+            "text": "\n".join(lines),
+        })
 
     def _cmd_status(self, log_fn, mw):
-        log_fn("INFO", "═══ StarDebate 系统状态 ═══")
+        lines: list[str] = []
+
+        def _emit(msg: str):
+            log_fn("INFO", msg)
+            lines.append(msg)
+
+        cells: list[dict] = []
+        _emit("═══ StarDebate 系统状态 ═══")
+        ver = "未知"
         if mw and hasattr(mw, "_app_cfg"):
             try:
                 ver = mw._app_cfg.get_app_version()
-                log_fn("INFO", f"  版本: {ver}")
             except Exception:
-                log_fn("INFO", "  版本: 未知")
+                ver = "未知"
+        _emit(f"  版本: {ver}")
+        cells.append({"label": "版本", "value": str(ver), "sub": "当前版本",
+                      "color": "text"})
+        theme = "未知"
         if mw and hasattr(mw, "_app_cfg"):
             try:
                 theme = mw._app_cfg.get_theme_name()
-                log_fn("INFO", f"  主题: {theme}")
             except Exception:
-                log_fn("INFO", "  主题: 未知")
-        if mw:
-            log_fn("INFO", f"  当前项目: {getattr(mw, 'current_debate_path', '无') or '无'}")
+                theme = "未知"
+        _emit(f"  主题: {theme}")
+        cells.append({"label": "主题", "value": str(theme), "sub": "当前主题",
+                      "color": "accent_blue"})
+        proj = (getattr(mw, "current_debate_path", "") or "") if mw else ""
+        _emit(f"  当前项目: {proj or '无'}")
+        proj_name = os.path.basename(proj.rstrip("/\\")) if proj else "未打开"
+        cells.append({"label": "项目", "value": proj_name or "未打开",
+                      "sub": proj or "未打开项目", "color": "text"})
+        plugins_text, plugins_sub, plugins_color = "未知", "未知", "text"
         if mw and hasattr(mw, "_plugin_manager"):
             try:
-                plugins = mw._plugin_manager.get_enabled_plugins()
-                log_fn("INFO", f"  已安装插件: {len(plugins)} 个")
+                all_p = mw._plugin_manager.get_all_plugins()
+                en_p = mw._plugin_manager.get_enabled_plugins()
+                plugins_text = f"{len(en_p)}/{len(all_p)}"
+                plugins_sub = "已启用"
+                plugins_color = ("accent_green"
+                                 if len(en_p) == len(all_p) else "accent_yellow")
             except Exception:
-                log_fn("INFO", "  已安装插件: 未知")
-        else:
-            log_fn("INFO", "  已安装插件: 未知")
-        log_fn("INFO", "  API 连接: 未测试 (输入 api test 测试)")
+                pass
+        _emit(f"  已安装插件: {plugins_text}")
+        cells.append({"label": "插件", "value": plugins_text, "sub": plugins_sub,
+                      "color": plugins_color})
+        _emit("  API 连接: 未测试 (输入 api test 测试)")
+        cells.append({"label": "API", "value": "未测试",
+                      "sub": "输入 api test 测试", "color": "accent_yellow"})
+        self._emit_structured({
+            "kind": "status",
+            "cells": cells,
+            "text": "\n".join(lines),
+        })
 
     def _cmd_log_level(self, log_fn, args):
         levels = {"DEBUG": 0, "INFO": 1, "WARN": 2, "ERROR": 3}
@@ -725,17 +795,34 @@ class CommandHandler:
             log_fn("WARN", "无法访问配置管理器")
 
     def _cmd_plugin_list(self, log_fn, mw):
+        rows: list[dict] = []
+        lines: list[str] = []
+
+        def _emit(level: str, msg: str):
+            log_fn(level, msg)
+            lines.append(msg)
+
         if mw and hasattr(mw, "_plugin_manager"):
             try:
                 all_plugins = mw._plugin_manager.get_all_plugins()
-                log_fn("INFO", f"═══ 已安装插件 ({len(all_plugins)} 个) ═══")
+                _emit("INFO", f"═══ 已安装插件 ({len(all_plugins)} 个) ═══")
                 for p in all_plugins:
                     status = "● 启用" if p.enabled else "○ 禁用"
-                    log_fn("INFO", f"  {status}  {p.plugin_id} — {p.name} v{p.version}")
+                    _emit("INFO", f"  {status}  {p.plugin_id} — {p.name} v{p.version}")
+                    rows.append({
+                        "name": p.plugin_id,
+                        "version": f"v{p.version}",
+                        "enabled": bool(p.enabled),
+                    })
             except Exception as e:
-                log_fn("ERROR", f"获取插件列表失败: {e}")
+                _emit("ERROR", f"获取插件列表失败: {e}")
         else:
-            log_fn("WARN", "无法访问插件管理器")
+            _emit("WARN", "无法访问插件管理器")
+        self._emit_structured({
+            "kind": "plugin_list",
+            "rows": rows,
+            "text": "\n".join(lines),
+        })
 
     def _cmd_plugin_info(self, log_fn, mw, args):
         if not args:

@@ -140,7 +140,11 @@ class StarButton(QWidget):
         self._refresh_size()
 
     def _sync_label_font(self):
-        font = self._external_font if self._external_font else QFont("Microsoft YaHei", 12)
+        if self._external_font is not None:
+            font = self._external_font
+        else:
+            font = QFont(QApplication.font())
+            font.setPointSize(12)
         self._text_label.setFont(font)
         self._text_label.setWordWrap(self._text_vertical)
 

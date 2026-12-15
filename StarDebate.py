@@ -174,32 +174,13 @@ from star_debate_log import LogService
 # ── PyQt5 ────────────────────────────────────────────────────────────
 from PyQt5.QtWidgets import QApplication, QShortcut
 from PyQt5.QtCore import Qt, QCoreApplication
-from PyQt5.QtGui import QKeySequence, QFontDatabase, QIcon
+from PyQt5.QtGui import QKeySequence, QIcon
+
+from components.theme.app_font import apply_global_font
 
 # ── 更新器软重启检测 ────────────────────────────────────────────────
 from workers.platform.updater.update_utils import needs_restart, write_update_state, read_update_state
 from workers.platform.updater.update_utils import _MAX_RESTART_LOOP
-
-
-def _load_harmonyos_font():
-    """加载 HarmonyOS Sans SC 字体（注册到 QFontDatabase）。
-
-    与 QSS 中 font-family: "HarmonyOS Sans SC" 保持一致。
-    """
-    font_dir = os.path.join(get_resource_root(),
-                            "style", "font", "HarmonyOS_SansSC")
-    font_files = [
-        "HarmonyOS_SansSC_Regular.ttf",
-    ]
-    loaded = 0
-    for fn in font_files:
-        path = os.path.join(font_dir, fn)
-        if os.path.exists(path):
-            fid = QFontDatabase.addApplicationFont(path)
-            if fid >= 0:
-                loaded += 1
-    if loaded > 0:
-        print(f"[StarDebate] HarmonyOS Sans SC 字体已加载 ({loaded}/{len(font_files)})")
 
 
 def _apply_global_qss(app: QApplication):
@@ -552,8 +533,10 @@ def main_loop():
     #    就绪后才被调用，导致解压完成后的全部等待期桌面无任何反馈。
     #    字体须先加载：横幅标签的 font-family 指向 HarmonyOS Sans SC，
     #    字体未注册时 Qt 会回退到系统字体且事后不会自动重绘。
+    #    apply_global_font 同时把字体设为 QApplication 默认字体，
+    #    之后所有新顶层窗口/弹窗自动继承，无需各自设置 font-family。
     _apply_global_qss(app)
-    _load_harmonyos_font()
+    apply_global_font(app)
 
     banner = _create_startup_banner()
     if banner is not None:

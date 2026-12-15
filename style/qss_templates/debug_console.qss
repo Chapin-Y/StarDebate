@@ -1,23 +1,22 @@
 /* ============================================
-   调试控制台 V2 — 基础样式（窗口 / 通用控件 / 滚动条）
+   调试台 UI 改版 — 基础样式（窗口 / 标题栏 / 输入控件 / 菜单 / 滚动条）
    调试台是独立顶层窗口，主窗口样式不传播，须覆盖全部自建控件。
+   颜色只用 theme.json 的颜色占位符（深浅两套主题都有）。
    ============================================ */
 
 #debugConsolePanel {
     background-color: @base@;
     color: @text@;
     border: 1px solid @border@;
-    border-radius: 8px;
+    border-radius: 12px;
 }
 
-/* ── 圆角窗口 ──
-   #debugConsolePanel 现为窗口内部的面板容器（顶层窗口自身不绘制 QSS 背景）。
-   面板画圆角还不够：贴边的不透明容器（标题栏 / 底部状态栏 / 按钮栏）会把
-   自己的直角盖在面板四角上，因此它们必须带同角度圆角。
-   最大化时窗口铺满屏幕（圆角会漏出桌面），由 winMaximized 属性统一归零。 */
+/* ── 标题栏（共享 TitleBar，本窗口内覆盖为 surface 底 + 12px 上圆角）── */
 #debugConsolePanel #titleBar {
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
+    background-color: @surface@;
+    border-bottom: 1px solid @border@;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
 }
 
 #debugConsolePanel #titleBar[winMaximized="true"] {
@@ -42,31 +41,63 @@
     background-color: transparent;
 }
 
+/* ── 标题栏内元素 ── */
+#debugConsolePanel #debugTitleText {
+    color: @text@;
+    background: transparent;
+    padding-right: 8px;
+}
+
+#debugConsolePanel #debugTitleMenuBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: @subtext@;
+    font-size: 10pt;
+    padding: 0 9px;
+}
+
+#debugConsolePanel #debugTitleMenuBtn:hover {
+    background-color: @hover@;
+    border-color: @border@;
+    color: @text@;
+}
+
+#debugConsolePanel #debugTitleThemeBtn {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}
+
+#debugConsolePanel #debugTitleThemeBtn:hover {
+    background-color: @hover@;
+}
+
 /* ── 输入框 / 下拉 / 复选 ── */
 #debugConsolePanel QLineEdit,
-#debugConsolePanel #debugLineEdit,
-#debugConsolePanel #debugConsoleInput {
-    background-color: @surface@;
+#debugConsolePanel #debugLineEdit {
+    background-color: @overlay@;
     border: 1px solid @border@;
-    border-radius: 5px;
-    padding: 3px 9px;
+    border-radius: 7px;
+    padding: 3px 10px;
     color: @text@;
+    font-size: 11pt;
     selection-background-color: @selected_bg@;
 }
 
 #debugConsolePanel QLineEdit:focus,
-#debugConsolePanel #debugLineEdit:focus,
-#debugConsolePanel #debugConsoleInput:focus {
+#debugConsolePanel #debugLineEdit:focus {
     border: 1px solid @accent_blue@;
 }
 
 #debugConsolePanel QComboBox,
 #debugConsolePanel #debugComboBox {
-    background-color: @surface@;
+    background-color: @overlay@;
     border: 1px solid @border@;
-    border-radius: 5px;
+    border-radius: 6px;
     padding: 3px 9px;
     color: @text@;
+    font-size: 10pt;
 }
 
 #debugConsolePanel QComboBox:focus {
@@ -79,7 +110,7 @@
 }
 
 #debugConsolePanel QComboBox QAbstractItemView {
-    background-color: @surface@;
+    background-color: @overlay@;
     color: @text@;
     border: 1px solid @border@;
     selection-background-color: @selected_bg@;
@@ -88,18 +119,18 @@
 
 #debugConsolePanel QCheckBox,
 #debugConsolePanel #debugCheckBox {
-    color: @subtext@;
-    font-size: 9pt;
+    color: @text@;
+    font-size: 11pt;
     background: transparent;
-    spacing: 6px;
+    spacing: 8px;
 }
 
 #debugConsolePanel QCheckBox::indicator {
-    width: 13px;
-    height: 13px;
+    width: 16px;
+    height: 16px;
     border: 1px solid @border@;
-    border-radius: 3px;
-    background-color: @surface@;
+    border-radius: 4px;
+    background-color: @overlay@;
 }
 
 #debugConsolePanel QCheckBox::indicator:checked {
@@ -110,21 +141,21 @@
     image: url("@icon_dir@/check_mark.svg");
 }
 
-/* ── 标题栏「调试」下拉菜单 ──
+/* ── 标题栏下拉菜单（调试▾ / 会话▾ / 配置▾）──
    QMenu 是独立弹出窗口，`#debugConsolePanel QMenu` 之类的后代选择器
    不可靠，这里用无父前缀的 id 选择器保证命中。 */
 QMenu#debugMonitorMenu {
-    background-color: @surface@;
+    background-color: @overlay@;
     border: 1px solid @border@;
-    border-radius: 6px;
+    border-radius: 8px;
     padding: 4px;
 }
 
 QMenu#debugMonitorMenu::item {
     background: transparent;
     color: @text@;
-    padding: 6px 26px 6px 12px;
-    border-radius: 4px;
+    padding: 7px 26px 7px 12px;
+    border-radius: 6px;
 }
 
 QMenu#debugMonitorMenu::item:selected {
@@ -138,7 +169,7 @@ QMenu#debugMonitorMenu::item:disabled {
 
 QMenu#debugMonitorMenu::separator {
     height: 1px;
-    background-color: @border@;
+    background-color: @divider@;
     margin: 4px 8px;
 }
 

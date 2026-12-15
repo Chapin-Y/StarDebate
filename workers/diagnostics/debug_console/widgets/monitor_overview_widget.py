@@ -1,28 +1,32 @@
-"""监视页视图 — MonitoringView
+"""监视页视图 — MonitoringView（改版）
 
-参考设计稿：
-    - 默认「监视总览」：3 张指标卡（监视目标/目标类别/异常目标）+ 分类计数 + 提示
-    - 点击左侧分类后切到该类专属视图：标题 + 副标题 + 2 张指标卡 + 1 张详情卡 + 提示
+对齐 UI 改版设计稿（状态 05 监视总览）：
+    总览页：标题 + 副标题 + 右侧「监视管理」按钮
+            4 张指标卡（监视目标 / 异常目标 / 已启用规则 / AI 成功率）
+            5 张分类卡（变量 / 函数 / 插件 / API / AI）
+            下方双栏：Top 5 监视目标表格 + AI 仪表盘摘要卡
+    分类页：返回总览按钮 + 标题/副标题 + 2 指标卡 + 详情卡 + 提示（AI 分类为完整仪表盘）
 
 用 QStackedWidget 承载：page 0 = 总览，page 1..5 = 变量/函数/插件/API/AI。
 """
 
 from __future__ import annotations
 
+import time
+
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGridLayout, QScrollArea,
-    QFrame, QStackedWidget,
+    QFrame, QStackedWidget, QPushButton,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 
-from components.theme.theme_colors import tc
 from ..watch_rule_registry import WatchRuleRegistry, CATEGORY_LABELS
 from .debug_ui_kit import (
-    StatCard, CardFrame, section_label, muted_label, hline,
-    StatusDot, CATEGORY_ACCENT,
+    StatCard, CardFrame, section_label, muted_label,
+    group_icon, icon,
 )
-from .watch_top5_widget import WatchTop5Widget
+from .ai_summary_card import AISummaryCard
 
 _CATS = ["variable", "function", "plugin", "api", "ai"]
 
@@ -46,18 +50,19 @@ _HINTS = {
 class MonitoringView(QWidget):
     """监视页（总览 + 五类专属视图）。"""
 
-    # Top 5 点击：只更新右栏详情，中栏留在总览
     target_activated = pyqtSignal(str, str)        # (category, name)
-    # 首次进入总览时自动选中第 1 名，便于「打开即见详情」
-    auto_target_selected = pyqtSignal(str, str)    # (category, name)
+    auto_target_selected = pyqtSignal(str, str)    # 保留接口（改版后不再自动选中）
+    category_selected = pyqtSignal(str)            # 分类卡点击 → 窗口切视图并展开分类页
+    manage_requested = pyqtSignal()                # 监视管理按钮
 
     def __init__(self, registry: WatchRuleRegistry = None, log_mgr=None, parent=None):
         super().__init__(parent)
         self.setObjectName("debugMonitoringView")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._registry = registry or WatchRuleRegistry.instance()
         self._log_mgr = log_mgr
         self._agg = None
-        self._selected_target = None  # (category, name)，Top 5 高亮目标
+        self._selected_target = None
         self._setup_ui()
 
     def _setup_ui(self):
@@ -77,10 +82,16 @@ class MonitoringView(QWidget):
         self._cat_pages: dict[str, dict] = {}
         for cat in _CATS:
             if cat == "ai":
-                # AI 分类直接用仪表盘
                 from .ai_dashboard_widget import AIDashboardWidget
+                page = QWidget()
+                pl = QVBoxLayout(page)
+                pl.setContentsMargins(0, 0, 0, 0)
+                pl.setSpacing(0)
+                bar = self._build_back_bar("AI 监视", _SUBTITLES["ai"])
+                pl.addWidget(bar)
                 self._ai_dashboard = AIDashboardWidget()
-                self._stack.addWidget(self._ai_dashboard)
+                pl.addWidget(self._ai_dashboard, 1)
+                self._stack.addWidget(page)
                 self._cat_pages[cat] = {"dashboard": self._ai_dashboard}
                 continue
             page, refs = self._build_category_page(cat)
@@ -90,65 +101,156 @@ class MonitoringView(QWidget):
     # ── 总览 ──────────────────────────────────────────────
 
     def _build_overview(self) -> QWidget:
-        # 内容装入 QScrollArea：窗口缩小时不裁掉 Top 5 末行
         page = QWidget()
         page.setObjectName("debugMonitorOverviewBody")
         lay = QVBoxLayout(page)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(10)
+        lay.setContentsMargins(18, 18, 18, 18)
+        lay.setSpacing(14)
 
-        lay.addWidget(section_label("监视总览", 14))
-        lay.addWidget(muted_label("数据来源：WatchEventBus · 实时聚合", mono=True))
+        # 标题行 + 监视管理
+        heading = QHBoxLayout()
+        heading.setSpacing(16)
+        left = QVBoxLayout()
+        left.setSpacing(3)
+        title = QLabel("监视总览")
+        title.setObjectName("debugMonitorTitle")
+        title.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
+        left.addWidget(title)
+        sub = QLabel("五类目标、关键指标与异常排行；点击分类进入对应详情。")
+        sub.setObjectName("debugMonitorSub")
+        sub.setFont(QFont("Microsoft YaHei", 10))
+        left.addWidget(sub)
+        heading.addLayout(left, 1)
+        self._btn_manage = QPushButton("监视管理")
+        self._btn_manage.setObjectName("debugGhostBtn")
+        self._btn_manage.setCursor(Qt.PointingHandCursor)
+        self._btn_manage.setFixedHeight(30)
+        self._btn_manage.setIcon(icon("debug_config.svg", 16, "subtext"))
+        self._btn_manage.clicked.connect(self.manage_requested.emit)
+        heading.addWidget(self._btn_manage, 0, Qt.AlignTop)
+        lay.addLayout(heading)
 
-        # 三张指标卡：事件 / 目标 / 异常（口径由副标题写明，避免与分类行混淆）
+        # 4 张指标卡
         grid = QGridLayout()
-        grid.setSpacing(10)
-        self._ov_events = StatCard(
-            "命中事件", "accent_blue", "0", sub="全部分类的事件命中合计")
+        grid.setSpacing(12)
+        self._metric_grid = grid
         self._ov_targets = StatCard(
-            "活跃目标", "accent_green", "0", sub="去重后的目标总数")
+            "监视目标", "text", "0", sub="去重后的目标总数")
         self._ov_anom = StatCard(
-            "异常事件", "accent_red", "0", sub="失败与报错命中合计")
-        grid.addWidget(self._ov_events, 0, 0)
-        grid.addWidget(self._ov_targets, 0, 1)
-        grid.addWidget(self._ov_anom, 0, 2)
+            "异常目标", "accent_yellow", "0", sub="失败与报错命中合计")
+        self._ov_rules = StatCard(
+            "已启用规则", "text", "0", sub="当前启用的监视规则")
+        self._ov_ai = StatCard(
+            "AI 成功率", "accent_blue", "—", sub="暂无调用记录")
+        for i, card in enumerate(
+                (self._ov_targets, self._ov_anom, self._ov_rules, self._ov_ai)):
+            grid.addWidget(card, 0, i)
+            grid.setColumnStretch(i, 1)
         lay.addLayout(grid)
 
-        # 分类分布：左列目标数（去重）/ 右列事件命中次数
-        cnt_card = CardFrame()
-        cl = QVBoxLayout(cnt_card)
-        cl.setContentsMargins(14, 12, 14, 12)
-        cl.setSpacing(6)
-        cl.addWidget(section_label("分类分布", 10))
-        cl.addWidget(muted_label(
-            "左列 = 目标数（去重） · 右列 = 事件命中次数", mono=True))
-        self._ov_cat_labels: dict[str, QLabel] = {}
-        for cat, label in CATEGORY_LABELS.items():
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            row.addWidget(StatusDot(CATEGORY_ACCENT.get(cat, "muted"), 7))
-            k = QLabel(label)
-            k.setObjectName("debugDetailFieldKey")
-            k.setFont(QFont("Microsoft YaHei", 9))
-            row.addWidget(k)
-            row.addStretch()
-            v = QLabel("0 目标 / 0 次")
-            v.setObjectName("debugCatCount")
-            v.setFont(QFont("Consolas", 9))
-            v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            row.addWidget(v)
-            cl.addLayout(row)
-            self._ov_cat_labels[cat] = v
-        lay.addWidget(cnt_card)
+        # 5 张分类卡
+        cat_row = QHBoxLayout()
+        cat_row.setSpacing(10)
+        self._category_row = cat_row
+        self._cat_cards: dict[str, dict] = {}
+        for cat in _CATS:
+            btn = QPushButton()
+            btn.setObjectName("debugCategoryCard")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(88)
+            btn.setMinimumWidth(100)
+            vl = QVBoxLayout(btn)
+            vl.setContentsMargins(12, 12, 12, 12)
+            vl.setSpacing(4)
+            top = QHBoxLayout()
+            top.setContentsMargins(0, 0, 0, 0)
+            ic = QLabel()
+            ic.setObjectName("debugCategoryIcon")
+            ic.setPixmap(group_icon(cat, 20, "accent_blue").pixmap(20, 20))
+            top.addWidget(ic)
+            top.addStretch()
+            cnt = QLabel("0")
+            cnt.setObjectName("debugCategoryCount")
+            cnt.setFont(QFont("Consolas", 13, QFont.Bold))
+            top.addWidget(cnt)
+            vl.addLayout(top)
+            vl.addStretch()
+            nm = QLabel(CATEGORY_LABELS.get(cat, cat))
+            nm.setObjectName("debugCategoryName")
+            nm.setFont(QFont("Microsoft YaHei", 10))
+            vl.addWidget(nm)
+            btn.clicked.connect(lambda _=False, c=cat: self._on_category_clicked(c))
+            cat_row.addWidget(btn, 1)
+            self._cat_cards[cat] = {"count": cnt, "icon": ic}
+        lay.addLayout(cat_row)
 
-        # 活跃目标 Top 5（占满剩余高度，空状态在组件内部）
-        self._top5 = WatchTop5Widget()
-        self._top5.target_activated.connect(self._on_top5_activated)
-        lay.addWidget(self._top5, 1)
+        # 下方双栏：Top5 + AI 摘要卡
+        cols = QHBoxLayout()
+        cols.setSpacing(14)
+        self._overview_cols = cols
 
-        hint = muted_label("点击目标行查看详情 · API/AI 页提供仪表盘")
-        hint.setWordWrap(True)
-        lay.addWidget(hint)
+        # Top 5 面板
+        top_card = QFrame()
+        top_card.setObjectName("debugPanelCard")
+        top_card.setAttribute(Qt.WA_StyledBackground, True)
+        tl = QVBoxLayout(top_card)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(0)
+        thead = QWidget()
+        thead.setObjectName("debugPanelCardHead")
+        thead.setFixedHeight(42)
+        thl = QHBoxLayout(thead)
+        thl.setContentsMargins(13, 0, 13, 0)
+        ttl = QLabel("Top 5 监视目标")
+        ttl.setObjectName("debugPanelCardTitle")
+        ttl.setFont(QFont("Microsoft YaHei", 11, QFont.Bold))
+        thl.addWidget(ttl)
+        thl.addStretch()
+        tmeta = QLabel("按命中次数排序")
+        tmeta.setObjectName("debugPanelCardMeta")
+        tmeta.setFont(QFont("Microsoft YaHei", 10))
+        thl.addWidget(tmeta)
+        tl.addWidget(thead)
+
+        tbody = QWidget()
+        tbl = QVBoxLayout(tbody)
+        tbl.setContentsMargins(12, 8, 12, 10)
+        tbl.setSpacing(0)
+        # 表头
+        hrow = QWidget()
+        hrl = QHBoxLayout(hrow)
+        hrl.setContentsMargins(0, 0, 0, 0)
+        hrl.setSpacing(8)
+        for text, width in (("目标", 0), ("分类", 56), ("次数", 52), ("最近", 64)):
+            lbl = QLabel(text)
+            lbl.setObjectName("debugTopTh")
+            lbl.setFont(QFont("Microsoft YaHei", 10))
+            if width:
+                lbl.setFixedWidth(width)
+                lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                hrl.addWidget(lbl)
+            else:
+                hrl.addWidget(lbl, 1)
+        hrow.setFixedHeight(34)
+        tbl.addWidget(hrow)
+        self._top_rows_box = QVBoxLayout()
+        self._top_rows_box.setSpacing(0)
+        tbl.addLayout(self._top_rows_box)
+        self._top_empty = QLabel("暂无活跃目标 · 等待 WatchEventBus 事件上报")
+        self._top_empty.setObjectName("debugTopEmpty")
+        self._top_empty.setAlignment(Qt.AlignCenter)
+        self._top_empty.setFont(QFont("Microsoft YaHei", 10))
+        self._top_empty.setMinimumHeight(120)
+        tbl.addWidget(self._top_empty)
+        tbl.addStretch()
+        tl.addWidget(tbody, 1)
+        cols.addWidget(top_card, 1)
+
+        # AI 仪表盘摘要卡
+        self._ai_card = AISummaryCard()
+        self._ai_card.setMinimumWidth(320)
+        cols.addWidget(self._ai_card, 0)
+        lay.addLayout(cols, 1)
 
         scroll = QScrollArea()
         scroll.setObjectName("debugMonitorOverviewScroll")
@@ -158,22 +260,54 @@ class MonitoringView(QWidget):
         scroll.setWidget(page)
         return scroll
 
-    def _on_top5_activated(self, cat: str, name: str):
-        self._selected_target = (cat, name)
-        self.target_activated.emit(cat, name)
+    def _on_category_clicked(self, cat: str):
+        self.category_selected.emit(cat)
 
     # ── 分类专属页 ────────────────────────────────────────
+
+    def _build_back_bar(self, title_text: str, sub_text: str = "") -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("debugMonitorBackBar")
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(16, 12, 16, 8)
+        bl.setSpacing(12)
+        btn = QPushButton("‹ 返回总览")
+        btn.setObjectName("debugGhostBtn")
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setFixedHeight(30)
+        btn.clicked.connect(self.show_overview)
+        bl.addWidget(btn)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        t = QLabel(title_text)
+        t.setObjectName("debugMonitorTitle")
+        t.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
+        col.addWidget(t)
+        if sub_text:
+            s = QLabel(sub_text)
+            s.setObjectName("debugMonitorSub")
+            s.setFont(QFont("Consolas", 10))
+            col.addWidget(s)
+        bl.addLayout(col)
+        bl.addStretch()
+        return bar
 
     def _build_category_page(self, cat: str) -> tuple:
         page = QWidget()
         lay = QVBoxLayout(page)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
 
-        title = section_label(f"{CATEGORY_LABELS.get(cat, cat)}监视", 14)
-        lay.addWidget(title)
-        sub = muted_label(_SUBTITLES.get(cat, ""), mono=True)
-        lay.addWidget(sub)
+        lay.addWidget(self._build_back_bar(
+            f"{CATEGORY_LABELS.get(cat, cat)}监视", _SUBTITLES.get(cat, "")))
+
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(16, 6, 16, 14)
+        bl.setSpacing(10)
+
+        title = section_label(f"{CATEGORY_LABELS.get(cat, cat)}监视 · 0 条", 12)
+        bl.addWidget(title)
 
         grid = QGridLayout()
         grid.setSpacing(10)
@@ -181,7 +315,7 @@ class MonitoringView(QWidget):
         card2 = StatCard("—", "accent_green", "0")
         grid.addWidget(card1, 0, 0)
         grid.addWidget(card2, 0, 1)
-        lay.addLayout(grid)
+        bl.addLayout(grid)
 
         detail_card = CardFrame()
         dl = QVBoxLayout(detail_card)
@@ -189,20 +323,21 @@ class MonitoringView(QWidget):
         dl.setSpacing(6)
         detail_title = QLabel("—")
         detail_title.setObjectName("debugCardTitle")
-        detail_title.setFont(QFont("Consolas", 9, QFont.Bold))
+        detail_title.setFont(QFont("Consolas", 11, QFont.Bold))
         dl.addWidget(detail_title)
         detail_sub = muted_label("—", mono=True)
         detail_sub.setWordWrap(True)
         dl.addWidget(detail_sub)
-        lay.addWidget(detail_card)
+        bl.addWidget(detail_card)
 
         hint = muted_label(_HINTS.get(cat, ""))
         hint.setWordWrap(True)
-        lay.addWidget(hint)
-        lay.addStretch()
+        bl.addWidget(hint)
+        bl.addStretch()
+        lay.addWidget(body, 1)
 
         return page, {
-            "title": title, "sub": sub,
+            "title": title,
             "card1": card1, "card2": card2,
             "detail_title": detail_title, "detail_sub": detail_sub,
         }
@@ -212,6 +347,14 @@ class MonitoringView(QWidget):
     def show_overview(self):
         self._stack.setCurrentIndex(0)
         self.refresh()
+
+    def set_compact(self, compact: bool):
+        compact = bool(compact)
+        self._metric_grid.setSpacing(8 if compact else 12)
+        self._category_row.setSpacing(7 if compact else 10)
+        if hasattr(self, "_overview_cols"):
+            self._overview_cols.setSpacing(10 if compact else 14)
+        self._ai_card.setMinimumWidth(300 if compact else 320)
 
     def show_category(self, cat: str):
         if cat not in _CATS:
@@ -224,12 +367,24 @@ class MonitoringView(QWidget):
         idx = self._stack.currentIndex()
         return _CATS[idx - 1] if 1 <= idx <= len(_CATS) else ""
 
-    def refresh(self, entries=None, events=None):
-        """刷新聚合结果。
+    def manage_button(self) -> QPushButton:
+        return self._btn_manage
 
-        未显式传参时（点击分类 / show_overview 路径）自动读主进程事件镜像，
-        避免回落到没有写入方的 LogManager 而显示为空。
-        """
+    def refresh_theme(self):
+        """主题切换后刷新图标与指标卡动态颜色。"""
+        try:
+            self._btn_manage.setIcon(icon("debug_config.svg", 16, "subtext"))
+            for cat, refs in self._cat_cards.items():
+                ic = refs.get("icon")
+                if ic is not None:
+                    ic.setPixmap(group_icon(cat, 20, "accent_blue").pixmap(20, 20))
+            for card in self.findChildren(StatCard):
+                card.refresh_theme()
+        except Exception:
+            pass
+
+    def refresh(self, entries=None, events=None):
+        """刷新聚合结果。"""
         if events is None and entries is None:
             try:
                 from ..watch_event_bus import WatchEventBus
@@ -243,33 +398,61 @@ class MonitoringView(QWidget):
                 self._log_mgr.structured_entries if self._log_mgr else [])
             self._agg = self._registry.aggregate(entries=entries)
         agg = self._agg
-        totals = agg["totals"]
+        totals = agg.get("totals", {})
 
-        # 总览：三卡（事件 / 目标 / 异常）
-        self._ov_events.set_value(str(totals.get("events", 0)))
+        # 总览：4 张指标卡
         self._ov_targets.set_value(str(totals.get("targets", 0)))
         self._ov_anom.set_value(str(totals.get("anomalies", 0)))
+        try:
+            rules = self._registry.rules
+            enabled = sum(1 for r in rules if r.get("enabled", True))
+            self._ov_rules.set_value(str(enabled))
+            self._ov_rules.set_sub(f"共 {len(rules)} 条监视规则")
+        except Exception:
+            self._ov_rules.set_value("0")
 
-        # 分类分布：目标数（去重） / 事件命中次数
-        for cat, lbl in self._ov_cat_labels.items():
-            cat_data = agg["categories"].get(cat, {})
-            lbl.setText(
-                f"{len(cat_data.get('targets', {}))} 目标 / {cat_data.get('count', 0)} 次")
+        # AI 成功率
+        snap = {}
+        try:
+            from ..ai_stats_collector import AIStatsCollector
+            snap = AIStatsCollector.instance().snapshot()
+        except Exception:
+            snap = {}
+        calls = int(snap.get("calls", 0) or 0)
+        success = int(snap.get("success", 0) or 0)
+        if calls:
+            rate = success / calls * 100.0
+            self._ov_ai.set_value(f"{rate:.1f}%")
+            self._ov_ai.set_sub(f"最近 {calls} 次调用")
+        else:
+            self._ov_ai.set_value("—")
+            self._ov_ai.set_sub("暂无调用记录")
 
-        # 活跃目标 Top 5
+        # 分类卡计数
+        for cat, refs in self._cat_cards.items():
+            cat_data = agg.get("categories", {}).get(cat, {})
+            refs["count"].setText(str(len(cat_data.get("targets", {}))))
+
+        # Top 5
         self._refresh_top5(events)
+
+        # AI 摘要卡
+        try:
+            self._ai_card.refresh(snap)
+        except Exception:
+            pass
 
         # 各类专属
         for cat, refs in self._cat_pages.items():
             if "dashboard" in refs:
                 refs["dashboard"].refresh()
                 continue
-            data = agg["categories"].get(cat, {})
+            data = agg.get("categories", {}).get(cat, {})
             count = data.get("count", 0)
             targets = data.get("targets", {})
             dur = sum(t.get("duration_ms", 0) for t in targets.values())
             refs["title"].setText(
-                f"{CATEGORY_LABELS.get(cat, cat)} 监视 · {count} 条")
+                f"{CATEGORY_LABELS.get(cat, cat)}监视 · {count} 条")
 
             if cat == "function":
                 self._set_card(refs["card1"], "函数目标", str(len(targets)), "accent_blue")
@@ -284,11 +467,7 @@ class MonitoringView(QWidget):
                 avg = (dur / max(count, 1)) if count else 0
                 self._set_card(refs["card1"], "平均延迟", f"{avg:.0f}ms", "accent_yellow")
                 self._set_card(refs["card2"], "今日调用", str(count), "accent_blue")
-            elif cat == "ai":
-                self._set_card(refs["card1"], "今日调用", str(count), "accent_blue")
-                self._set_card(refs["card2"], "累计耗时", f"{dur / 1000:.1f}s", "accent_yellow")
 
-            # 详情卡
             if targets:
                 first_name, first_data = next(iter(targets.items()))
                 refs["detail_title"].setText(first_name)
@@ -301,37 +480,75 @@ class MonitoringView(QWidget):
                 refs["detail_sub"].setText("开启对应监视后，目标会自动聚合到此处")
 
     def _refresh_top5(self, events):
-        """刷新活跃目标 Top 5；首次有数据时自动选中第 1 名并通知详情栏。"""
+        """刷新 Top 5 表格行（可点击 → 发出 target_activated）。"""
+        while self._top_rows_box.count():
+            it = self._top_rows_box.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
         items = []
         try:
             from ..watch_event_bus import WatchEventBus
             items = WatchEventBus.instance().top_targets(5, events=events)
         except Exception:
             items = []
+        self._top_empty.setVisible(not items)
+        for cat, name, count, ts in items:
+            btn = QPushButton()
+            btn.setObjectName("debugTopRow")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedHeight(36)
+            rl = QHBoxLayout(btn)
+            rl.setContentsMargins(0, 0, 0, 0)
+            rl.setSpacing(8)
+            nm = QLabel(str(name))
+            nm.setObjectName("debugTopName")
+            nm.setFont(QFont("Consolas", 11))
+            rl.addWidget(nm, 1)
+            cat_lbl = QLabel(CATEGORY_LABELS.get(cat, cat))
+            cat_lbl.setObjectName("debugTopCat")
+            cat_lbl.setFont(QFont("Microsoft YaHei", 10))
+            cat_lbl.setFixedWidth(56)
+            cat_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            rl.addWidget(cat_lbl)
+            cnt_lbl = QLabel(str(count))
+            cnt_lbl.setObjectName("debugTopCount")
+            cnt_lbl.setFont(QFont("Consolas", 11))
+            cnt_lbl.setFixedWidth(52)
+            cnt_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            rl.addWidget(cnt_lbl)
+            try:
+                ts_txt = time.strftime("%H:%M:%S", time.localtime(float(ts)))
+            except Exception:
+                ts_txt = "—"
+            ts_lbl = QLabel(ts_txt)
+            ts_lbl.setObjectName("debugTopTime")
+            ts_lbl.setFont(QFont("Consolas", 10))
+            ts_lbl.setFixedWidth(64)
+            ts_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            rl.addWidget(ts_lbl)
+            btn.clicked.connect(
+                lambda _=False, c=cat, n=name: self._on_top_row_clicked(c, n))
+            self._top_rows_box.addWidget(btn)
 
-        first_select = None
-        if self._selected_target is None and items:
-            self._selected_target = (items[0][0], items[0][1])
-            first_select = self._selected_target
-        self._top5.set_items(items, selected=self._selected_target)
-        if first_select is not None:
-            self.auto_target_selected.emit(*first_select)
+    def _on_top_row_clicked(self, cat: str, name: str):
+        self._selected_target = (cat, name)
+        self.target_activated.emit(cat, name)
 
     @staticmethod
     def _set_card(card: StatCard, title: str, value: str, accent: str):
-        # 更新标题（StatCard 内部 title 标签）
         card._title_lbl.setText(title)
         card.set_value(value)
         card.set_accent(accent)
 
     def selected_target(self):
-        """当前 Top 5 高亮目标 (category, name)，无则 None。"""
+        """当前选中目标 (category, name)，无则 None。"""
         return self._selected_target
 
     def select_target(self, cat: str, name: str):
-        """外部（如点击左侧树）同步 Top 5 高亮。"""
         self._selected_target = (cat, name)
-        self._top5.set_selected(cat, name)
 
     def aggregate(self) -> dict:
         return self._agg or {"categories": {}, "rules": {}, "totals": {}}

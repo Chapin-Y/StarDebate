@@ -9,7 +9,7 @@ import traceback as tb_module
 
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QFrame, QTextEdit,
+    QFrame, QTextEdit, QApplication,
 )
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QFont, QPixmap
@@ -85,12 +85,17 @@ class ErrorCardWidget(QFrame):
 
         self._title_text = QLabel("部分功能加载失败")
         self._title_text.setObjectName("errorCardTitleText")
-        self._title_text.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
+        _title_font = QFont(QApplication.font())
+        _title_font.setPointSize(13)
+        _title_font.setBold(True)
+        self._title_text.setFont(_title_font)
         title_row.addWidget(self._title_text)
 
         self._count_label = QLabel("")
         self._count_label.setObjectName("overallCountdown")
-        self._count_label.setFont(QFont("Microsoft YaHei", 10))
+        _count_font = QFont(QApplication.font())
+        _count_font.setPointSize(10)
+        self._count_label.setFont(_count_font)
         self._count_label.setStyleSheet(f"color: {tc('muted')};")
         title_row.addWidget(self._count_label)
 
