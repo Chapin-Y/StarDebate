@@ -168,7 +168,7 @@ class GitHubUpdateDialog(QDialog):
         else:
             title_text = f"发现 {chain_len} 个更新"
         main_icon = os.path.join(_PROJECT_ROOT, "icon", "common", "main.png")
-        self._title_bar = TitleBar(self, title=title_text, icon_path=main_icon)
+        self._title_bar = TitleBar(self, title=title_text, icon_path=main_icon, compact=True)
         main_layout.addWidget(self._title_bar)
 
         # ── 内容区 ────────────────────────────────────────────────

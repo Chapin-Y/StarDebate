@@ -96,7 +96,7 @@ class DebugModeDialog(QDialog):
             _icon_path = common_icon_path("wrench.svg")
         except Exception:
             _icon_path = ""
-        self._title_bar = TitleBar(self, "调试模式设置", "", icon_path=_icon_path)
+        self._title_bar = TitleBar(self, "调试模式设置", "", icon_path=_icon_path, compact=True)
         main_layout.addWidget(self._title_bar)
 
         # ── 内容区 ──

@@ -218,15 +218,42 @@ class VersionControlManager(QObject):
     def open_window(self):
         """打开（或聚焦）版本管理窗口。"""
         self._log_info("打开版本管理窗口")
+        if self._window is not None:
+            try:
+                from PyQt5 import sip
+                if sip.isdeleted(self._window):
+                    self._window = None
+            except Exception:
+                pass
         if self._window is None:
             from PyQt5.QtWidgets import QWidget
             from .version_control_window import VersionControlWindow
             parent = self._mw if isinstance(self._mw, QWidget) else None
             self._window = VersionControlWindow(parent, self)
+            self._window.closed.connect(self._on_window_closed)
+        if self._window.isMinimized():
+            self._window.showNormal()
         self._window.refresh_all()
-        self._window.showNormal()
+        self._window.show()
         self._window.raise_()
         self._window.activateWindow()
+
+    def _on_window_closed(self):
+        """窗口关闭：清除引用（WA_DeleteOnClose 销毁后下次打开重建）。"""
+        self._window = None
+
+    def close_window(self):
+        """关闭版本管理窗口（主窗口退出清理用）。"""
+        win = self._window
+        self._window = None
+        if win is None:
+            return
+        try:
+            from PyQt5 import sip
+            if not sip.isdeleted(win):
+                win.close()
+        except Exception:
+            pass
 
     def _notify_window(self, project_dir: str):
         """数据变化后刷新窗口（若可见且是当前项目）。"""

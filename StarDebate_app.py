@@ -1539,6 +1539,43 @@ class StarDebateApp(
         except Exception:
             pass
 
+        # ── 关闭所有独立非模态顶层窗口（避免残留窗口阻塞退出/软重启）──
+        try:
+            from PyQt5 import sip as _sip
+            for _attr in ('_debug_console_win', 'new_debate_win',
+                          '_stardebate_export_win'):
+                _win = getattr(self, _attr, None)
+                if _win is not None:
+                    try:
+                        if not _sip.isdeleted(_win):
+                            _win.close()
+                    except Exception:
+                        pass
+                    try:
+                        setattr(self, _attr, None)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        try:
+            _vcs_mgr = getattr(self, '_vcs_mgr', None)
+            if _vcs_mgr is not None and hasattr(_vcs_mgr, 'close_window'):
+                _vcs_mgr.close_window()
+        except Exception:
+            pass
+        try:
+            _notes_mgr = getattr(self, '_notes_mgr', None)
+            if _notes_mgr is not None and hasattr(_notes_mgr, 'close_sticker_windows'):
+                _notes_mgr.close_sticker_windows()
+        except Exception:
+            pass
+        try:
+            _updater_mgr = getattr(self, '_updater_mgr', None)
+            if _updater_mgr is not None and hasattr(_updater_mgr, 'close_success_toast'):
+                _updater_mgr.close_success_toast()
+        except Exception:
+            pass
+
         # ── 2. 日志：本次会话是否有加载错误 ───────────────────
         if getattr(self, '_session_has_error', False):
             try:

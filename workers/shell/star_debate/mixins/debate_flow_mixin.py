@@ -10,23 +10,58 @@ from workers.debate.tournament import COMPETITION_PRESETS
 from workers.ai.framework import FRAMEWORK_NODE_TYPES
 
 
+def _win_alive(win) -> bool:
+    """窗口对象是否仍存活（底层 C++ 对象未销毁）。"""
+    if win is None:
+        return False
+    try:
+        from PyQt5 import sip
+        return not sip.isdeleted(win)
+    except Exception:
+        return True
+
+
 class DebateFlowMixin:
     """赛事流程编排：新建辩论、赛制指定、框架生成、详情展示、
 一辩稿生成/扩写入口、.stardebate 导入导出。"""
 
     def _on_new_debate(self):
-        """打开新建辩论窗口"""
+        """打开新建辩论窗口（单例；项目上下文变化时关闭旧窗口重建）"""
         project_path = self._project_explorer.get_current_project_path()
         if not project_path:
             from components.dialogs.popup_dialog import CustomDialog
             CustomDialog.warning(self, "提示", "请先打开或创建一个项目")
             return
+        existing = getattr(self, "new_debate_win", None)
+        if _win_alive(existing):
+            same_ctx = getattr(existing, "project_path", None) == project_path
+            if same_ctx and (existing.isVisible() or existing.isMinimized()):
+                if existing.isMinimized():
+                    existing.showNormal()
+                existing.show()
+                existing.raise_()
+                existing.activateWindow()
+                self._update_status("新建辩论窗口已前置")
+                return
+            try:
+                existing.close()
+            except Exception:
+                pass
+            if getattr(self, "new_debate_win", None) is existing:
+                self.new_debate_win = None
         from workers.debate.new_debate import NewDebateWindow
-        self.new_debate_win = NewDebateWindow(self, project_path,
-                                               self._tournament_mgr.competition_formats,
-                                               COMPETITION_PRESETS)
-        self.new_debate_win.show()
+        win = NewDebateWindow(self, project_path,
+                              self._tournament_mgr.competition_formats,
+                              COMPETITION_PRESETS)
+        self.new_debate_win = win
+        win.closed.connect(lambda w=win: self._on_new_debate_closed(w))
+        win.show()
         self._update_status("新建辩论窗口已打开")
+
+    def _on_new_debate_closed(self, win):
+        """新建辩论窗口关闭：清除引用，下次打开重建全新窗口。"""
+        if getattr(self, "new_debate_win", None) is win:
+            self.new_debate_win = None
 
     def _on_assign_format_from_detail(self):
         """从详情页打开赛制面板并切换到指定赛制页"""
@@ -132,15 +167,40 @@ class DebateFlowMixin:
         self._framework_mgr.start_ai_framework()
 
     def _on_export_stardebate(self):
-        """导出 .stardebate 文件"""
+        """导出 .stardebate 文件（单例；辩论上下文变化时关闭旧窗口重建）"""
         if not self.current_debate_data:
             from components.dialogs.popup_dialog import CustomDialog
             CustomDialog.warning(self, "提示", "请先在项目树中打开一个辩论文件。")
             return
+        current_debate = getattr(self, "current_debate_path", None)
+        existing = getattr(self, "_stardebate_export_win", None)
+        if _win_alive(existing):
+            same_ctx = getattr(existing, "_opened_debate_path", None) == current_debate
+            if same_ctx and (existing.isVisible() or existing.isMinimized()):
+                if existing.isMinimized():
+                    existing.showNormal()
+                existing.show()
+                existing.raise_()
+                existing.activateWindow()
+                self._update_status(".stardebate 导出窗口已前置")
+                return
+            try:
+                existing.close()
+            except Exception:
+                pass
+            if getattr(self, "_stardebate_export_win", None) is existing:
+                self._stardebate_export_win = None
         from workers.authoring.stardebate_format import StardebateExportDialog
-        self._stardebate_export_win = StardebateExportDialog(self)
-        self._stardebate_export_win.show()
+        win = StardebateExportDialog(self)
+        self._stardebate_export_win = win
+        win.closed.connect(lambda w=win: self._on_stardebate_export_closed(w))
+        win.show()
         self._update_status(".stardebate 导出窗口已打开")
+
+    def _on_stardebate_export_closed(self, win):
+        """导出窗口关闭：清除引用，下次打开重建全新窗口。"""
+        if getattr(self, "_stardebate_export_win", None) is win:
+            self._stardebate_export_win = None
 
     def _on_import_stardebate(self):
         """导入 .stardebate 文件 → 使用编辑器管理器打开"""

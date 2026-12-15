@@ -1019,6 +1019,21 @@ class NotesManager:
         except Exception:
             pass
 
+    def close_sticker_windows(self):
+        """关闭全部贴纸窗口（主窗口退出清理用，避免置顶残留阻塞退出）。"""
+        for sticker_win in list(self._sticker_windows.values()):
+            try:
+                sticker_win.destroyed.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            try:
+                from PyQt5 import sip
+                if not sip.isdeleted(sticker_win):
+                    sticker_win.close()
+            except Exception:
+                pass
+        self._sticker_windows.clear()
+
     def _toggle_sticker_pin(self, note_id: int):
         """贴纸窗口中切换置顶状态"""
         note = next((n for n in self._notes_data if n["id"] == note_id), None)

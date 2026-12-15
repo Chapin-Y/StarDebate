@@ -118,6 +118,7 @@ class UpdateManager(QObject):
         self._project_root = get_project_root()
         self._checker = UpdateChecker()
         self._progress_panel: UpdateProgressDialog | None = None
+        self._success_toast = None    # UpdateSuccessToast | None
         self._current_patch: dict | None = None
         self._updating = False
         self._github_updating = False  # GitHub 下载进行中
@@ -946,14 +947,35 @@ class UpdateManager(QObject):
         backups = list_backups()
         latest_backup_name = backups[0]["name"] if backups else ""
 
+        self.close_success_toast()
         toast = UpdateSuccessToast(
             parent=self._main_window,
             new_version=new_version,
             backup_name=latest_backup_name,
             has_backup=has_backup,
         )
+        self._success_toast = toast
         toast.show_toast()
         toast.dismissed.connect(self._cleanup_completed_state)
+        toast.destroyed.connect(
+            lambda *_, t=toast: self._on_success_toast_destroyed(t))
+
+    def _on_success_toast_destroyed(self, toast) -> None:
+        if self._success_toast is toast:
+            self._success_toast = None
+
+    def close_success_toast(self) -> None:
+        """关闭更新成功通知浮层（主窗口退出清理用）。"""
+        toast = self._success_toast
+        self._success_toast = None
+        if toast is None:
+            return
+        try:
+            from PyQt5 import sip
+            if not sip.isdeleted(toast):
+                toast.close()
+        except Exception:
+            pass
 
     # ── 用户操作回调 ────────────────────────────────────────────────
 

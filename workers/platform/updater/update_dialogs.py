@@ -159,7 +159,7 @@ class UpdateFoundDialog(QDialog):
         main_layout.setSpacing(0)
 
         # ── @components/widgets/title_bar.TitleBar ────────────────────────
-        self._title_bar = TitleBar(self, title="发现新版本更新")
+        self._title_bar = TitleBar(self, title="发现新版本更新", compact=True)
         main_layout.addWidget(self._title_bar)
 
         # ── 内容区 ────────────────────────────────────────────────
@@ -440,6 +440,12 @@ class UpdateSuccessToast(QWidget):
         has_backup: bool = False,
     ):
         super().__init__(parent)
+        # 独立浮层：按屏幕坐标定位（右下角），不占任务栏；仍由主窗口持有
+        # 为 owned tool window，随主窗口关闭/最小化。
+        self.setWindowFlags(
+            Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.setObjectName("updateSuccessToast")
         self._new_version = new_version
         self._backup_name = backup_name
@@ -577,7 +583,7 @@ class RecoveryDialog(QDialog):
         main_layout.setSpacing(0)
 
         # ── @components/widgets/title_bar.TitleBar ────────────────────────
-        self._title_bar = TitleBar(self, title="更新恢复")
+        self._title_bar = TitleBar(self, title="更新恢复", compact=True)
         main_layout.addWidget(self._title_bar)
 
         # ── 内容区 ────────────────────────────────────────────────

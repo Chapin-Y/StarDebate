@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QFrame, QLineEdit, QComboBox,
 )
-from PyQt5.QtCore import Qt, QEvent, QRectF
+from PyQt5.QtCore import Qt, QEvent, QRectF, pyqtSignal
 from PyQt5.QtGui import QFont, QPainterPath, QRegion
 
 from components.dialogs.popup_dialog import CustomDialog
@@ -23,6 +23,8 @@ from workers.platform.common.project_files import write_project_json
 class NewDebateWindow(QWidget):
     """新建辩论窗口 — 风格与父窗口一致"""
 
+    closed = pyqtSignal()
+
     def __init__(self, parent=None, project_path="", competition_formats=None, competition_presets=None):
         super().__init__()
         self.project_path = project_path
@@ -33,6 +35,7 @@ class NewDebateWindow(QWidget):
         self._selected_format_data: dict | None = None  # 选中的赛制数据
 
         self.setObjectName("newDebatePanel")
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.setWindowTitle("新建辩论 - Star Debate")
         self.resize(680, 650)
         self.setMinimumSize(500, 450)
@@ -237,6 +240,10 @@ class NewDebateWindow(QWidget):
         if event.type() == QEvent.WindowStateChange and self._title_bar:
             self._title_bar.update_max_btn()
         super().changeEvent(event)
+
+    def closeEvent(self, event):
+        self.closed.emit()
+        super().closeEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

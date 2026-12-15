@@ -12,7 +12,7 @@ import os
 import re
 import time
 
-from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QUrl
+from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import (
     QColor, QDesktopServices, QFont, QIcon, QTextCharFormat,
 )
@@ -140,8 +140,12 @@ class _ElidedLabel(QLabel):
 class VersionControlWindow(QDialog):
     """版本管理窗口。manager 持有并调用 refresh_all / set_remote_status。"""
 
+    closed = pyqtSignal()
+
     def __init__(self, parent, manager):
-        super().__init__(parent)
+        # 独立顶层窗口：不把主窗口设为 Qt parent，避免 owned window 永远
+        # 浮在主界面之上；主窗口仅保留在 manager._mw / self._mw 作为数据引用。
+        super().__init__(None)
         self._mgr = manager
         self._mw = getattr(manager, "_mw", None)
         self._project_dir: str | None = None
@@ -151,9 +155,12 @@ class VersionControlWindow(QDialog):
         self._current_entry: tuple[str, str] | None = None
         self._busy = False
 
-        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint
-                            | Qt.WindowTitleHint)
+        self.setWindowFlags(
+            Qt.Window | Qt.FramelessWindowHint
+            | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
+        )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.setObjectName("vcsWindow")
         self.setModal(False)
         self.resize(1030, 710)      # 1000×680 内容 + 15px 阴影边距
@@ -1292,3 +1299,7 @@ class VersionControlWindow(QDialog):
             except Exception:
                 pass
         super().changeEvent(event)
+
+    def closeEvent(self, event):
+        self.closed.emit()
+        super().closeEvent(event)

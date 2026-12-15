@@ -148,11 +148,36 @@ class ProjectMenuMixin:
             traceback.print_exc()
 
     def _on_open_debug_console(self):
-        """打开调试台窗口（含开发者模式防御检查）"""
+        """打开调试台窗口（含开发者模式防御检查）。
+
+        单例：已打开时前置激活（最小化则先恢复），关闭后销毁下次重建。
+        """
         disabled = getattr(self, "_disabled_features", [])
         if "debug_console" in disabled:
             return
         from workers.diagnostics.debug_console import DebugConsoleWindow
-        self._debug_console_win = DebugConsoleWindow(self)
-        self._debug_console_win.show()
+        win = getattr(self, "_debug_console_win", None)
+        if win is not None:
+            try:
+                from PyQt5 import sip
+                alive = not sip.isdeleted(win)
+            except Exception:
+                alive = True
+            if alive and (win.isVisible() or win.isMinimized()):
+                if win.isMinimized():
+                    win.showNormal()
+                win.show()
+                win.raise_()
+                win.activateWindow()
+                self._update_status("调试台已前置")
+                return
+        win = DebugConsoleWindow(self)
+        self._debug_console_win = win
+        win.closed.connect(lambda w=win: self._on_debug_console_closed(w))
+        win.show()
         self._update_status("调试台已打开")
+
+    def _on_debug_console_closed(self, win):
+        """调试台窗口关闭回调：清除引用，下次从菜单打开时重建。"""
+        if getattr(self, "_debug_console_win", None) is win:
+            self._debug_console_win = None

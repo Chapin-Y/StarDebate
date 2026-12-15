@@ -336,6 +336,7 @@ class _SecurityCard(QFrame):
 class StardebateExportDialog(QWidget):
     """导出 .stardebate 文件 — 独立窗口（TitleBar 通用控件）"""
 
+    closed = pyqtSignal()
     obj_name = "stdebExportDialog"
 
     MODE_BUILTIN = "builtin"
@@ -347,6 +348,10 @@ class StardebateExportDialog(QWidget):
     def __init__(self, parent=None):
         super().__init__(None)
         self._mw = parent
+        # 记录打开时的辩论上下文，供主界面再次点菜单时判断是否重建
+        self._opened_debate_path = (
+            getattr(parent, "current_debate_path", None) if parent is not None else None
+        )
         self._compiler: StardebateCompiler | None = None
         self._rows: dict[str, _ModuleRow] = {}
         self._module_sizes: dict[str, int] = {}
@@ -360,6 +365,7 @@ class StardebateExportDialog(QWidget):
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
         self.setObjectName(self.obj_name)
         self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.resize(640, 720)
         self.setMinimumSize(640, 560)
 
@@ -412,6 +418,10 @@ class StardebateExportDialog(QWidget):
             for card in getattr(self, "_sec_cards", {}).values():
                 card.refresh_theme()
         super().changeEvent(event)
+
+    def closeEvent(self, event):
+        self.closed.emit()
+        super().closeEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

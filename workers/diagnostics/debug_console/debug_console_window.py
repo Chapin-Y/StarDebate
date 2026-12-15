@@ -119,14 +119,24 @@ class DebugConsoleWindow(QDialog):
     closed = pyqtSignal()
 
     def __init__(self, parent=None):
-        super().__init__(parent)
+        # 不把主窗口设为 Qt parent：Windows 的 owned window 会永远浮在
+        # 属主窗口之上。主窗口仅作为数据引用保留（self._main_window）。
+        super().__init__(None)
+        self._main_window = parent
         self.setWindowTitle("调试台 - StarDebate")
         self.resize(M.WINDOW_W, M.WINDOW_H)
         self.setMinimumSize(M.WINDOW_MIN_W, M.WINDOW_MIN_H)
-        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        # 独立顶层窗口：进任务栏 + Alt+Tab + 正常 z-order；最小化/最大化提示
+        # 位确保无边框窗口仍能正常最小化到任务栏（不缩成标题栏小矩形）。
+        self.setWindowFlags(
+            Qt.Window | Qt.FramelessWindowHint
+            | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
+        )
         # 透明背景：否则无边框窗口的四角会被窗口底色填成直角，
         # QSS 的 #debugConsolePanel { border-radius } 形同虚设。
         self.setAttribute(Qt.WA_TranslucentBackground, True)
+        # 关闭后销毁，下次从菜单打开即重建全新调试台
+        self.setAttribute(Qt.WA_DeleteOnClose, True)
 
         if parent:
             pg = parent.geometry()
@@ -175,7 +185,6 @@ class DebugConsoleWindow(QDialog):
         self._pending: list[LogEntry] = []
         self._timer_seconds = 0
         self._timer: Optional[QTimer] = None
-        self._main_window = parent
         self._panels: dict[str, QWidget] = {}
         self._current_tab = 0
 
@@ -1285,15 +1294,6 @@ class DebugConsoleWindow(QDialog):
             return
         super().keyPressEvent(event)
 
-    def closeEvent(self, event):
-        try:
-            if self._tool_runner.is_running():
-                self._tool_runner.cancel()
-            self._suggest_popup.hide()
-        except Exception:
-            pass
-        super().closeEvent(event)
-
     def eventFilter(self, obj, event):
         # 注意：工具栏搜索框在命令栏之前构造，early event 时 _cmd_input 尚未存在
         cmd_input = getattr(self, "_cmd_input", None)
@@ -1376,12 +1376,27 @@ class DebugConsoleWindow(QDialog):
             self._toast_host.raise_()
 
     def closeEvent(self, event):
-        self._stop_timer()
-        self._ai_collector.flush()
+        try:
+            if self._tool_runner.is_running():
+                self._tool_runner.cancel()
+            self._suggest_popup.hide()
+        except Exception:
+            pass
+        try:
+            self._stop_timer()
+        except Exception:
+            pass
+        try:
+            self._ai_collector.flush()
+        except Exception:
+            pass
         try:
             self._watch_bus.flush()  # 落盘未提交的监视事件
         except Exception:
             pass
-        self._log_mgr.info("═══ 调试台界面已关闭（后台日志继续运行）═══")
+        try:
+            self._log_mgr.info("═══ 调试台界面已关闭（后台日志继续运行）═══")
+        except Exception:
+            pass
         self.closed.emit()
         super().closeEvent(event)

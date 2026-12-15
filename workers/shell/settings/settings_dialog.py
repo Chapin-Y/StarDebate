@@ -168,6 +168,9 @@ class SettingsDialog(QDialog):
                 get_resource_root(), "icon", "nav_bar", "settings.svg"
             ),
         )
+        # 模态对话框不需要最小化（最小化后主界面被模态锁住且无任务栏入口可恢复）；
+        # 最大化保留（已有最大化布局适配）。
+        self._title_bar._min_btn.setVisible(False)
         main_layout.addWidget(self._title_bar)
 
         # ── 主体区域（左侧导航 + 右侧内容）──
