@@ -1,16 +1,14 @@
 {
   "version": "6.8.0-beta.7",
-  "last_project": "C:/Users/<user>/DeskBox/文件夹/辩论赛/MyProject",
+  "last_project": "",
   "theme": "notion_dark",
   "simplify_tree_names": true,
-  "auto_check_github_update": false,
+  "auto_check_github_update": true,
   "last_viewed_intro_version": "6.7.0-beta.1",
-  "developer_mode": true,
-  "disabled_features": [
-    "debug_console"
-  ],
+  "developer_mode": false,
+  "disabled_features": [],
   "auto_save_on_switch": true,
   "show_nav_labels": false,
-  "update_beta_channel": true,
+  "update_beta_channel": false,
   "pypi_mirror": "aliyun"
 }

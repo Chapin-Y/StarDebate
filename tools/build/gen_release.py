@@ -129,9 +129,22 @@ FACTORY_CONFIG_OVERRIDES = {
     "update_beta_channel": False,     # 更新尝鲜（接收测试版）默认关闭
     "auto_check_github_update": True,
     "last_project": "",               # 开发机的最近项目路径不可外发
+    "disabled_features": [],
+    "vcs_remote_url": "",             # 远程仓库地址属于开发机配置不可外发
+    "vcs_remote_user": "",
+    "vcs_auto_commit": False,
+    "vcs_auto_push": False,
+    "pypi_mirror": "aliyun",
 }
-# 机器相关的检查结果缓存不能进发行物，否则新装用户首屏就显示「发现新版本」。
-FACTORY_CONFIG_DROP_KEYS = ("update_check_cache",)
+# 机器相关的检查结果缓存/凭据密文/本机路径不可进发行物：
+# update_check_cache 会让新装用户首屏就显示「发现新版本」；
+# vcs_remote_token_enc 是开发机 DPAPI 密文；recent_projects 与 pe_expanded_keys 含本机路径。
+FACTORY_CONFIG_DROP_KEYS = (
+    "update_check_cache",
+    "vcs_remote_token_enc",
+    "recent_projects",
+    "pe_expanded_keys",
+)
 
 
 # ════════════════════════════════════════════════════════════════════════

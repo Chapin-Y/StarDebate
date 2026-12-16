@@ -37,7 +37,7 @@ config/debug_console.json
 config/debug_monitor.json
 config/log_settings.json
 config/installed_extensions.json
-docs/log/*.db
+docs/log/
 
 # ── 本机密钥与网页版登录态（绝不入库）─────────────
 # .api_key_store 是旧 Fernet 方案的密钥文件；与密文同时入库等于零加密
@@ -68,7 +68,6 @@ test_extension.sep
 github_pages/
 docs/dev-docs/log/
 docs/dev-docs/Skill/
-docs/log/debug_*.log
 
 # ── Runtime data (PyQtWebEngine 等随机器安装，体积大) ──
 data/
