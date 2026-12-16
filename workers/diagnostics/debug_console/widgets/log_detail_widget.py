@@ -113,7 +113,7 @@ class LogDetailWidget(QWidget):
         self._btn_collapse.setCursor(Qt.PointingHandCursor)
         self._btn_collapse.setToolTip("折叠详情")
         self._btn_collapse.setIcon(
-            self._load_icon("collapse.svg", 16))
+            self._load_icon("drawer_collapse.svg", 16))
         self._btn_collapse.clicked.connect(self._on_collapse)
         hl.addWidget(self._btn_collapse)
         lay.addWidget(header)
@@ -124,7 +124,7 @@ class LogDetailWidget(QWidget):
         self._collapsed_bar.setFixedWidth(M.DRAWER_COLLAPSED_W)
         self._collapsed_bar.setCursor(Qt.PointingHandCursor)
         self._collapsed_bar.setToolTip("展开详情")
-        self._collapsed_bar.setIcon(self._load_icon("collapse.svg", 16))
+        self._collapsed_bar.setIcon(self._load_icon("drawer_expand.svg", 16))
         self._collapsed_bar.clicked.connect(self._on_collapse)
         self._collapsed_bar.hide()
         lay.addWidget(self._collapsed_bar, 0, Qt.AlignTop)
@@ -270,8 +270,8 @@ class LogDetailWidget(QWidget):
             self._badge.set_level(self._badge_level)
         except Exception:
             pass
-        self._btn_collapse.setIcon(self._load_icon("collapse.svg", 16))
-        self._collapsed_bar.setIcon(self._load_icon("collapse.svg", 16))
+        self._btn_collapse.setIcon(self._load_icon("drawer_collapse.svg", 16))
+        self._collapsed_bar.setIcon(self._load_icon("drawer_expand.svg", 16))
         self._btn_copy.setIcon(icon("copy.svg", 16, "subtext"))
 
     # ── 数据 ──────────────────────────────────────────────
