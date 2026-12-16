@@ -18,7 +18,18 @@ import logging
 
 from components.resources.res_path import get_resource_root
 
-from workers.platform.app_config.config_paths import get_config_path
+from workers.platform.app_config.config_paths import (
+    get_config_path,
+    get_packaged_path,
+    get_defaults_path,
+    load_defaults,
+    load_app_config,
+    save_app_config_updates,
+    reset_path_cache,
+    LEGACY_USER_CONFIG_FILES,
+    LEGACY_USER_CONFIG_DIRS,
+    LEGACY_API_KEY_STORE,
+)
 
 # ── 项目根目录 ───────────────────────────────────────────────────────────
 _PROJECT_ROOT: str = get_resource_root()
@@ -91,25 +102,28 @@ def get_ignore_list_path() -> str:
 # ════════════════════════════════════════════════════════════════════════
 
 def get_config_version() -> str:
-    """从 config/config.json 读取当前版本号。"""
-    config_path = get_config_path("config/config.json")
+    """从随包默认配置 config/config.defaults.json 读取当前版本号。"""
     try:
-        with open(config_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-            return cfg.get("version", "1.0.0")
+        version = load_defaults().get("version")
+        if version:
+            return str(version)
     except Exception:
-        return "1.0.0"
+        pass
+    return "1.0.0"
 
 
 def set_config_version(version: str) -> bool:
-    """写入新版本号到 config/config.json。"""
-    config_path = get_config_path("config/config.json")
+    """写入新版本号到 config/config.defaults.json（版本唯一来源）。"""
+    path = get_defaults_path()
     try:
-        with open(config_path, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
+        if not isinstance(cfg, dict):
+            cfg = {}
         cfg["version"] = version
-        with open(config_path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
+        reset_path_cache()
         return True
     except Exception:
         logger.error(f"写入版本号失败: {version}")
@@ -184,11 +198,9 @@ def is_beta_version(v: str) -> bool:
 
 
 def get_update_beta_channel() -> bool:
-    """读取「更新尝鲜」开关（config.json 的 update_beta_channel，缺省关闭）。"""
-    config_path = get_config_path("config/config.json")
+    """读取「更新尝鲜」开关（默认打底 + 用户 config.json 覆盖，缺省关闭）。"""
     try:
-        with open(config_path, "r", encoding="utf-8") as f:
-            return bool(json.load(f).get("update_beta_channel", False))
+        return bool(load_app_config().get("update_beta_channel", False))
     except Exception:
         return False
 
@@ -201,11 +213,10 @@ _UPDATE_CHECK_CACHE_KEY = "update_check_cache"
 
 
 def _read_config_dict() -> dict:
-    """读取 config/config.json；文件缺失或格式错误时返回空字典。"""
+    """读取合并后的应用配置（默认打底 + 用户覆盖）；失败返回空字典。"""
     try:
-        with open(get_config_path("config/config.json"), "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        cfg = load_app_config()
+        return cfg if isinstance(cfg, dict) else {}
     except Exception:
         return {}
 
@@ -246,23 +257,20 @@ def write_update_check_cache(is_latest: bool, latest_version: str) -> bool:
     """
     cfg = _read_config_dict()
     if not cfg:
-        logger.warning("读取 config.json 失败，跳过更新检查缓存写入")
+        logger.warning("读取应用配置失败，跳过更新检查缓存写入")
         return False
     latest = str(latest_version or cfg.get("version", "")).strip().lstrip("vV")
-    cfg[_UPDATE_CHECK_CACHE_KEY] = {
+    cache = {
         "is_latest": bool(is_latest),
         "latest_version": latest,
         "channel": bool(cfg.get("update_beta_channel", False)),
         "checked_version": str(cfg.get("version", "")),
         "checked_at": _time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    try:
-        with open(get_config_path("config/config.json"), "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    if save_app_config_updates({_UPDATE_CHECK_CACHE_KEY: cache}):
         return True
-    except Exception as e:
-        logger.error(f"写入更新检查缓存失败: {e}")
-        return False
+    logger.error("写入更新检查缓存失败")
+    return False
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -416,7 +424,9 @@ def write_update_state(state: dict) -> bool:
 # ════════════════════════════════════════════════════════════════════════
 
 def backup_config_dir(version_label: str = "") -> str | None:
-    """全量备份 config/ 目录到 backups/v{version}_config/。
+    """全量备份安装目录 config/（仅随包静态配置）到 backups/v{version}_config/。
+
+    用户配置位于用户配置目录（%APPDATA%/StarDebate/config），不在此备份范围内。
 
     Args:
         version_label: 用于命名备份文件夹的版本标签
@@ -424,7 +434,7 @@ def backup_config_dir(version_label: str = "") -> str | None:
     Returns:
         备份目录路径，失败返回 None
     """
-    src = get_config_path("config")
+    src = get_packaged_path("config")
     if not os.path.isdir(src):
         logger.warning("config/ 目录不存在，跳过备份")
         return None
@@ -452,7 +462,7 @@ def backup_config_dir(version_label: str = "") -> str | None:
 
 
 def restore_config_from_backup(backup_subdir: str) -> bool:
-    """从指定备份目录恢复 config/。
+    """从指定备份目录恢复安装目录 config/（仅随包静态配置）。
 
     Args:
         backup_subdir: backups/ 下的子目录名，如 "v5.0.0_config"
@@ -462,7 +472,7 @@ def restore_config_from_backup(backup_subdir: str) -> bool:
     """
     backups_dir = get_backups_dir()
     src = os.path.join(backups_dir, backup_subdir)
-    dest = get_config_path("config")
+    dest = get_packaged_path("config")
 
     if not os.path.isdir(src):
         logger.error(f"备份不存在: {src}")
@@ -682,87 +692,6 @@ def clear_restart_flag() -> None:
 #  文件替换工具（同进程直接覆盖用）
 # ════════════════════════════════════════════════════════════════════════
 
-# JSON 配置文件路径列表（字段级合并而非直接覆盖）
-_MERGE_JSON_PATHS = {
-    "config/config.json",
-}
-
-# 字段级合并中"始终覆盖"的键名白名单（不受 preserve 保护）
-_FORCE_UPDATE_KEYS = {
-    "version",
-    "last_viewed_intro_version",
-}
-
-
-def _merge_json_file(new_path: str, dst_path: str) -> bool:
-    """字段级合并一个 JSON 配置文件。
-
-    读取新旧两个 JSON 文件：
-    - `_FORCE_UPDATE_KEYS` 中的字段始终使用新版本的值
-    - 其余字段保留用户现有值，仅补全用户尚不存在的字段
-    新旧均非有效 JSON 时回退到直接覆盖。
-
-    Args:
-        new_path: 补丁包中的新文件路径
-        dst_path: 目标文件路径（用户现有的文件）
-
-    Returns:
-        True 表示合并成功，False 表示回退到直接覆盖
-    """
-    try:
-        with open(new_path, "r", encoding="utf-8") as f:
-            new_data: dict = json.load(f)
-    except Exception:
-        logger.warning(f"新 JSON 格式异常，回退直接覆盖: {new_path}")
-        return False
-
-    if not isinstance(new_data, dict):
-        logger.warning(f"新 JSON 不是 dict 类型，回退直接覆盖: {new_path}")
-        return False
-
-    # 读取现有文件
-    existing_data: dict = {}
-    if os.path.isfile(dst_path):
-        try:
-            with open(dst_path, "r", encoding="utf-8") as f:
-                existing_data = json.load(f)
-        except Exception:
-            logger.warning(f"现有 JSON 格式异常，将直接使用新版: {dst_path}")
-            existing_data = {}
-    else:
-        logger.info(f"目标 JSON 不存在，将直接写入新版: {dst_path}")
-
-    # 字段级合并
-    merged: dict = dict(existing_data)
-    updated_count = 0
-    added_count = 0
-    for key, value in new_data.items():
-        if key in existing_data:
-            if key in _FORCE_UPDATE_KEYS:
-                # 白名单字段：强制更新为新版本的值
-                merged[key] = value
-                updated_count += 1
-            # 非白名单已有字段：保留用户的值
-        else:
-            # 新字段：补充
-            merged[key] = value
-            added_count += 1
-
-    # 写回
-    try:
-        os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-        with open(dst_path, "w", encoding="utf-8") as f:
-            json.dump(merged, f, ensure_ascii=False, indent=2)
-        logger.info(
-            f"JSON 字段级合并完成: {os.path.basename(dst_path)} "
-            f"(新增 {added_count}, 更新 {updated_count}, "
-            f"保留 {len(existing_data) - updated_count} 字段)"
-        )
-        return True
-    except Exception as e:
-        logger.error(f"JSON 合并写入失败 ({dst_path}): {e}")
-        return False
-
 
 def apply_new_files(src_dir: str, dst_root: str) -> tuple[int, int, list[str]]:
     """从 src_dir 复制所有文件到 dst_root。
@@ -770,8 +699,8 @@ def apply_new_files(src_dir: str, dst_root: str) -> tuple[int, int, list[str]]:
     v6.0.0+ EXE 版使用与源码版一致的布局：.py 文件直接位于项目根目录，
     无需特殊路径路由。
 
-    对 config/config.json 执行字段级合并而非直接覆盖，
-    以保留用户配置（如主题、开发者模式设置等）。
+    对 config/config.defaults.json 等随包静态配置直接覆盖；
+    用户 config.json 位于用户目录，不在更新范围内。
 
     Returns:
         (成功数, 跳过数, 已成功覆盖的文件路径列表)
@@ -802,14 +731,6 @@ def apply_new_files(src_dir: str, dst_root: str) -> tuple[int, int, list[str]]:
                 logger.error(f"无法创建目录 {dst_dir}: {e}")
                 skipped += 1
                 continue
-
-            # ── JSON 配置文件：字段级合并 ──────────────────────
-            if rel_path in _MERGE_JSON_PATHS:
-                if _merge_json_file(src_full, dst_full):
-                    copied += 1
-                    applied_paths.append(rel_path)
-                    continue
-                # 合并失败，回退到直接覆盖
 
             try:
                 shutil.copy2(src_full, dst_full)
@@ -869,28 +790,15 @@ def execute_deletes(delete_paths: list[str], root_dir: str) -> tuple[int, int]:
 # manifest 模式下跳过比对的路径：
 # - runtime 状态文件本地必然与构建时不同，纳入会导致每次更新都误判变更
 # - manifest.json 自身不是应用文件
-# 用户可写状态：发布清单不收录，更新与完整性修复均不得覆盖或删除。
-# tools/gen_release.py 的 RUNTIME_STATE_PATHS = USER_STATE_PATHS - {"config/config.json"}。
-# config.json 保留在发布清单中以支持字段级升级，但完整性修复始终跳过它。
+# 用户可写状态：旧版曾存放在安装目录 config/ 下，新版迁至用户配置目录
+# （%APPDATA%/StarDebate/config/），发布清单不再收录，更新与完整性修复均不得覆盖或删除。
 USER_STATE_PATHS = {
-    "config/aliases.json",
-    "config/api_config.example.json",
-    "config/api_config.json",
-    "config/installed_extensions.json",
-    "config/installed_plugins.json",
-    "config/keyboard_shortcuts.json",
-    "config/log_settings.json",
-    "config/menu_main_window.json",
-    "config/storage_settings.json",
-    "config/stardebate_index.json",
-    "config/config.json",
-}
+    f"config/{name}" for name in LEGACY_USER_CONFIG_FILES
+} | {f"config/{LEGACY_API_KEY_STORE}"}
 
-USER_STATE_PREFIXES = (
-    "config/web_ai_sessions/",
-)
+USER_STATE_PREFIXES = tuple(f"config/{d}/" for d in LEGACY_USER_CONFIG_DIRS)
 
-_SKIP_DIFF_PATHS = (USER_STATE_PATHS - {"config/config.json"}) | {
+_SKIP_DIFF_PATHS = USER_STATE_PATHS | {
     "manifest.json",
 }
 
@@ -949,12 +857,14 @@ def validate_full_manifest(manifest: dict) -> tuple[bool, str]:
                 return False, f"files 条目缺少 {key}: {item.get('path', '?')}"
         if is_excluded_path(item["path"]):
             return False, f"files 条目命中排除规则: {item['path']}"
+        if is_user_state_path(item["path"]):
+            return False, f"files 条目不得包含用户状态文件: {item['path']}"
     return True, ""
 
 
 def _skip_in_diff_scan(rel: str) -> bool:
     """比对阶段跳过的条目：不参与哈希，也不计入进度分母。"""
-    return is_user_state_path(rel) and rel != "config/config.json"
+    return is_user_state_path(rel)
 
 
 def compute_needed_files(manifest: dict, project_root: str,
@@ -1022,7 +932,7 @@ def compute_deleted_files(new_manifest: dict, project_root: str) -> list[str]:
     deleted = []
     for item in old.get("files", []):
         rel = item.get("path", "")
-        if is_user_state_path(rel) and rel != "config/config.json":
+        if is_user_state_path(rel):
             continue
         if rel not in new_paths and not is_excluded_path(rel):
             deleted.append(rel)

@@ -613,9 +613,8 @@ class DebugConsoleWindow(QDialog):
         except Exception:
             pass
         try:
-            cfg = os.path.join(get_resource_root(), "config", "config.json")
-            with open(cfg, "r", encoding="utf-8") as f:
-                return json.load(f).get("theme", "notion_dark")
+            from workers.platform.app_config.config_paths import get_theme_name
+            return get_theme_name("notion_dark")
         except Exception:
             return "notion_dark"
 

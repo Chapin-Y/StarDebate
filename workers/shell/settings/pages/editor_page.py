@@ -28,6 +28,10 @@ PAGE_CONFIG = {
 
 
 def get_default_config() -> dict:
+    from workers.platform.app_config.config_paths import get_page_defaults
+    data = get_page_defaults("editor")
+    if data:
+        return dict(data)
     return {
         "font_size": 14,
         "tab_size": 4,

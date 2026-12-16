@@ -63,9 +63,9 @@ cd StarDebate
 pip install -r requirements.txt
 
 # 3. Configure API
-#    Copy config/config.example.json to config/config.json
-#    Copy config/api_config.example.json to config/api_config.json
-#    Fill in your API key in api_config.json (DeepSeek by default; switch providers under Settings → API Configuration)
+#    No manual config copy is needed: on first launch the app creates user config in
+#    %APPDATA%\StarDebate\config\ (config.json / api_config.json) from config/config.defaults.json.
+#    Fill in your API key in Settings → API Configuration (DeepSeek by default; switch providers there)
 
 # 4. Launch
 python StarDebate.py

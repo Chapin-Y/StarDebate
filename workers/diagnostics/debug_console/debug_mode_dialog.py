@@ -230,8 +230,8 @@ class DebugModeDialog(QDialog):
         project_root = get_resource_root()
         theme_name = "notion_dark"
         try:
-            with open(get_config_path("config/config.json"), "r", encoding="utf-8") as f:
-                theme_name = json.load(f).get("theme", "notion_dark")
+            from workers.platform.app_config.config_paths import get_theme_name
+            theme_name = get_theme_name("notion_dark")
         except Exception:
             pass
 

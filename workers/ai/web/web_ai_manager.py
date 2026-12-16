@@ -52,7 +52,8 @@ class WebAIManager:
 
         self._providers: Dict[str, BaseWebAIProvider] = {}
         self._config: dict = {}
-        self._config_path = DEFAULT_CONFIG_PATH
+        from workers.platform.app_config.config_paths import get_config_path
+        self._config_path = get_config_path(DEFAULT_CONFIG_PATH)
 
         # 注册内置 providers
         self._register(DeepSeekProvider())
@@ -99,12 +100,23 @@ class WebAIManager:
 
     @staticmethod
     def _get_default_config() -> dict:
-        return {
+        from workers.platform.app_config.config_paths import (
+            get_config_path, get_page_defaults,
+        )
+        cfg = {
             "provider_id": "deepseek",
             "webai_timeout": 60,
             "webai_max_retries": 2,
-            "state_dir": DEFAULT_STATE_DIR,
+            "state_dir": "config/web_ai_sessions/",
         }
+        page = get_page_defaults("web_ai")
+        if page:
+            cfg.update(page)
+        state_dir = cfg.get("state_dir") or "config/web_ai_sessions/"
+        if not os.path.isabs(state_dir):
+            state_dir = get_config_path(state_dir)
+        cfg["state_dir"] = state_dir
+        return cfg
 
     def get_config(self, key: str, default=None):
         return self._config.get(key, default)
@@ -116,7 +128,10 @@ class WebAIManager:
     # ── Session 管理 ──
 
     def get_state_path(self, provider_id: str = "deepseek") -> str:
+        from workers.platform.app_config.config_paths import get_config_path
         state_dir = self._config.get("state_dir", DEFAULT_STATE_DIR)
+        if not os.path.isabs(state_dir):
+            state_dir = get_config_path(state_dir)
         os.makedirs(state_dir, exist_ok=True)
         return os.path.join(state_dir, f"{provider_id}_state.json")
 

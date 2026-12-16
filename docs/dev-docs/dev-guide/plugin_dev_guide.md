@@ -425,8 +425,10 @@ api = get_api()
 获取 StarDebate 版本号。
 
 ```python
-version = api.get_app_version()  # 返回值如 "1.5.0"（来自 config/config.json）
+version = api.get_app_version()  # 返回值如 "1.5.0"（来自随包 config/config.defaults.json）
 ```
+
+> 版本号唯一来源是随包只读的 `config/config.defaults.json`；用户配置目录中的 `config.json` 不再保存 `version`。
 
 #### `api.get_current_project_path() -> str | None`
 
@@ -956,6 +958,12 @@ config = api.get_api_config()
 > 的扁平视图（`api_url` / `api_key` / `model` 为当前选中服务商的值），
 > 插件与 Worker 消费端无需任何改动。服务商预设注册表位于
 > `workers/shell/settings/api_providers.py`，新增服务商只需在该表登记。
+>
+> **配置存储位置（默认值与用户配置分离）**：
+> - 随包只读默认值：`config/config.defaults.json` 的 `api` 分区（源码版项目根 / EXE 版可执行文件同级目录）
+> - 用户 API 配置（含加密 Key）：`%APPDATA%\StarDebate\config\api_config.json`（可用 `STARDEBATE_CONFIG_DIR` 覆盖根目录），
+>   通过 `workers.platform.app_config.config_paths.get_config_path("config/api_config.json")` 定位，**不要**硬编码 `config/api_config.json` 相对路径
+> - 旧版安装目录中的 `api_config.json` 会在首次启动时自动迁移到用户配置目录
 
 
 ---
@@ -2441,7 +2449,7 @@ def on_enable():
 | Disabled | 40% 透明度 | muted 色 | `setEnabled(False)` 后置灰 |
 
 **主题适配**：
-组件自动从 `config.json` 读取当前主题，从对应 `theme.json` 获取配色，两主题（Notion Dark 深色/Notion Light 浅色）均适用。
+组件自动从合并后的应用配置（`config/config.defaults.json` 默认值 + 用户 `config.json` 覆盖，经 `get_theme_name()` / `load_app_config()` 读取）获取当前主题，从对应 `theme.json` 获取配色，两主题（Notion Dark 深色/Notion Light 浅色）均适用。
 
 > **提示**：如需批量创建多个复选框，可以让 `create_checkbox()` 返回的控件存入列表，后续通过遍历操作状态。
 
@@ -3231,11 +3239,11 @@ def on_enable():
 | 目的 | 记录"做了什么、成功与否" | 记录"内部发生了什么" |
 | 自动性 | 全自动（monkey-patch） | 需手动插入 + 调试台开启 |
 | 输出 | 摘要：✅/❌ + 耗时 | 详情：值变化/调用栈/响应体 |
-| 开关 | `config/chronicle_config.json` | 调试台「调试模式」 |
+| 开关 | 用户配置目录 `config/chronicle_config.json`（`get_config_path()` 定位，默认值见 `config.defaults.json` 的 `pages.chronicle`） | 调试台「调试模式」 |
 
 #### 4.18.5 配置
 
-`config/chronicle_config.json`：
+用户配置目录 `config/chronicle_config.json`（`get_config_path("config/chronicle_config.json")`，首次启动自动迁移）：
 
 ```json
 {
@@ -4141,7 +4149,7 @@ if not WebEngineInstaller.is_available():
 - **载荷之外，PyQt5 本体必须带齐 WebEngine 强依赖**（`_BASE_DEP_FILES`）：`QtPrintSupport.pyd`、`QtWebChannel.pyd`、`Qt5/bin/Qt5PrintSupport.dll`、`Qt5/bin/Qt5WebChannel.dll`、`Qt5/bin/Qt5Positioning.dll`、`Qt5/bin/Qt5QuickWidgets.dll`。原因：`QtWebEngineWidgets.pyd` 加载时会 `import PyQt5.QtPrintSupport / PyQt5.QtWebChannel`；`Qt5WebEngineCore.dll` 直接依赖 `Qt5Positioning.dll`；`Qt5WebEngineWidgets.dll` 直接依赖 `Qt5QuickWidgets.dll`。源码版由 PyQt5 本体自带；EXE 版由引导器内置（`tools/build/build_v6_6_0.py` 的 `BUILD_SPEC`：`HIDDEN_IMPORTS` 加入两个绑定模块、`binaries_items` 显式补 4 个 Qt DLL、构建后 `verify_webengine_deps()` 校验）。缺文件时 `install_payload()` 直接返回失败并列出缺失项、回滚本次已复制内容且不写 manifest（不再“装完仍然提示安装”），最近一次失败原因可通过 `WebEngineInstaller.last_error()` 读取。缓存完整性由 `WebEngineInstaller._cache_ready()` 判定（7 个载荷文件 + `Qt5/resources`、`Qt5/translations/qtwebengine_locales` 非空），残缺缓存会重新下载。
 - 不要调用 `page().setBackgroundColor(Qt.transparent)`：透明背景走 GPU 合成，部分环境会挂起；深色外围改用 `generate_preview_html(body_bg=tc("crust"))`。
 - 安装完成后仍提示重启（`_needs_restart`）；重启后 `bootstrap_installed()` 检测到主环境已装即直接 `import`。
-- **国内镜像源**：wheel 下载默认走阿里云（`config.json` 的 `pypi_mirror`，默认 `"aliyun"`，可选 `"tsinghua"` / `"tencent"` / `"official"` 或自定义镜像前缀）；单个镜像失败自动依次回退清华 → 腾讯云 → 官方。元数据查询仍走 PyPI 官方 JSON API（国内镜像无 JSON 接口），仅下载直链做前缀替换。
+- **国内镜像源**：wheel 下载默认走阿里云（`pypi_mirror` 默认值在随包 `config/config.defaults.json`，可在用户配置目录 `config.json` 覆盖，可选 `"aliyun"` / `"tsinghua"` / `"tencent"` / `"official"` 或自定义镜像前缀）；单个镜像失败自动依次回退清华 → 腾讯云 → 官方。元数据查询仍走 PyPI 官方 JSON API（国内镜像无 JSON 接口），仅下载直链做前缀替换。
 - 所有关键 def 均接入调试台监视钩子（`function_watch` / `api_watch` / `variable_watch`）
 
 #### 4.25.5 新文件清单
@@ -5271,14 +5279,12 @@ class MyPluginDialog(QDialog):
 ```python
 import json
 from pathlib import Path
+from workers.platform.app_config.config_paths import get_theme_name
 
 def _get_theme_colors():
-    """读取当前激活主题的色板"""
-    project_root = Path(__file__).parent.parent.parent
-    config_path = project_root / "config" / "config.json"
-    with open(config_path, "r", encoding="utf-8") as f:
-        theme_name = json.load(f).get("theme", "notion_dark")
-    theme_path = project_root / "style" / "themes" / theme_name / "theme.json"
+    """读取当前激活主题的色板（默认值打底 + 用户配置覆盖）"""
+    theme_name = get_theme_name("notion_dark")
+    theme_path = Path(__file__).parent.parent.parent / "style" / "themes" / theme_name / "theme.json"
     with open(theme_path, "r", encoding="utf-8") as f:
         return json.load(f)["colors"]
 
@@ -5726,7 +5732,7 @@ update_v5.0.0_to_v5.1.0.zip
 |--------|----------|
 | `update_started` | 用户确认开始更新流程 |
 | `update_cancelled` | 用户取消或更新失败 |
-| `check_cache_updated` | GitHub 检查成功并写入 `config.json` 的 `update_check_cache` 后触发；关于页版本卡片据此就地刷新文案 |
+| `check_cache_updated` | GitHub 检查成功并写入用户配置目录 `config.json` 的 `update_check_cache` 后触发；关于页版本卡片据此就地刷新文案 |
 
 > **检查结果缓存（v6.7+）**：`workers.platform.updater.update_utils` 提供 `get_update_check_cache()` / `write_update_check_cache(is_latest, latest_version)` / `is_update_check_cache_valid()`。缓存字段为 `latest_version`、`is_latest`、`channel`、`checked_version`、`checked_at`；通道（`update_beta_channel`）或当前版本（`version`）变化后旧缓存自动失效，读取函数返回 `None`。
 

@@ -24,7 +24,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QIcon
 
 # ── 配置路径统一解析（持久化配置 vs 打包资源）───────────────────
-from workers.platform.app_config import get_config_path, get_packaged_path
+from workers.platform.app_config import get_config_path, get_packaged_path, get_defaults_path
 
 # ── 主窗口拆分：UI 组装 + 胶水层 9 个 domain mixin ──────────────
 from workers.shell.star_debate.ui_assembly import UIAssemblyMixin
@@ -140,6 +140,7 @@ class StarDebateApp(
 
     CONFIG_FILE = get_config_path("config/config.json")
     API_CONFIG_FILE = get_config_path("config/api_config.json")
+    DEFAULTS_FILE = get_defaults_path()
 
     def __init__(self, log_queue: multiprocessing.Queue, log_path: str,
                  log_settings: dict = None,
@@ -188,6 +189,7 @@ class StarDebateApp(
         # ── 应用配置管理器（核心功能）────────────────────────────────
         self._app_cfg = self._safe_init("应用配置", AppConfigManager, self,
                                          self.CONFIG_FILE, self.API_CONFIG_FILE,
+                                         self.DEFAULTS_FILE,
                                          category="core")
 
         # ── API 密钥加密存储迁移（一次性；失败不阻塞启动）───────────
@@ -498,10 +500,8 @@ class StarDebateApp(
             QTimer.singleShot(1000, self._updater_mgr.check_on_startup)
             # 如果开启了 GitHub 自动检查，启动后也触发
             try:
-                cfg_path = get_config_path("config/config.json")
-                import json
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    _startup_cfg = json.load(f)
+                from workers.platform.app_config.config_paths import load_app_config
+                _startup_cfg = load_app_config()
                 if _startup_cfg.get("auto_check_github_update", True):
                     # 稍微延迟以不影响主窗口加载
                     QTimer.singleShot(3000, self._updater_mgr.check_github)
@@ -625,13 +625,8 @@ class StarDebateApp(
         if not hasattr(self, '_nav_mgr') or self._nav_mgr is None:
             return
         try:
-            from workers.platform.app_config.config_paths import get_config_path
-            cfg_path = get_config_path("config/config.json")
-            if not os.path.isfile(cfg_path):
-                return
-            with open(cfg_path, "r", encoding="utf-8") as f:
-                import json
-                data = json.load(f)
+            from workers.platform.app_config.config_paths import load_app_config
+            data = load_app_config()
             visible = data.get("show_nav_labels", True)
             self._nav_mgr.set_labels_visible(visible)
         except Exception:
@@ -654,16 +649,12 @@ class StarDebateApp(
     def _load_dev_mode_config(self):
         """从 config.json 读取开发者模式配置，存入 self._disabled_features。"""
         try:
-            import json
-            from workers.platform.app_config.config_paths import get_config_path
-            cfg_path = get_config_path("config/config.json")
-            if os.path.isfile(cfg_path):
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                dev_mode = cfg.get("developer_mode", False)
-                self._disabled_features = (
-                    [] if dev_mode else cfg.get("disabled_features", [])
-                )
+            from workers.platform.app_config.config_paths import load_app_config
+            cfg = load_app_config()
+            dev_mode = cfg.get("developer_mode", False)
+            self._disabled_features = (
+                [] if dev_mode else cfg.get("disabled_features", [])
+            )
             self._log_client.info(
                 f"开发者模式: {'开启' if not self._disabled_features else '关闭'} "
                 f"(禁用: {self._disabled_features or '无'})"

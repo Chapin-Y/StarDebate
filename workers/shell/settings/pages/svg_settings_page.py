@@ -50,6 +50,10 @@ _MODE_LABELS = {
 
 
 def get_default_config() -> dict:
+    from workers.platform.app_config.config_paths import get_page_defaults
+    data = get_page_defaults("svg_renderer")
+    if data:
+        return dict(data)
     return {"mode": "mono", "cache_enabled": True, "cache_max": 256}
 
 

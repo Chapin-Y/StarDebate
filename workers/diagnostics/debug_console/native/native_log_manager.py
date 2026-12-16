@@ -37,7 +37,7 @@ from datetime import datetime
 #  默认配置
 # ════════════════════════════════════════════════════════
 
-DEFAULT_CONFIG = {
+_FALLBACK_DEFAULT_CONFIG = {
     "enabled": True,
     "db_path": "docs/log/native.db",
     "batch_interval_ms": 200,
@@ -67,6 +67,30 @@ DEFAULT_CONFIG = {
         "path_prefixes": [],
     },
 }
+
+
+def _deep_merge_defaults(base: dict, override: dict) -> dict:
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge_defaults(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _build_default_config() -> dict:
+    try:
+        from workers.platform.app_config.config_paths import get_page_defaults
+        page = get_page_defaults("native_log")
+        if page:
+            return _deep_merge_defaults(_FALLBACK_DEFAULT_CONFIG, page)
+    except Exception:
+        pass
+    return json.loads(json.dumps(_FALLBACK_DEFAULT_CONFIG))
+
+
+DEFAULT_CONFIG = _build_default_config()
 
 
 # ════════════════════════════════════════════════════════
@@ -200,7 +224,8 @@ class NativeEventManager:
     # ── 配置 ──────────────────────────────────────────
 
     def _config_path(self) -> str:
-        return os.path.join(self._project_root, "config", self.CONFIG_FILENAME)
+        from workers.platform.app_config.config_paths import get_config_path
+        return get_config_path(f"config/{self.CONFIG_FILENAME}")
 
     def _load_config(self) -> dict:
         cfg_path = self._config_path()
@@ -211,11 +236,11 @@ class NativeEventManager:
                 # 合并默认值
                 return self._merge_config(cfg)
             else:
-                cfg = dict(DEFAULT_CONFIG)
+                cfg = json.loads(json.dumps(DEFAULT_CONFIG))
                 self._save_config(cfg)
                 return cfg
         except Exception:
-            return dict(DEFAULT_CONFIG)
+            return json.loads(json.dumps(DEFAULT_CONFIG))
 
     def _merge_config(self, cfg: dict) -> dict:
         """递归合并用户配置与默认配置（保留默认项中未登记的扩展键）。"""

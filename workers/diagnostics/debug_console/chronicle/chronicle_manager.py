@@ -287,32 +287,39 @@ class ActivityChronicle:
 
     @property
     def config_path(self) -> str:
-        import os
-        from components.resources.res_path import get_resource_root
-        return os.path.join(
-            get_resource_root(),
-            "config", "chronicle_config.json"
-        )
+        from workers.platform.app_config.config_paths import get_config_path
+        return get_config_path("config/chronicle_config.json")
 
     def _load_config(self) -> dict:
+        defaults = dict(self.DEFAULT_CONFIG)
+        try:
+            from workers.platform.app_config.config_paths import get_page_defaults
+            page_defaults = get_page_defaults("chronicle")
+            if page_defaults:
+                defaults.update(page_defaults)
+        except Exception:
+            pass
         try:
             with open(self.config_path, "r", encoding="utf-8") as f:
                 cfg = json.load(f)
-            for key in self.DEFAULT_CONFIG:
+            for key in defaults:
                 if key not in cfg:
-                    cfg[key] = self.DEFAULT_CONFIG[key]
+                    cfg[key] = defaults[key]
             # 深度合并 max_duration_ms
             if "max_duration_ms" in cfg:
-                defaults = self.DEFAULT_CONFIG["max_duration_ms"]
+                base = defaults.get("max_duration_ms") or {}
                 if isinstance(cfg["max_duration_ms"], dict):
-                    for cat in defaults:
+                    for cat in base:
                         if cat not in cfg["max_duration_ms"]:
-                            cfg["max_duration_ms"][cat] = defaults[cat]
+                            cfg["max_duration_ms"][cat] = base[cat]
                 else:
-                    cfg["max_duration_ms"] = dict(defaults)
+                    cfg["max_duration_ms"] = dict(base)
             return cfg
         except Exception:
-            return dict(self.DEFAULT_CONFIG)
+            return {
+                k: (dict(v) if isinstance(v, dict) else v)
+                for k, v in defaults.items()
+            }
 
     def _save_config(self):
         try:

@@ -4,7 +4,7 @@
 
 职责：
   1. 扫描 extensions/*/extension.json，读取 overrides / dependencies / entry
-  2. 读取 config/installed_extensions.json 得到已启用集合
+  2. 读取用户配置目录 config/installed_extensions.json 得到已启用集合
   3. 依赖校验（缺失/未启用）→ 循环依赖 → 覆盖冲突 → 拓扑排序
   4. 安装 sys.meta_path import hook（.py 覆盖）与资源覆盖表
   5. 输出 status_report() 供阶段二与 UI 展示
@@ -20,8 +20,6 @@ import importlib.util
 import importlib.machinery
 
 from .dependency import topo_order, find_cycles
-
-STATE_FILENAME = "config/extension_overlay_state.json"
 
 _overlay = None
 
@@ -146,8 +144,8 @@ class ExtensionOverlay:
     def __init__(self, root: str):
         self.root = os.path.abspath(root)
         self.extension_dir = os.path.join(self.root, "extensions")
-        self.installed_json = os.path.join(
-            self.root, "config", "installed_extensions.json")
+        from workers.platform.app_config.config_paths import get_config_path
+        self.installed_json = get_config_path("config/installed_extensions.json")
 
         self.manifests = {}        # {ext_id: ExtensionManifest}
         self.enabled_ids = []      # 最终生效顺序（拓扑排序后）

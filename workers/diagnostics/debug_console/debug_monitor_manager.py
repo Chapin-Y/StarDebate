@@ -60,7 +60,8 @@ class DebugMonitorManager(QObject):
             raise RuntimeError("DebugMonitorManager 是单例，请使用 instance() 获取")
         super().__init__()
         self._project_root = project_root
-        self._config_path = os.path.join(project_root, "config", "debug_monitor.json")
+        from workers.platform.app_config.config_paths import get_config_path
+        self._config_path = get_config_path("config/debug_monitor.json")
 
         # 配置数据
         self._config: dict = {}
@@ -99,7 +100,8 @@ class DebugMonitorManager(QObject):
 
     @staticmethod
     def _default_config() -> dict:
-        return {
+        from workers.platform.app_config.config_paths import get_page_defaults
+        fallback = {
             "debug_mode_enabled": False,
             "monitors": {k: False for k in MONITOR_TYPES},
             "options": {
@@ -110,6 +112,17 @@ class DebugMonitorManager(QObject):
                 "api_log_headers": False,
             },
         }
+        page = get_page_defaults("debug_monitor")
+        if not page:
+            return fallback
+        merged = dict(fallback)
+        merged.update(page)
+        for sub in ("monitors", "options"):
+            if isinstance(page.get(sub), dict):
+                sub_merged = dict(fallback.get(sub) or {})
+                sub_merged.update(page[sub])
+                merged[sub] = sub_merged
+        return merged
 
     def reset_to_default(self):
         """恢复默认配置。"""

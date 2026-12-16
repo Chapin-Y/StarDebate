@@ -60,7 +60,6 @@ from .update_utils import (
     save_installed_manifest,
     cleanup_replaced_old_files,
     write_update_check_cache,
-    _merge_json_file,
 )
 from .update_checker import UpdateChecker
 from .update_dialogs import (
@@ -618,7 +617,7 @@ class UpdateManager(QObject):
             QTimer.singleShot(100, step_3)
 
         def step_3():
-            """覆盖文件（锁定的 exe/dll/pyd 走改名延迟替换，config.json 字段级合并）"""
+            """覆盖文件（锁定的 exe/dll/pyd 走改名延迟替换）"""
             if self._progress_panel:
                 self._progress_panel.set_step(3)
             self._progress_panel.set_custom_status("正在覆盖文件...", 65)
@@ -631,11 +630,6 @@ class UpdateManager(QObject):
                 src = os.path.join(new_files_root, rel.replace("/", os.sep))
                 dst = os.path.join(self._project_root, rel.replace("/", os.sep))
                 try:
-                    if rel == "config/config.json":
-                        # 字段级合并：保留用户设置，强制更新 version 等白名单键
-                        _merge_json_file(src, dst)
-                        copied += 1
-                        continue
                     if rel.lower().endswith((".exe", ".dll", ".pyd")):
                         ok, mode = replace_locked_file(src, dst)
                         if ok:
@@ -1115,9 +1109,6 @@ class UpdateManager(QObject):
                 self._progress_panel.set_step(3)
             self._progress_panel.set_custom_status("正在覆盖文件...", 65)
 
-            from workers.platform.updater import update_utils as _uu_mod
-            _uu_mod._MERGE_JSON_PATHS.discard("config/config.json")
-
             staging = get_staging_dir()
             new_files_dir = os.path.join(staging, _NEW_FILES_DIR)
 
@@ -1225,13 +1216,6 @@ class UpdateManager(QObject):
             if self._progress_panel:
                 self._progress_panel.set_step(3)
             self._progress_panel.set_custom_status("正在覆盖文件...", 65)
-
-            # ★ 临时移除 config.json 的字段级合并路径，
-            #   确保本次更新可以直接覆盖版本号字段。
-            #   后续版本将由重启后加载的新版 _merge_json_file
-            #   （含 _FORCE_UPDATE_KEYS 白名单）处理合并。
-            from workers.platform.updater import update_utils as _uu_mod
-            _uu_mod._MERGE_JSON_PATHS.discard("config/config.json")
 
             staging = get_staging_dir()
             new_files_dir = os.path.join(staging, _NEW_FILES_DIR)

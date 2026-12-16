@@ -83,9 +83,8 @@ _BASE_DEP_FILES = (
 def _configured_mirror() -> str:
     """从 config/config.json 读取 pypi_mirror，失败回退默认。"""
     try:
-        from workers.platform.app_config.config_paths import get_config_path
-        with open(get_config_path("config/config.json"), "r", encoding="utf-8") as f:
-            cfg = json.load(f)
+        from workers.platform.app_config.config_paths import load_app_config
+        cfg = load_app_config()
         value = (cfg.get("pypi_mirror") or "").strip().rstrip("/")
         if not value:
             return DEFAULT_MIRROR

@@ -374,15 +374,8 @@ class NewDebateWindow(QWidget):
         """加载主题 QSS + 用 tc() 动态生成内容区 QSS"""
         # ── 加载 title_bar.qss（主题目录）──
         combined = ""
-        theme_name = "catppuccin_mocha"
-        config_path = get_config_path("config/config.json")
-        if os.path.isfile(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                theme_name = cfg.get("theme", theme_name)
-            except (json.JSONDecodeError, OSError):
-                pass
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme_name = get_theme_name("notion_dark")
         theme_dir = os.path.join(self._get_project_root(), "style", "themes", theme_name)
         for fname in ("title_bar.qss",):
             fp = os.path.join(theme_dir, fname)

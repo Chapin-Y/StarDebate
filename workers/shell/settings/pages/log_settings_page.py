@@ -92,6 +92,10 @@ NATIVE_ADV_LABELS = {
 
 
 def get_default_config() -> dict:
+    from workers.platform.app_config.config_paths import get_page_defaults
+    data = get_page_defaults("log_settings")
+    if data:
+        return data
     return {
         "version": 2,
         "master_enabled": True,

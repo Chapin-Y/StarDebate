@@ -57,8 +57,27 @@ def set_installed(root, pairs):
           json.dumps([{"id": i, "enabled": e} for i, e in pairs], ensure_ascii=False))
 
 
+def _use_config_root(root):
+    """让用户配置目录指向临时 root（覆盖层从 get_config_path 读取已启用清单）。"""
+    from workers.platform.app_config.config_paths import reset_path_cache
+    old = os.environ.get("STARDEBATE_CONFIG_DIR")
+    os.environ["STARDEBATE_CONFIG_DIR"] = root
+    reset_path_cache()
+    return old
+
+
+def _restore_config_root(old):
+    from workers.platform.app_config.config_paths import reset_path_cache
+    if old is None:
+        os.environ.pop("STARDEBATE_CONFIG_DIR", None)
+    else:
+        os.environ["STARDEBATE_CONFIG_DIR"] = old
+    reset_path_cache()
+
+
 def test_validate_and_conflict():
     root = tempfile.mkdtemp(prefix="ext_overlay_")
+    old_cfg = _use_config_root(root)
     try:
         # 本体文件
         write(os.path.join(root, "workers", "materials", "notes", "notes_manager.py"), "VALUE='ORIGINAL'\n")
@@ -103,11 +122,13 @@ def test_validate_and_conflict():
         check("resolve_resource fallback",
               ov.resolve_resource("config/missing.json").endswith("missing.json"))
     finally:
+        _restore_config_root(old_cfg)
         shutil.rmtree(root, ignore_errors=True)
 
 
 def test_import_hook():
     root = tempfile.mkdtemp(prefix="ext_hook_")
+    old_cfg = _use_config_root(root)
     try:
         write(os.path.join(root, "pkg", "__init__.py"), "")
         write(os.path.join(root, "pkg", "mod.py"), "VALUE = 'ORIGINAL'\n")
@@ -142,6 +163,7 @@ def test_import_hook():
             if root in sys.path:
                 sys.path.remove(root)
     finally:
+        _restore_config_root(old_cfg)
         shutil.rmtree(root, ignore_errors=True)
 
 

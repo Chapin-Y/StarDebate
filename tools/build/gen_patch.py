@@ -14,7 +14,7 @@
 
 用法（进阶）：
     python tools/gen_patch.py --dry-run                # 仅预览，不生成 ZIP
-    python tools/gen_patch.py --bump-version           # 同时写入 config.json
+    python tools/gen_patch.py --bump-version           # 同时写入 config/config.defaults.json
     python tools/gen_patch.py --ref v6.3.3..v6.3.4     # 使用任意 git 范围
     python tools/gen_patch.py --since "2 days ago"     # 按时间范围检测
 """
@@ -132,9 +132,9 @@ def find_from_ref(from_version: str | None = None) -> str | None:
         print(f"  🔖 检测到最新 tag: {tags[0]}")
         return tags[0]
 
-    # 3. 从 config.json 读版本号并回退 patch
+    # 3. 从 config.defaults.json 读版本号并回退 patch
     current_ver = read_config_version()
-    print(f"  ⚠ 未找到 git tag，从 config.json 读取当前版本: v{current_ver}")
+    print(f"  ⚠ 未找到 git tag，从 config/config.defaults.json 读取当前版本: v{current_ver}")
     # 从 commit message 搜索上一个版本号
     parts = current_ver.split(".")
     if len(parts) == 3:
@@ -257,16 +257,31 @@ def is_excluded(path: str) -> bool:
     # 排除示例配置
     if parts[-1].endswith(".example.json"):
         return True
+    # config/ 下仅随包静态配置可进入补丁；用户配置与运行态文件绝不打包
+    if parts[0] == "config" and len(parts) == 2:
+        if parts[-1] not in STATIC_CONFIG_FILES:
+            return True
     return False
 
 
 # ════════════════════════════════════════════════════════════════════════
-#  版本号 / config.json
+#  版本号 / config.defaults.json
 # ════════════════════════════════════════════════════════════════════════
 
+# 随包静态配置白名单：只有这些文件允许进入发布物/补丁
+STATIC_CONFIG_FILES = {
+    "config.defaults.json",
+    "changelog.json",
+    "command_defs.json",
+    "menu_main_window.json",
+    "nav_registry.json",
+    "top_nav_registry.json",
+}
+
+
 def read_config_version() -> str:
-    """从 config/config.json 读取版本号。"""
-    path = os.path.join(PROJECT_ROOT, "config", "config.json")
+    """从 config/config.defaults.json 读取版本号。"""
+    path = os.path.join(PROJECT_ROOT, "config", "config.defaults.json")
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f).get("version", "1.0.0")
 
@@ -296,15 +311,14 @@ def bump_major(version: str) -> str:
 
 
 def write_config_version(new_version: str):
-    """将新版本号写回 config.json。"""
-    path = os.path.join(PROJECT_ROOT, "config", "config.json")
+    """将新版本号写回 config/config.defaults.json（版本唯一来源）。"""
+    path = os.path.join(PROJECT_ROOT, "config", "config.defaults.json")
     with open(path, "r", encoding="utf-8") as f:
         config = json.load(f)
     config["version"] = new_version
-    config["last_viewed_intro_version"] = new_version
     with open(path, "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
-    print(f"  📝 config.json version → {new_version}")
+    print(f"  📝 config/config.defaults.json version → {new_version}")
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -396,7 +410,7 @@ def main():
     parser.add_argument("--since", help="按时间范围 (如 '2 days ago', '2026-06-20')")
     parser.add_argument("--include-uncommitted", "-u", action="store_true",
                         help="同时包含工作区未提交的修改 (git diff + git status)")
-    parser.add_argument("--bump-version", "-b", action="store_true", help="生成 ZIP 后同步更新 config.json 版本号")
+    parser.add_argument("--bump-version", "-b", action="store_true", help="生成 ZIP 后同步更新 config/config.defaults.json 版本号")
     parser.add_argument("--bump-minor", action="store_true", help="目标版本为 minor+1")
     parser.add_argument("--bump-major", action="store_true", help="目标版本为 major+1")
     parser.add_argument("--notes", "-n", help="Release Notes 文件路径 (.md)")
@@ -476,10 +490,6 @@ def main():
             deleted.append(path)
         elif status.startswith("R"):
             added.append(path)
-
-    # 确保 config.json 始终包含（如果有变更）
-    config_path = "config/config.json"
-    chlog_path = "config/changelog.json"
 
     print(f"\n  修改 ({len(modified)} 项):")
     for p in modified:
@@ -591,7 +601,7 @@ def main():
 
     sz_kb = os.path.getsize(zip_path) / 1024
 
-    # ── 9. 可选：更新 config.json ──
+    # ── 9. 可选：更新版本号 ──
     if args.bump_version:
         write_config_version(to_version)
 
@@ -604,7 +614,7 @@ def main():
     print(f"  📍 {zip_path}")
     print(f"\n  💡 下一步:")
     if args.bump_version:
-        print(f"     git add config/config.json && git commit -m 'chore: bump version to v{to_version}'")
+        print(f"     git add config/config.defaults.json && git commit -m 'chore: bump version to v{to_version}'")
     print(f"     git tag v{to_version}")
     print(f"     git push --tags")
     print(f"     将 {zip_name} 放入软件根目录，启动时自动检测")

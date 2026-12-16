@@ -53,9 +53,8 @@ def _load_github_dialog_qss() -> str:
     global _qss_cache, _qss_theme
 
     try:
-        cfg_path = get_config_path("config/config.json")
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            theme = json.load(f).get("theme", "notion_dark")
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme = get_theme_name("notion_dark")
     except Exception:
         theme = "notion_dark"
 

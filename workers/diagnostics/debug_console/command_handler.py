@@ -241,9 +241,8 @@ class CommandHandler:
 
     def _aliases_path(self) -> str:
         if not self.ALIASES_FILE:
-            self.ALIASES_FILE = os.path.join(
-                get_resource_root(), "config", "aliases.json"
-            )
+            from workers.platform.app_config.config_paths import get_config_path
+            self.ALIASES_FILE = get_config_path("config/aliases.json")
         return self.ALIASES_FILE
 
     def _load_aliases(self):
@@ -747,15 +746,25 @@ class CommandHandler:
 
     def _cmd_log_keep(self, log_fn, mw):
         """一次性命令：保留本次运行日志，正常退出时不删除。"""
-        log_cfg_path = os.path.join(
-            get_resource_root(), "config", "log_settings.json")
+        from workers.platform.app_config.config_paths import (
+            get_config_path,
+            get_page_defaults,
+        )
+        log_cfg_path = get_config_path("config/log_settings.json")
         try:
-            with open(log_cfg_path, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
+            cfg = {}
+            if os.path.isfile(log_cfg_path):
+                with open(log_cfg_path, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    cfg = loaded
+            if not cfg:
+                cfg = get_page_defaults("log_settings")
             if cfg.get("log_service", {}).get("keep_normal_exit_log", False):
                 log_fn("INFO", "已标记过保留，本次退出日志不会删除")
             else:
                 cfg.setdefault("log_service", {})["keep_normal_exit_log"] = True
+                os.makedirs(os.path.dirname(log_cfg_path), exist_ok=True)
                 with open(log_cfg_path, "w", encoding="utf-8") as f:
                     json.dump(cfg, f, ensure_ascii=False, indent=2)
                 log_fn("INFO", "已标记保留，此次退出时日志不会被删除")

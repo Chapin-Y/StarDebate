@@ -104,8 +104,8 @@ def _read_json(path: str) -> dict:
 
 def current_project_path() -> str:
     """当前 / 最后打开的辩论项目文件夹（不存在则返回空串）。"""
-    cfg = _read_json(get_config_path("config/config.json"))
-    path = cfg.get("last_project") or ""
+    from workers.platform.app_config.config_paths import load_app_config
+    path = load_app_config().get("last_project") or ""
     if path and os.path.isdir(path):
         return path
     return ""

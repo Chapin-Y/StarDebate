@@ -53,12 +53,10 @@ class ColorMap:
 
     def _detect_and_load(self):
         """从持久化 config.json 读取当前主题名并加载"""
-        config_path = get_config_path("config/config.json")
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            theme = data.get("theme", "notion_dark")
-        except (json.JSONDecodeError, OSError):
+            from workers.platform.app_config.config_paths import load_app_config
+            theme = load_app_config().get("theme", "notion_dark")
+        except Exception:
             theme = "notion_dark"
         self._theme_name = theme
         self._theme_type = "light" if theme in _LIGHT_THEMES else "dark"

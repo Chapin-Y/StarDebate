@@ -76,20 +76,17 @@ def _load_theme_cache():
         "accent_purple": "#2E6DDE",
     }
     try:
-        config_path = get_config_path("config/config.json")
-        if os.path.isfile(config_path):
-            with open(config_path, "r", encoding="utf-8") as f:
-                config = json.load(f)
-            theme_name = config.get("theme", "catppuccin_mocha")
-            theme_path = os.path.join(get_resource_root(), "style", "themes", theme_name, "theme.json")
-            if os.path.isfile(theme_path):
-                with open(theme_path, "r", encoding="utf-8") as f:
-                    theme = json.load(f)
-                theme_type = theme.get("type", "dark")
-                scheme = theme.get("icon_scheme", "white")
-                theme_colors = theme.get("colors", {})
-                if isinstance(theme_colors, dict):
-                    colors.update(theme_colors)
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme_name = get_theme_name("notion_dark")
+        theme_path = os.path.join(get_resource_root(), "style", "themes", theme_name, "theme.json")
+        if os.path.isfile(theme_path):
+            with open(theme_path, "r", encoding="utf-8") as f:
+                theme = json.load(f)
+            theme_type = theme.get("type", "dark")
+            scheme = theme.get("icon_scheme", "white")
+            theme_colors = theme.get("colors", {})
+            if isinstance(theme_colors, dict):
+                colors.update(theme_colors)
     except Exception:
         pass
 

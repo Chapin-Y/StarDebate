@@ -15,7 +15,7 @@
 用法：
     python tools/gen_release.py                          # 源码全量 ZIP + manifest
     python tools/gen_release.py --to 6.5.0               # 指定目标版本号
-    python tools/gen_release.py --to 6.5.0 --bump        # 同时写入 config.json
+    python tools/gen_release.py --to 6.5.0 --bump        # 同时写入 config/config.defaults.json
     python tools/gen_release.py --exe Packaged/v6_5_0/StarDebate.exe    # 嵌入 boot EXE
     python tools/gen_release.py --iss Packaged/v6_5_0/StarDebate_Setup.iss  # 编译安装包
     python tools/gen_release.py --upload                 # gh CLI 创建 draft Release 并上传
@@ -97,21 +97,16 @@ EXCLUDED_FILES = {
     "manifest.json",
 }
 
-# 运行时可变状态文件：不进 manifest（本地内容与构建时必然不同，纳入会导致每次更新都误判变更）
-RUNTIME_STATE_PATHS = {
-    "config/aliases.json",
-    "config/api_config.example.json",
-    "config/api_config.json",
-    "config/installed_extensions.json",
-    "config/installed_plugins.json",
-    "config/keyboard_shortcuts.json",
-    "config/log_settings.json",
-    "config/menu_main_window.json",
-    "config/storage_settings.json",
-    "config/stardebate_index.json",
+# 随包静态配置白名单：config/ 下只有这些文件允许进入发布物
+# （用户配置与运行态数据位于用户配置目录，不在包内，见 config_paths.py）。
+STATIC_CONFIG_FILES = {
+    "config.defaults.json",
+    "changelog.json",
+    "command_defs.json",
+    "menu_main_window.json",
+    "nav_registry.json",
+    "top_nav_registry.json",
 }
-# config/config.json 保留字段级升级；完整性修复仍跳过它。
-RUNTIME_STATE_PREFIXES = ("config/web_ai_sessions/",)
 
 ISCC_CANDIDATES = [
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
@@ -121,30 +116,6 @@ ISCC_CANDIDATES = [
 
 # EXE 版 boot 只把 exe 同级目录加入 sys.path，pip 包必须随发行物外置
 VENDORED_PACKAGES = ["qfluentwidgets", "qframelesswindow", "darkdetect", "dulwich"]
-
-# 出厂配置：git 里的 config.json 是开发者本机状态，发行物必须抹掉用户级开关与机器相关路径。
-# 只改 staging 副本，不动工作区的 config.json（开发机继续保留自己的设置）。
-FACTORY_CONFIG_OVERRIDES = {
-    "developer_mode": False,          # 开发者模式默认关闭
-    "update_beta_channel": False,     # 更新尝鲜（接收测试版）默认关闭
-    "auto_check_github_update": True,
-    "last_project": "",               # 开发机的最近项目路径不可外发
-    "disabled_features": [],
-    "vcs_remote_url": "",             # 远程仓库地址属于开发机配置不可外发
-    "vcs_remote_user": "",
-    "vcs_auto_commit": False,
-    "vcs_auto_push": False,
-    "pypi_mirror": "aliyun",
-}
-# 机器相关的检查结果缓存/凭据密文/本机路径不可进发行物：
-# update_check_cache 会让新装用户首屏就显示「发现新版本」；
-# vcs_remote_token_enc 是开发机 DPAPI 密文；recent_projects 与 pe_expanded_keys 含本机路径。
-FACTORY_CONFIG_DROP_KEYS = (
-    "update_check_cache",
-    "vcs_remote_token_enc",
-    "recent_projects",
-    "pe_expanded_keys",
-)
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -180,23 +151,14 @@ def is_excluded(rel_path: str) -> bool:
         return True
     if re.match(r"update_v.+_to_v.+\.zip$", parts[-1]):
         return True
-    if rel_path.replace("\\", "/").startswith(RUNTIME_STATE_PREFIXES):
-        return True
-    if rel_path.replace("\\", "/") in RUNTIME_STATE_PATHS:
-        return True
+    if parts[0] == "config":
+        if len(parts) != 2 or parts[1] not in STATIC_CONFIG_FILES:
+            return True
     return False
 
 
-def apply_factory_defaults(cfg: dict) -> dict:
-    """把用户级开关与机器相关状态重置为出厂值（就地修改传入的 dict）。"""
-    cfg.update(FACTORY_CONFIG_OVERRIDES)
-    for key in FACTORY_CONFIG_DROP_KEYS:
-        cfg.pop(key, None)
-    return cfg
-
-
 def read_config_version() -> str:
-    path = os.path.join(PROJECT_ROOT, "config", "config.json")
+    path = os.path.join(PROJECT_ROOT, "config", "config.defaults.json")
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f).get("version", "1.0.0")
 
@@ -208,14 +170,14 @@ def bump_patch(version: str) -> str:
 
 
 def write_config_version(new_version: str):
-    path = os.path.join(PROJECT_ROOT, "config", "config.json")
+    """将新版本号写入 config/config.defaults.json（版本唯一来源）。"""
+    path = os.path.join(PROJECT_ROOT, "config", "config.defaults.json")
     with open(path, "r", encoding="utf-8") as f:
         config = json.load(f)
     config["version"] = new_version
-    config["last_viewed_intro_version"] = new_version
     with open(path, "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
-    print(f"  [bump] config.json version -> {new_version}")
+    print(f"  [bump] config/config.defaults.json version -> {new_version}")
 
 
 # ── Release「## 摘要」区块（供更新弹窗展示，发布侧强制校验）─────────────
@@ -349,19 +311,30 @@ def build_staging(target_version: str) -> str:
         zf.extractall(staging)
     os.remove(tmp_zip)
 
-    # 同步版本号到 staging 的 config.json（保持发布一致性）
-    cfg_path = os.path.join(staging, "config", "config.json")
-    if os.path.isfile(cfg_path):
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        cfg["version"] = target_version
-        apply_factory_defaults(cfg)
-        # last_viewed_intro_version 保持上一版本，升级后才会自动展示更新日志
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
-        print("  [config] 出厂值：开发者模式 / 更新尝鲜 已置为关闭")
-    else:
-        print("  [config] 警告：staging 缺少 config/config.json，跳过出厂值重置")
+    # 清理 staging/config：只保留随包静态配置白名单（防止任何用户态文件进入发布物）
+    cfg_dir = os.path.join(staging, "config")
+    if os.path.isdir(cfg_dir):
+        for entry in os.listdir(cfg_dir):
+            full = os.path.join(cfg_dir, entry)
+            if os.path.isdir(full):
+                shutil.rmtree(full, ignore_errors=True)
+            elif entry not in STATIC_CONFIG_FILES:
+                try:
+                    os.remove(full)
+                except OSError:
+                    pass
+
+    # 同步版本号到 staging 的 config.defaults.json（保持发布一致性）
+    cfg_path = os.path.join(cfg_dir, "config.defaults.json")
+    if not os.path.isfile(cfg_path):
+        raise RuntimeError(
+            "staging 缺少 config/config.defaults.json（请确认默认配置已提交到 HEAD）")
+    with open(cfg_path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    cfg["version"] = target_version
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    print(f"  [config] config.defaults.json version -> {target_version}")
 
     # git archive 不含未跟踪的 pip 包，需手动注入供 EXE 版直接 import
     vendor_pip_packages(staging)
@@ -681,7 +654,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--to", dest="to_ver", help="目标版本号 (如 6.5.0)，默认 patch+1")
-    parser.add_argument("--bump", "-b", action="store_true", help="同步写入 config.json 版本号")
+    parser.add_argument("--bump", "-b", action="store_true", help="同步写入 config/config.defaults.json 版本号")
     parser.add_argument("--exe", help="boot EXE 路径（嵌入全量 ZIP，如 Packaged/vX/StarDebate.exe）")
     parser.add_argument("--iss", help="ISS 脚本路径（编译 Inno Setup 安装包）")
     parser.add_argument("--iscc", help="ISCC.exe 路径（默认自动查找）")
@@ -787,7 +760,7 @@ def main():
     print(f"     2. 再 Publish 本 draft Release")
     if args.bump:
         write_config_version(target)
-        print(f"\n  下一步: git commit config/config.json (bump to v{target}) && git tag {tag}")
+        print(f"\n  下一步: git commit config/config.defaults.json (bump to v{target}) && git tag {tag}")
     print(f"{'=' * 60}")
 
 

@@ -24,7 +24,7 @@ import os
 import time
 from typing import Optional
 
-from components.resources.res_path import get_resource_root
+from workers.platform.app_config.config_paths import get_config_path
 
 
 class AIStatsCollector:
@@ -38,7 +38,7 @@ class AIStatsCollector:
         """persistent=False 创建纯内存实例：不读盘、不落盘，供 UI 预览工具隔离假数据。"""
         self._persistent = persistent
         self._stats_path = stats_path or (
-            os.path.join(get_resource_root(), "config", "debug_ai_stats.json")
+            get_config_path("config/debug_ai_stats.json")
             if persistent else None
         )
         self._totals = {

@@ -14,22 +14,22 @@ import hashlib
 def main():
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-    # 读取当前 config.json
-    config_path = os.path.join(project_root, "config", "config.json")
+    # 读取当前 config/config.defaults.json（版本唯一来源）
+    config_path = os.path.join(project_root, "config", "config.defaults.json")
     with open(config_path, "r", encoding="utf-8") as f:
         config = json.load(f)
 
     current_version = config["version"]
     print(f"当前版本: {current_version}")
 
-    # 创建更新后的 config.json
+    # 创建更新后的 config.defaults.json
     new_config = dict(config)
     new_config["version"] = "5.5.0"
 
     tmp_dir = os.path.join(project_root, "_patch_tmp")
     os.makedirs(tmp_dir, exist_ok=True)
 
-    # 写入 new_files/config/config.json（前缀必须与 update_manager.py 的 _NEW_FILES_DIR 一致）
+    # 写入 new_files/config/config.defaults.json（前缀必须与 update_manager.py 的 _NEW_FILES_DIR 一致）
     new_config_path = os.path.join(tmp_dir, "config.json")
     with open(new_config_path, "w", encoding="utf-8") as f:
         json.dump(new_config, f, ensure_ascii=False, indent=2)
@@ -50,7 +50,7 @@ def main():
         "changes": [
             {
                 "action": "modify",
-                "path": "config/config.json",
+                "path": "config/config.defaults.json",
                 "sha256": file_sha256
             }
         ],
@@ -70,7 +70,7 @@ def main():
         zf.write(manifest_path, "manifest.json")
 
         # 文件放 new_files/ 目录（前缀必须与 update_manager.py 的 _NEW_FILES_DIR 一致）
-        zf.write(new_config_path, "new_files/config/config.json")
+        zf.write(new_config_path, "new_files/config/config.defaults.json")
 
     # 清理临时文件
     os.remove(new_config_path)
@@ -80,7 +80,7 @@ def main():
     size_kb = os.path.getsize(zip_path) / 1024
     print(f"补丁已生成: {zip_name} ({size_kb:.1f} KB)")
     print(f"  当前版本: 5.0.0 → 5.5.0")
-    print(f"  变更: 1 modify (config/config.json)")
+    print(f"  变更: 1 modify (config/config.defaults.json)")
     print(f"  SHA256: {file_sha256[:16]}...")
     print(f"\n将补丁文件放入软件根目录，下次启动时将自动检测到更新。")
 

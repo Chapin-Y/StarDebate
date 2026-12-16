@@ -716,12 +716,8 @@ class StardebateImportDialog(QWidget):
     def _apply_style(self):
         try:
             from components.theme.theme_colors import tc
-            from workers.platform.app_config.config_paths import get_config_path
-            cfg_path = get_config_path("config/config.json")
-            theme_name = "catppuccin_mocha"
-            if os.path.isfile(cfg_path):
-                with open(cfg_path, 'r', encoding='utf-8') as f:
-                    theme_name = json.load(f).get("theme", theme_name)
+            from workers.platform.app_config.config_paths import get_theme_name
+            theme_name = get_theme_name("notion_dark")
             theme_dir = os.path.join(self._get_project_root(), "style", "themes", theme_name)
 
             # ── 加载 TitleBar + StarCheckBox QSS（如有）──

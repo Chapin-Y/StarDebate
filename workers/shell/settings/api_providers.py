@@ -84,6 +84,44 @@ def get_provider(provider_id: str) -> dict:
     return API_PROVIDERS.get(provider_id, API_PROVIDERS[PROVIDER_CUSTOM])
 
 
+_FALLBACK_API_DEFAULTS = {
+    "active_provider": DEFAULT_ACTIVE_PROVIDER,
+    "provider_type": "auto",
+    "max_tokens": 16384,
+    "temperature": 0.7,
+    "webai_timeout": 60,
+    "webai_max_retries": 2,
+}
+
+
+def default_api_config() -> dict:
+    """API 配置默认值（唯一来源：随包 config.defaults.json 的 api 分区）。"""
+    import copy
+
+    base = copy.deepcopy(_FALLBACK_API_DEFAULTS)
+    base["providers"] = {pid: {} for pid in API_PROVIDERS}
+    try:
+        from workers.platform.app_config.config_paths import get_default_section
+        section = get_default_section("api")
+    except Exception:
+        section = {}
+    if isinstance(section, dict):
+        for key, value in section.items():
+            if key == "providers":
+                continue
+            base[key] = copy.deepcopy(value)
+        defaults_providers = section.get("providers")
+        if isinstance(defaults_providers, dict):
+            for pid, bucket in defaults_providers.items():
+                if isinstance(bucket, dict):
+                    merged = dict(base["providers"].get(pid) or {})
+                    merged.update(copy.deepcopy(bucket))
+                    base["providers"][pid] = merged
+    for pid in API_PROVIDERS:
+        base["providers"].setdefault(pid, {})
+    return base
+
+
 def get_provider_name(provider_id: str) -> str:
     """获取服务商显示名"""
     return get_provider(provider_id)["name"]
@@ -104,12 +142,16 @@ def web_supported(provider_id: str) -> bool:
 # ═══════════════════════════════════════
 
 def default_providers_section() -> dict:
-    """返回空的分桶结构（每个服务商一个空 dict）"""
-    return {pid: {} for pid in API_PROVIDERS}
+    """返回默认的分桶结构（每个服务商一个 dict，含默认模型等字段）。"""
+    import copy
+    providers = default_api_config().get("providers") or {}
+    return {pid: copy.deepcopy(providers.get(pid) or {}) for pid in API_PROVIDERS}
 
 
 def migrate_config(raw: dict) -> dict:
     """将任意版本的配置迁移为分桶结构（幂等，可直接对已迁移配置调用）。
+
+    缺失的公共键/桶内字段以 config.defaults.json 的 api 默认值为准。
 
     旧扁平结构（v3.0）：
         {api_url, api_key, model, provider_type, ...}
@@ -118,16 +160,31 @@ def migrate_config(raw: dict) -> dict:
         - api_url 为其他值（用户手改过文件）→ 移入 custom 桶并激活
         - api_key / model 为空 → 保持 deepseek 激活（使用预设默认值）
     """
+    defaults = default_api_config()
     if not isinstance(raw, dict) or not raw:
         raw = {}
 
     if isinstance(raw.get("providers"), dict):
-        # 已是分桶结构：补齐缺失桶 + 校验 active_provider
-        cfg = dict(raw)
-        for pid, empty in default_providers_section().items():
-            cfg["providers"].setdefault(pid, dict(empty))
+        # 已是分桶结构：默认值打底 + 用户桶覆盖 + 补齐缺失桶 + 校验 active_provider
+        cfg = dict(defaults)
+        for key, value in raw.items():
+            if key != "providers":
+                cfg[key] = value
+        providers = {}
+        raw_providers = raw.get("providers") or {}
+        for pid in API_PROVIDERS:
+            bucket = dict((defaults.get("providers") or {}).get(pid) or {})
+            raw_bucket = raw_providers.get(pid)
+            if isinstance(raw_bucket, dict):
+                bucket.update(raw_bucket)
+            providers[pid] = bucket
+        for pid, raw_bucket in raw_providers.items():
+            if pid not in providers and isinstance(raw_bucket, dict):
+                providers[pid] = dict(raw_bucket)
+        cfg["providers"] = providers
         if cfg.get("active_provider") not in API_PROVIDERS:
-            cfg["active_provider"] = DEFAULT_ACTIVE_PROVIDER
+            cfg["active_provider"] = defaults.get(
+                "active_provider", DEFAULT_ACTIVE_PROVIDER)
         return cfg
 
     # ── 旧扁平结构 → 分桶 ──
@@ -141,12 +198,12 @@ def migrate_config(raw: dict) -> dict:
     elif api_key or model:
         target = PROVIDER_DEEPSEEK
     else:
-        target = DEFAULT_ACTIVE_PROVIDER
+        target = defaults.get("active_provider", DEFAULT_ACTIVE_PROVIDER)
 
-    cfg = {
-        k: v for k, v in raw.items()
-        if k not in ("api_url", "api_key", "model")
-    }
+    cfg = dict(defaults)
+    for key, value in raw.items():
+        if key not in ("api_url", "api_key", "model"):
+            cfg[key] = value
     cfg["providers"] = default_providers_section()
     bucket = {}
     if target == PROVIDER_CUSTOM:
@@ -156,11 +213,14 @@ def migrate_config(raw: dict) -> dict:
     if model:
         bucket["model"] = model
     if bucket:
-        cfg["providers"][target] = bucket
-    cfg["active_provider"] = target if bucket else DEFAULT_ACTIVE_PROVIDER
+        merged_bucket = dict(cfg["providers"].get(target) or {})
+        merged_bucket.update(bucket)
+        cfg["providers"][target] = merged_bucket
+    cfg["active_provider"] = target if bucket else defaults.get(
+        "active_provider", DEFAULT_ACTIVE_PROVIDER)
 
     if not cfg.get("provider_type"):
-        cfg["provider_type"] = "auto"
+        cfg["provider_type"] = defaults.get("provider_type", "auto")
     return cfg
 
 

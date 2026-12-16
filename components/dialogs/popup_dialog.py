@@ -432,10 +432,8 @@ class CustomDialog(QDialog):
     def _load_theme_qss(self):
         """根据 config.json 的 theme 字段加载对应 popup_dialog.qss。"""
         try:
-            config_path = get_config_path("config/config.json")
-            with open(config_path, "r", encoding="utf-8") as f:
-                config = json.load(f)
-            theme_name = config.get("theme", "catppuccin_mocha")
+            from workers.platform.app_config.config_paths import get_theme_name
+            theme_name = get_theme_name("notion_dark")
             qss_path = os.path.join(
                 get_resource_root(), "style", "themes", theme_name, "popup_dialog.qss"
             )

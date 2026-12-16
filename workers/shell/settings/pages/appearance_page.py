@@ -34,20 +34,17 @@ PAGE_CONFIG = {
 
 
 def get_default_config() -> dict:
-    from workers.platform.app_config.config_paths import get_config_path
+    from workers.platform.app_config.config_paths import load_app_config
     try:
-        config_path = get_config_path("config/config.json")
-        if os.path.isfile(config_path):
-            with open(config_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            theme = data.get("theme", "notion_dark")
-            theme_dir = os.path.join(get_resource_root(), "style", "themes", theme)
-            if os.path.isdir(theme_dir):
-                return {
-                    "theme": theme,
-                    "show_nav_labels": data.get("show_nav_labels", True),
-                }
-    except (json.JSONDecodeError, OSError):
+        data = load_app_config()
+        theme = data.get("theme", "notion_dark")
+        theme_dir = os.path.join(get_resource_root(), "style", "themes", theme)
+        if os.path.isdir(theme_dir):
+            return {
+                "theme": theme,
+                "show_nav_labels": data.get("show_nav_labels", True),
+            }
+    except Exception:
         pass
     return {"theme": "notion_dark", "show_nav_labels": True}
 

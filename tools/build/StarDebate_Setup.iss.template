@@ -44,8 +44,9 @@ Source: "workers\*"; DestDir: "{app}\workers"; Flags: ignoreversion recursesubdi
 Source: "components\*"; DestDir: "{app}\components"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "custom_formats\*"; DestDir: "{app}\custom_formats"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "plugin_manager\*"; DestDir: "{app}\plugin_manager"; Flags: ignoreversion recursesubdirs createallsubdirs
-; config.json 由 gen_release 的 staging 写入出厂值（开发者模式/更新尝鲜关闭）
-; uninsneveruninstall：卸载时由 [Code] 询问用户是否保留配置，而不是由 Inno 直接删掉已登记的 config 文件
+; config\ 仅包含随包静态资源（config.defaults.json / changelog.json / 注册表等）；
+; 用户配置保存在 %APPDATA%\StarDebate\config，不在安装目录、卸载不会删除。
+; uninsneveruninstall：卸载时由 [Code] 询问用户是否保留 config 文件夹，而不是由 Inno 直接删掉已登记的 config 文件
 Source: "config\*"; DestDir: "{app}\config"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "icon\*"; DestDir: "{app}\icon"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "style\*"; DestDir: "{app}\style"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -76,9 +77,10 @@ begin
     Exit;
   end;
   Choice := SuppressibleMsgBox(
-    '是否保留配置文件夹（config）？' + #13#10#13#10 +
-    '选择「是」：保留 config 文件夹（设置、API 配置等），仅删除程序文件。' + #13#10 +
-    '选择「否」：连同 config 文件夹一并彻底删除。' + #13#10 +
+    '是否保留程序资源文件夹（config）？' + #13#10#13#10 +
+    '说明：个人设置与 API 配置保存在 %APPDATA%\StarDebate\config，卸载不会删除。' + #13#10 +
+    '选择「是」：保留安装目录下的 config 文件夹（随包静态资源），仅删除程序文件。' + #13#10 +
+    '选择「否」：连同安装目录下的 config 文件夹一并删除。' + #13#10 +
     '选择「取消」：取消卸载。',
     mbConfirmation, MB_YESNOCANCEL, IDYES);
   if Choice = IDCANCEL then

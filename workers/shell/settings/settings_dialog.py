@@ -606,13 +606,11 @@ class SettingsDialog(QDialog):
 
         project_root = get_resource_root()
         theme_name = "notion_dark"
-        config_path = get_config_path("config/config.json")
-        if os.path.isfile(config_path):
-            try:
-                with open(config_path, "r", encoding="utf-8") as f:
-                    theme_name = json.load(f).get("theme", "notion_dark")
-            except (json.JSONDecodeError, OSError):
-                _logger.warning("读取主题配置失败，使用 notion_dark", exc_info=True)
+        try:
+            from workers.platform.app_config.config_paths import get_theme_name
+            theme_name = get_theme_name("notion_dark")
+        except Exception:
+            _logger.warning("读取主题配置失败，使用 notion_dark", exc_info=True)
 
         theme_dir = os.path.join(project_root, "style", "themes", theme_name)
         if not os.path.isdir(theme_dir):

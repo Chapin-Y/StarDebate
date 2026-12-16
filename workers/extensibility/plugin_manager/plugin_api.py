@@ -157,15 +157,10 @@ class PluginSafeAPI:
     # ============================================================
 
     def get_app_version(self) -> str:
-        """获取 StarDebate 版本号，从 config/config.json 读取"""
+        """获取 StarDebate 版本号（唯一来源：随包 config.defaults.json）"""
         try:
-            from workers.platform.app_config.config_paths import get_config_path
-            import json as _json
-            config_path = get_config_path("config/config.json")
-            if os.path.isfile(config_path):
-                with open(config_path, "r", encoding="utf-8") as f:
-                    data = _json.load(f)
-                return data.get("version", "1.0.0")
+            from workers.platform.app_config.config_paths import load_defaults
+            return str(load_defaults().get("version", "1.0.0"))
         except Exception:
             pass
         return "1.0.0"

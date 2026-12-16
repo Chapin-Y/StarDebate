@@ -192,6 +192,9 @@ class SettingsPageInfo:
     def _load_saved_config(self) -> dict:
         """从文件加载已保存的配置"""
         save_path = self.get_save_path()
+        if self.save_path == "config/config.json":
+            from workers.platform.app_config.config_paths import load_app_config
+            return load_app_config()
         if save_path and os.path.isfile(save_path):
             try:
                 with open(save_path, "r", encoding="utf-8") as f:
@@ -209,6 +212,11 @@ class SettingsPageInfo:
         if not save_path:
             return False
         try:
+            if self.save_path == "config/config.json":
+                # 主配置采用"默认打底 + 用户差量覆盖"，只写与默认不同的键
+                from workers.platform.app_config.config_paths import save_app_config_updates
+                save_app_config_updates(config)
+                return True
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
             with open(save_path, "w", encoding="utf-8") as f:
                 json.dump(config, f, ensure_ascii=False, indent=2)

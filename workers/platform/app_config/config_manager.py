@@ -6,7 +6,12 @@ import logging
 from PyQt5.QtGui import QFont
 
 # ── 配置路径分离：持久化配置 vs 打包资源 ──────────────────────────
-from workers.platform.app_config.config_paths import get_packaged_base_dir
+from workers.platform.app_config.config_paths import (
+    get_packaged_base_dir,
+    get_defaults_path,
+    load_defaults,
+    app_config_defaults,
+)
 
 
 class AppConfigManager:
@@ -19,11 +24,26 @@ class AppConfigManager:
       - 所有消费者（Worker / 插件 / 管理器）仍只需读 api_key，无需改动
 
     路径分离说明：
-      - config.json / api_config.json → 持久化配置目录（EXE版为 exe同级/config/）
-      - style/themes/ → 打包资源目录（始终从 _internal/ 读取）
+      - config.json / api_config.json → 用户配置目录（%APPDATA%/StarDebate/config/，
+        可用 STARDEBATE_CONFIG_DIR 覆盖；仅保存用户覆盖值与本机态）
+      - config.defaults.json → 随包只读默认值（源码版项目根 / EXE 版可执行文件同级 config/）
+      - style/themes/ → 打包资源目录（源码版项目根 / EXE 版可执行文件同级）
     """
 
     DEFAULT_THEME = "notion_dark"
+
+    #: 默认文件缺失/损坏时的最小内置兜底（正常情况一律以 config.defaults.json 为准）
+    _FALLBACK_DEFAULTS = {
+        "version": "1.0.0",
+        "theme": DEFAULT_THEME,
+        "simplify_tree_names": True,
+        "show_ai_status_button": False,
+        "vcs_auto_commit": True,
+        "vcs_auto_push": False,
+    }
+
+    #: 默认文件中不属于应用级配置的保留分区键
+    _RESERVED_DEFAULT_KEYS = ("api", "pages")
 
     # 启动优化：以下模板作用于初始隐藏的面板，交由 DeferredStyleApplier
     # 在对应容器首次 Show 时按子树应用，避免启动时重算全部 1394 个控件样式。
@@ -61,16 +81,19 @@ class AppConfigManager:
         "welcome_guide.qss": "welcomeGuidePanel",
     }
 
-    def __init__(self, mw, config_file: str, api_config_file: str):
+    def __init__(self, mw, config_file: str, api_config_file: str,
+                 defaults_file: str = None):
         """
         Args:
             mw: StarDebateWindow 实例引用，需提供 _update_status(msg), version_label, setStyleSheet 等方法
-            config_file: config.json 完整路径（持久化目录）
-            api_config_file: api_config.json 完整路径（持久化目录）
+            config_file: config.json 完整路径（用户可写目录，仅存覆盖值与本机态）
+            api_config_file: api_config.json 完整路径（用户可写目录）
+            defaults_file: config.defaults.json 完整路径（随包只读默认值）
         """
         self._mw = mw
         self.CONFIG_FILE = config_file
         self.API_CONFIG_FILE = api_config_file
+        self.DEFAULTS_FILE = defaults_file or get_defaults_path()
         # ── 主题样式路径始终从打包资源目录读取 ───────────────────
         self._project_root = get_packaged_base_dir()
 
@@ -81,48 +104,66 @@ class AppConfigManager:
 
     # ========== 应用配置 (config.json) ==========
 
-    def load_full_config(self) -> dict:
-        """加载完整配置文件，缺失字段使用默认值"""
-        defaults = {
-            "version": "1.0.0",
-            "last_project": "",
-            # 最近打开的项目路径列表（LRU，最新在前，上限 _RECENT_MAX，v6.8.x 新增）
-            "recent_projects": [],
-            "theme": self.DEFAULT_THEME,
-            "simplify_tree_names": True,
-            "show_ai_status_button": False,
-            # ── 项目浏览器（语义树，2026-12-13）─────────────────
-            "pe_panel_width": 720,
-            "pe_show_all_files": False,
-            "pe_expanded_keys": [],
-            # ── 版本管理（远程仓库与自动存档）──────────────────
-            "vcs_remote_url": "",
-            "vcs_remote_user": "",
-            "vcs_remote_token_enc": "",
-            "vcs_auto_commit": True,
-            "vcs_auto_push": False,
+    def _load_app_defaults(self) -> dict:
+        """读取随包默认配置中的应用级默认键（带最小内置兜底）。"""
+        data = None
+        defaults_path = getattr(self, "DEFAULTS_FILE", None)
+        if defaults_path:
+            try:
+                if os.path.abspath(defaults_path) == os.path.abspath(get_defaults_path()):
+                    data = load_defaults()
+                elif os.path.isfile(defaults_path):
+                    with open(defaults_path, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                    data = loaded if isinstance(loaded, dict) else {}
+                else:
+                    data = app_config_defaults()
+            except (OSError, ValueError):
+                data = None
+        else:
+            data = app_config_defaults()
+        app_defaults = {
+            k: v for k, v in (data or {}).items()
+            if k not in self._RESERVED_DEFAULT_KEYS
         }
+        merged = dict(self._FALLBACK_DEFAULTS)
+        merged.update(app_defaults)
+        return merged
+
+    def load_full_config(self) -> dict:
+        """加载完整配置：默认值打底 + 用户覆盖（version 始终取默认文件）。"""
+        defaults = self._load_app_defaults()
         if not os.path.isfile(self.CONFIG_FILE):
             return defaults
         try:
             with open(self.CONFIG_FILE, "r", encoding="utf-8") as f:
                 config = json.load(f)
-            for key, val in defaults.items():
-                if key not in config:
-                    config[key] = val
-            return config
+            if not isinstance(config, dict):
+                return defaults
+            merged = dict(defaults)
+            merged.update(config)
+            # version 属于发布元数据，只认默认文件，防止旧用户文件覆盖新版本号
+            merged["version"] = defaults.get("version", "1.0.0")
+            return merged
         except (json.JSONDecodeError, OSError):
             return defaults
 
     def save_config(self, project_path: str = None, **kwargs):
-        """保存配置到 JSON 文件"""
+        """保存配置到用户文件：只写与默认不同的键与本机态键（差量写入）。"""
         config = self.load_full_config()
         if project_path is not None:
             config["last_project"] = project_path
         config.update(kwargs)
+        config.pop("version", None)
+        defaults = self._load_app_defaults()
+        to_write = {
+            k: v for k, v in config.items()
+            if k not in defaults or defaults[k] != v
+        }
         try:
+            os.makedirs(os.path.dirname(self.CONFIG_FILE), exist_ok=True)
             with open(self.CONFIG_FILE, "w", encoding="utf-8") as f:
-                json.dump(config, f, ensure_ascii=False, indent=2)
+                json.dump(to_write, f, ensure_ascii=False, indent=2)
         except OSError:
             pass
 
@@ -793,8 +834,8 @@ class AppConfigManager:
     # ========== 版本显示 ==========
 
     def get_app_version(self) -> str:
-        """获取当前应用版本号"""
-        return self.load_full_config().get("version", "1.0.0")
+        """获取当前应用版本号（唯一来源：随包 config.defaults.json）"""
+        return str(self._load_app_defaults().get("version", "1.0.0"))
 
     def refresh_version_display(self):
         """从配置文件重新读取版本号并更新显示"""

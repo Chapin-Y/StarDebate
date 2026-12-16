@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from tools.build.gen_release import RUNTIME_STATE_PATHS, RUNTIME_STATE_PREFIXES
+from tools.build import gen_release
 from workers.platform.integrity import repairer
 from workers.platform.integrity.cache import save_result
 from workers.platform.integrity.scanner import (
@@ -78,6 +78,9 @@ class IntegritySelfTest(unittest.TestCase):
         loaded, source = load_local_manifest(self.root)
         self.assertEqual(source, "installed")
         self.assertEqual(loaded["version"], "6.7.0-beta.6")
+        # 旧版清单中残留的用户态条目应被剔除，其余条目保留
+        self.assertEqual({item["path"] for item in loaded["files"]},
+                         {"workers/good.py", "workers/bad.py", "workers/missing.py"})
         self.assertEqual(scan_runtime(self.root), [])
         os.makedirs(os.path.join(self.root, "_internal"))
         runtime = scan_runtime(self.root)
@@ -134,16 +137,33 @@ class IntegritySelfTest(unittest.TestCase):
         self.assertFalse(is_safe_app_path("plugins/user/data.json"))
         self.assertFalse(is_safe_app_path("extensions/user/data.json"))
         self.assertTrue(update_utils.is_excluded_path("extensions/user/data.json"))
-        expected = (update_utils.USER_STATE_PATHS - {"config/config.json"})
-        self.assertEqual(RUNTIME_STATE_PATHS, expected)
-        self.assertEqual(RUNTIME_STATE_PREFIXES, update_utils.USER_STATE_PREFIXES)
+        # 发布物 config/ 只允许静态白名单，所有用户状态路径均被排除
+        for rel in update_utils.USER_STATE_PATHS:
+            self.assertFalse(is_safe_app_path(rel), rel)
+            self.assertTrue(gen_release.is_excluded(rel), rel)
+        self.assertFalse(gen_release.is_excluded("config/config.defaults.json"))
+        self.assertTrue(gen_release.is_excluded("config/config.json"))
+        self.assertTrue(gen_release.is_excluded("config/web_ai_sessions/a.json"))
+        self.assertEqual(
+            gen_release.STATIC_CONFIG_FILES,
+            {"config.defaults.json", "changelog.json", "command_defs.json",
+             "menu_main_window.json", "nav_registry.json", "top_nav_registry.json"},
+        )
+        ok, msg = update_utils.validate_full_manifest({
+            "kind": "full_release", "version": "1.0.0",
+            "files": [{"path": "config/config.json", "sha256": "a",
+                       "size": 1, "zoff": 0, "zsize": 1}],
+        })
+        self.assertFalse(ok)
+        self.assertIn("用户状态", msg)
 
     def test_cache_preserves_config_fields(self):
         config_path = os.path.join(self.root, "config", "config.json")
         with open(config_path, "r", encoding="utf-8") as stream:
             before = json.load(stream)
         result = scan_files(self.manifest, self.root)
-        with patch("workers.platform.integrity.cache.get_config_path", return_value=config_path):
+        with patch("workers.platform.app_config.config_paths.get_config_path",
+                   return_value=config_path):
             save_result(result, self.manifest, "installed")
         with open(config_path, "r", encoding="utf-8") as stream:
             after = json.load(stream)

@@ -24,8 +24,8 @@ from workers.extensibility.extension_manager import overlay as _overlay_mod
 from .overlay import get_overlay
 
 EXTENSION_DIR = os.path.join(_overlay_mod._guess_root(), "extensions")
-INSTALLED_JSON = os.path.join(
-    _overlay_mod._guess_root(), "config", "installed_extensions.json")
+from workers.platform.app_config.config_paths import get_config_path as _get_config_path
+INSTALLED_JSON = _get_config_path("config/installed_extensions.json")
 
 _manager = None
 _main_window = None

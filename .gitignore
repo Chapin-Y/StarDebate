@@ -25,9 +25,12 @@ venv/
 env/
 .env
 
-# ── Project Config (local paths & API keys) ───────
+# ── Project Config (用户配置：实际存于 %APPDATA%/StarDebate/config，不入库不打包) ───
 config/config.json
 config/api_config.json
+config/aliases.json
+config/keyboard_shortcuts.json
+config/installed_plugins.json
 config/stardebate_index.json
 config/stardebate_format_config.json
 config/storage_settings.json
@@ -35,8 +38,14 @@ config/storage_settings.json
 # ── Runtime State (本机运行态，不入库) ─────────────
 config/debug_console.json
 config/debug_monitor.json
+config/debug_ai_stats.json
 config/log_settings.json
 config/installed_extensions.json
+config/chronicle_config.json
+config/native_log_config.json
+config/svg_renderer.json
+config/competition_formats.json
+config/web_ai_config.json
 docs/log/
 
 # ── 本机密钥与网页版登录态（绝不入库）─────────────

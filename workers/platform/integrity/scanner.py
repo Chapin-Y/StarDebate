@@ -73,6 +73,22 @@ def read_json(path: str) -> dict:
         return {}
 
 
+def _sanitize_local_manifest(manifest: dict) -> dict:
+    """剔除旧版清单中残留的用户态路径，保持对历史备份清单的兼容。"""
+    files = manifest.get("files")
+    if not isinstance(files, list):
+        return manifest
+    kept = [
+        item for item in files
+        if isinstance(item, dict) and is_safe_app_path(str(item.get("path", "")))
+    ]
+    if len(kept) == len(files):
+        return manifest
+    cleaned = dict(manifest)
+    cleaned["files"] = kept
+    return cleaned
+
+
 def load_local_manifest(root: str | None = None) -> tuple[dict | None, str]:
     """按已安装清单 → 发布留档 → 完整性缓存读取本地基准。"""
     root = root or get_resource_root()
@@ -81,7 +97,7 @@ def load_local_manifest(root: str | None = None) -> tuple[dict | None, str]:
         (_BACKUP_MANIFEST_REL, "release_archive"),
         (MANIFEST_CACHE_REL, "cloud_cache"),
     ):
-        manifest = read_json(os.path.join(root, rel))
+        manifest = _sanitize_local_manifest(read_json(os.path.join(root, rel)))
         ok, _ = validate_full_manifest(manifest)
         if ok:
             return manifest, source

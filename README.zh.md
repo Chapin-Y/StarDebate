@@ -63,9 +63,9 @@ cd StarDebate
 pip install -r requirements.txt
 
 # 3. 配置 API
-#    将 config/config.example.json 复制为 config/config.json
-#    将 config/api_config.example.json 复制为 config/api_config.json
-#    在 api_config.json 中填入 API Key（默认 DeepSeek，也可在 设置 → API 配置 切换服务商）
+#    无需手动复制配置：首次启动会在 %APPDATA%\StarDebate\config\ 自动生成用户配置
+#    （config.json / api_config.json），默认值来自随包的 config/config.defaults.json。
+#    在 设置 → API 配置 中填入 API Key（默认 DeepSeek，也可在其中切换服务商）
 
 # 4. 启动
 python StarDebate.py

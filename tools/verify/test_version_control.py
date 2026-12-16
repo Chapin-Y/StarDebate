@@ -470,12 +470,12 @@ def _detect_theme(args_theme):
     if args_theme != "auto":
         return args_theme
     try:
-        cfg = json.loads(_read(os.path.join(PROJECT_ROOT, "config", "config.json")))
-        theme = cfg.get("theme", "")
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme = get_theme_name("")
         if theme and os.path.isdir(
                 os.path.join(PROJECT_ROOT, "style", "themes", theme)):
             return theme
-    except (OSError, json.JSONDecodeError):
+    except Exception:
         pass
     return "notion_dark"
 

@@ -1,0 +1,216 @@
+{
+  "version": "6.8.0",
+  "theme": "notion_dark",
+  "simplify_tree_names": true,
+  "auto_save_on_switch": true,
+  "show_nav_labels": true,
+  "show_ai_status_button": false,
+  "auto_check_github_update": true,
+  "developer_mode": false,
+  "disabled_features": [],
+  "update_beta_channel": false,
+  "pypi_mirror": "aliyun",
+  "last_viewed_intro_version": "",
+  "welcome_guide_disabled": false,
+  "font_size": 14,
+  "tab_size": 4,
+  "auto_save_typing": true,
+  "hide_heading_marks": true,
+  "reading_line_height": "标准",
+  "speech_reading_speed": 250,
+  "pe_panel_width": 720,
+  "pe_show_all_files": false,
+  "vcs_auto_commit": true,
+  "vcs_auto_push": false,
+
+  "api": {
+    "active_provider": "deepseek",
+    "provider_type": "auto",
+    "max_tokens": 16384,
+    "temperature": 0.7,
+    "webai_timeout": 60,
+    "webai_max_retries": 2,
+    "providers": {
+      "deepseek": {
+        "model": "deepseek-v4-flash"
+      },
+      "qwen": {
+        "model": "qwen3.8-max"
+      },
+      "kimi": {
+        "model": "moonshot-v1-8k"
+      },
+      "zhipu": {
+        "model": "glm-4-flash"
+      },
+      "custom": {
+        "model": "",
+        "api_url": ""
+      }
+    }
+  },
+
+  "pages": {
+    "about": {
+      "developer_mode": false,
+      "disabled_features": []
+    },
+    "editor": {
+      "font_size": 14,
+      "tab_size": 4,
+      "simplify_tree_names": true,
+      "auto_save_on_switch": true,
+      "auto_save_typing": true,
+      "hide_heading_marks": true,
+      "reading_line_height": "标准",
+      "speech_reading_speed": 250
+    },
+    "log_settings": {
+      "version": 2,
+      "master_enabled": true,
+      "debug_monitor": {
+        "enabled": false,
+        "monitors": {
+          "variable_watch": false,
+          "function_watch": false,
+          "plugin_watch": false,
+          "api_watch": false,
+          "ai_watch": false
+        },
+        "function_min_duration_ms": 50
+      },
+      "chronicle": {
+        "enabled": true,
+        "categories_active": {
+          "feature": true,
+          "plugin": true,
+          "api": true,
+          "ai": true
+        },
+        "min_duration_ms": 0,
+        "max_duration_ms": {
+          "feature": 0,
+          "api": 0,
+          "ai": 0,
+          "plugin": 0
+        },
+        "capture_traceback": true,
+        "snapshot_interval_s": 2.0
+      },
+      "log_service": {
+        "auto_clean": true,
+        "keep_normal_exit_log": false
+      },
+      "native_event": {
+        "enabled": true,
+        "hooks": {
+          "qt_handler": true,
+          "excepthook": true,
+          "unraisablehook": true,
+          "audithook": true,
+          "gc_callbacks": true,
+          "c_exception_profile": false
+        },
+        "thread_monitor": {
+          "stuck_threshold": 30,
+          "deadlock_threshold": 60
+        },
+        "resource_monitor": {
+          "fd_threshold": 1000
+        },
+        "throttle": {
+          "max_per_second": 50
+        }
+      }
+    },
+    "storage": {
+      "version": "1.0.0",
+      "checked_items": [
+        "pycache",
+        "stp_temp",
+        "old_logs",
+        "pool_cache"
+      ],
+      "last_scan_ts": 0.0
+    },
+    "svg_renderer": {
+      "mode": "mono",
+      "cache_enabled": true,
+      "cache_max": 256
+    },
+    "web_ai": {
+      "provider_id": "deepseek",
+      "webai_timeout": 60,
+      "webai_max_retries": 2,
+      "state_dir": "config/web_ai_sessions/"
+    },
+    "debug_monitor": {
+      "debug_mode_enabled": false,
+      "monitors": {
+        "variable_watch": false,
+        "function_watch": false,
+        "plugin_watch": false,
+        "api_watch": false,
+        "ai_watch": false
+      },
+      "options": {
+        "max_log_entries": 10000,
+        "variable_skip_builtins": true,
+        "function_min_duration_ms": 50,
+        "api_trim_body_length": 500,
+        "api_log_headers": false
+      }
+    },
+    "chronicle": {
+      "enabled": true,
+      "categories": {
+        "feature": true,
+        "plugin": true,
+        "api": true,
+        "ai": true
+      },
+      "min_duration_ms": 0,
+      "max_duration_ms": {
+        "feature": 0,
+        "api": 0,
+        "ai": 0,
+        "plugin": 0
+      },
+      "log_level": "INFO",
+      "snapshot_interval_s": 2.0,
+      "capture_traceback": true,
+      "keep_ring_log_lines": 200
+    },
+    "native_log": {
+      "enabled": true,
+      "db_path": "docs/log/native.db",
+      "batch_interval_ms": 200,
+      "batch_max_size": 100,
+      "max_rows_per_table": 50000,
+      "retention_days": 7,
+      "text_log_enabled": true,
+      "text_log_level": "INFO",
+      "hooks": {
+        "qt_handler": true,
+        "excepthook": true,
+        "unraisablehook": true,
+        "audithook": true,
+        "gc_callbacks": true,
+        "c_exception_profile": false
+      },
+      "throttle": {
+        "enable": true,
+        "max_per_second_per_category": 50
+      },
+      "audit_dedup_seconds": 10,
+      "audit_exclude": {
+        "events": [],
+        "path_prefixes": []
+      }
+    },
+    "debug_console": {
+      "watch_rules": [],
+      "sessions": {}
+    }
+  }
+}

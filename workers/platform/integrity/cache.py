@@ -9,8 +9,11 @@ import tempfile
 from datetime import datetime
 
 from components.resources.res_path import get_resource_root
-from workers.platform.app_config.config_paths import get_config_path
-from .scanner import MANIFEST_CACHE_REL, read_json
+from workers.platform.app_config.config_paths import (
+    load_app_config,
+    save_app_config_updates,
+)
+from .scanner import MANIFEST_CACHE_REL
 
 logger = logging.getLogger("StarDebate.integrity.cache")
 
@@ -29,24 +32,23 @@ def _write_json(path: str, data: dict) -> None:
 
 
 def load_cache() -> dict:
-    return read_json(get_config_path("config/config.json")).get("integrity_cache") or {}
+    return load_app_config().get("integrity_cache") or {}
 
 
 def save_result(result: dict, manifest: dict, source: str) -> None:
     """只写独立缓存键，不改版本号或其他用户配置。"""
-    path = get_config_path("config/config.json")
-    config = read_json(path)
-    config["integrity_cache"] = {
-        "version": result.get("app_version", ""),
-        "manifest_version": manifest.get("version", ""),
-        "source": source,
-        "checked_at": result.get("checked_at", ""),
-        "checked": result.get("checked", 0),
-        "issue_count": len(result.get("issues", [])),
-        "runtime_ok": result.get("runtime_ok", True),
-        "status": "healthy" if not result.get("issues") and result.get("runtime_ok", True) else "damaged",
-    }
-    _write_json(path, config)
+    save_app_config_updates({
+        "integrity_cache": {
+            "version": result.get("app_version", ""),
+            "manifest_version": manifest.get("version", ""),
+            "source": source,
+            "checked_at": result.get("checked_at", ""),
+            "checked": result.get("checked", 0),
+            "issue_count": len(result.get("issues", [])),
+            "runtime_ok": result.get("runtime_ok", True),
+            "status": "healthy" if not result.get("issues") and result.get("runtime_ok", True) else "damaged",
+        }
+    })
 
 
 def cache_cloud_manifest(manifest: dict, root: str | None = None) -> None:

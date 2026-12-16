@@ -47,24 +47,20 @@ EXCLUDE_DIRS = {
 }
 
 COPY_DIRS = {
-    "components", "workers", "config", "icon", "style",
+    "components", "workers", "icon", "style",
     "custom_formats", "plugin_manager",
     # EXE 版 sys.path 只含 exe 根目录，Fluent / 版本管理相关 pip 包需外置
     "qfluentwidgets", "qframelesswindow", "darkdetect", "dulwich",
 }
 
-FACTORY_CONFIG = {
-    "version": "6.6.0",
-    "last_project": "",
-    "theme": "notion_dark",
-    "simplify_tree_names": True,
-    "auto_check_github_update": True,
-    "last_viewed_intro_version": "",
-    "developer_mode": False,
-    "update_beta_channel": False,
-    "disabled_features": [],
-    "auto_save_on_switch": True,
-    "show_nav_labels": False,
+# config/ 只允许随包静态资源进入安装包；用户配置/密钥/运行态文件绝不打包
+STATIC_CONFIG_FILES = {
+    "config.defaults.json",
+    "changelog.json",
+    "command_defs.json",
+    "menu_main_window.json",
+    "nav_registry.json",
+    "top_nav_registry.json",
 }
 
 BOOT_PY = r'''"""StarDebate ★ 辩之星 — 极简 PyInstaller 引导器
@@ -263,12 +259,24 @@ def copy_snapshot():
             shutil.copy2(s, d)
             count += 1
             print(f"  [FILE] {item}")
+
+    # config/ 白名单复制：避免把开发机 api_config.json / .api_key_store /
+    # web_ai_sessions / config.json 等用户态文件带进安装包
+    src_cfg = os.path.join(ROOT, "config")
+    dst_cfg = os.path.join(PRE, "config")
+    os.makedirs(dst_cfg, exist_ok=True)
+    for fname in sorted(STATIC_CONFIG_FILES):
+        src_file = os.path.join(src_cfg, fname)
+        if os.path.isfile(src_file):
+            shutil.copy2(src_file, os.path.join(dst_cfg, fname))
+            count += 1
+            print(f"  [CFG]  config/{fname}")
+
     ico_src = os.path.join(ROOT, "StarDebate.ico")
     shutil.copy2(ico_src, os.path.join(PRE, "StarDebate.ico"))
-    cfg_path = os.path.join(PRE, "config", "config.json")
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        json.dump(FACTORY_CONFIG, f, ensure_ascii=False, indent=2)
-    print(f"  [RESET] config/config.json -> factory defaults")
+    if not os.path.isfile(os.path.join(dst_cfg, "config.defaults.json")):
+        raise RuntimeError("缺少 config/config.defaults.json，无法构建安装包")
+    print(f"  [CFG]  config/ 仅保留随包静态资源（{len(STATIC_CONFIG_FILES)} 项白名单）")
     with open(os.path.join(PRE, "boot.py"), "w", encoding="utf-8") as f:
         f.write(BOOT_PY)
     with open(os.path.join(PRE, "build.spec"), "w", encoding="utf-8") as f:

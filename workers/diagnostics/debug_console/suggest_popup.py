@@ -193,10 +193,9 @@ class SuggestPopup(QFrame):
         self.hide()
 
     def _get_theme_name(self) -> str:
-        config_path = os.path.join(self._project_root, "config", "config.json")
         try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                return json.load(f).get("theme", "notion_dark")
+            from workers.platform.app_config.config_paths import get_theme_name
+            return get_theme_name("notion_dark")
         except Exception:
             return "notion_dark"
 

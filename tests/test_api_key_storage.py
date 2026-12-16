@@ -272,7 +272,11 @@ def test_migrate_real_local_config_copy(tmp_path, repo_root):
 
     src = os.path.join(repo_root, "config", "api_config.json")
     if not os.path.isfile(src):
-        pytest.skip("本机没有 config/api_config.json")
+        src = os.path.join(
+            os.environ.get("APPDATA", "")
+            or os.path.expanduser("~/.config"), "StarDebate", "config", "api_config.json")
+    if not os.path.isfile(src):
+        pytest.skip("本机没有 api_config.json（用户配置目录）")
     with open(src, "r", encoding="utf-8") as f:
         raw = json.load(f)
     plains = {

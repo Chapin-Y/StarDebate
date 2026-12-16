@@ -113,16 +113,12 @@ PAGE_CONFIG = {
 
 
 def get_default_config() -> dict:
-    """默认配置（v3.1 分桶结构）"""
-    return {
-        "active_provider": DEFAULT_ACTIVE_PROVIDER,
-        "providers": default_providers_section(),
-        "provider_type": "api",
-        "max_tokens": 4096,
-        "temperature": 0.7,
-        "webai_timeout": 60,
-        "webai_max_retries": 2,
-    }
+    """默认配置（v3.1 分桶结构，唯一来源：config.defaults.json 的 api 分区）"""
+    from workers.shell.settings.api_providers import default_api_config
+    cfg = default_api_config()
+    cfg.setdefault("active_provider", DEFAULT_ACTIVE_PROVIDER)
+    cfg.setdefault("providers", default_providers_section())
+    return cfg
 
 
 # ── Provider Type 选项 ──
@@ -1005,7 +1001,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
 
     page.on_page_activated = _on_page_activated
     page._saved_config = {
-        "max_tokens": current_config.get("max_tokens", 4096),
+        "max_tokens": current_config.get("max_tokens", 16384),
         "temperature": current_config.get("temperature", 0.7),
     }
     return page

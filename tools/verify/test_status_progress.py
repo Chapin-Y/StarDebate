@@ -57,16 +57,15 @@ CASES = [
 
 
 def detect_theme() -> str:
-    """从 config.json 读取当前主题，失败则回退默认。"""
-    path = os.path.join(PROJECT_ROOT, "config", "config.json")
+    """从合并配置读取当前主题（默认值打底 + 用户覆盖），失败则回退默认。"""
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            theme = json.load(f).get("theme", "")
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme = get_theme_name("")
         if theme and os.path.isdir(
             os.path.join(PROJECT_ROOT, "style", "themes", theme)
         ):
             return theme
-    except (OSError, json.JSONDecodeError, AttributeError):
+    except Exception:
         pass
     return "notion_dark"
 

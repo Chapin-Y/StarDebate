@@ -150,12 +150,10 @@ class ErrorCardWidget(QFrame):
 
     def _load_qss(self):
         """加载 error_card.qss 样式。"""
-        theme = "catppuccin_mocha"
+        theme = "notion_dark"
         try:
-            cfg_path = get_config_path("config/config.json")
-            if os.path.exists(cfg_path):
-                with open(cfg_path, "r", encoding="utf-8") as f:
-                    theme = json.load(f).get("theme", "catppuccin_mocha")
+            from workers.platform.app_config.config_paths import get_theme_name
+            theme = get_theme_name("notion_dark")
         except Exception:
             pass
         qss_path = os.path.join(

@@ -19,6 +19,14 @@ def get_save_path() -> str:
 
 
 def default_config() -> dict:
+    from workers.platform.app_config.config_paths import get_page_defaults
+    data = get_page_defaults("storage")
+    if data:
+        out = dict(data)
+        out["checked_items"] = list(out.get("checked_items", list(SAFE_KEYS)))
+        out["last_scan_ts"] = float(out.get("last_scan_ts", 0.0))
+        out["version"] = str(out.get("version") or CONFIG_VERSION)
+        return out
     return {
         "version": CONFIG_VERSION,
         "checked_items": list(SAFE_KEYS),

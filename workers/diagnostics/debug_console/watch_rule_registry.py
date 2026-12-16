@@ -18,7 +18,7 @@ import time
 import uuid
 from typing import Callable, Optional
 
-from components.resources.res_path import get_resource_root
+from workers.platform.app_config.config_paths import get_config_path
 
 
 CATEGORY_LABELS = {
@@ -55,9 +55,7 @@ class WatchRuleRegistry:
     _instance: Optional["WatchRuleRegistry"] = None
 
     def __init__(self, config_path: str = None):
-        self._config_path = config_path or os.path.join(
-            get_resource_root(), "config", "debug_console.json"
-        )
+        self._config_path = config_path or get_config_path("config/debug_console.json")
         self._rules: list[dict] = []
         self._listeners: list[Callable[[], None]] = []
         self._load()

@@ -72,11 +72,8 @@ def _load() -> None:
     theme_name = "notion_dark"
 
     try:
-        config_path = get_config_path("config/config.json")
-        if os.path.isfile(config_path):
-            with open(config_path, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            theme_name = cfg.get("theme", "notion_dark")
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme_name = get_theme_name("notion_dark")
 
         from components.resources.res_path import resolve_resource
         theme_path = resolve_resource(f"style/themes/{theme_name}/theme.json")

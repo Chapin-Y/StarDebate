@@ -46,14 +46,36 @@ class NavRegistry:
 
     # ---------- 加载 / 保存 ----------
 
-    def load(self) -> bool:
-        """从 JSON 文件加载注册表。返回是否加载成功。"""
-        load_path = self._path
+    def _load_path(self) -> str:
+        """读取路径：用户覆盖优先，其次扩展包覆盖/随包静态资源。"""
+        if os.path.isabs(self._path):
+            return self._path
         try:
-            from components.resources.res_path import resolve_resource
-            load_path = resolve_resource(self._path)
+            from workers.platform.app_config.config_paths import get_config_path
+            user_path = get_config_path(self._path)
+            if os.path.isfile(user_path):
+                return user_path
         except Exception:
             pass
+        try:
+            from components.resources.res_path import resolve_resource
+            return resolve_resource(self._path)
+        except Exception:
+            return self._path
+
+    def _save_path(self) -> str:
+        """写回路径：始终写入用户配置目录，不修改随包静态资源。"""
+        if os.path.isabs(self._path):
+            return self._path
+        try:
+            from workers.platform.app_config.config_paths import get_config_path
+            return get_config_path(self._path)
+        except Exception:
+            return self._path
+
+    def load(self) -> bool:
+        """从 JSON 文件加载注册表。返回是否加载成功。"""
+        load_path = self._load_path()
         if not os.path.exists(load_path):
             return False
         try:
@@ -69,7 +91,7 @@ class NavRegistry:
         return True
 
     def save(self) -> bool:
-        """将当前注册表保存回 JSON 文件。"""
+        """将当前注册表保存回用户配置目录的 JSON 文件。"""
         data = {
             "version": "1.0.0",
             "description": "导航栏按钮注册表",
@@ -77,9 +99,10 @@ class NavRegistry:
             "left_nav": self._serialize_items(self._left_items),
             "right_nav": self._serialize_items(self._right_items),
         }
+        save_path = self._save_path()
         try:
-            os.makedirs(os.path.dirname(self._path), exist_ok=True)
-            with open(self._path, "w", encoding="utf-8") as f:
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            with open(save_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=4)
             return True
         except OSError:

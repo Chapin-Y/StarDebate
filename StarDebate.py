@@ -229,11 +229,10 @@ def _save_log_settings(cfg: dict) -> bool:
 # ════════════════════════════════════════════════════════════════════════
 
 def _read_banner_version() -> str:
-    """读取 config.json 的版本号（供启动横幅右下角显示）。"""
+    """读取随包默认配置的版本号（供启动横幅右下角显示）。"""
     try:
-        with open(get_config_path("config/config.json"), "r",
-                  encoding="utf-8") as f:
-            return json.load(f).get("version", "1.0.0")
+        from workers.platform.app_config.config_paths import load_defaults
+        return str(load_defaults().get("version", "1.0.0"))
     except Exception:
         return "1.0.0"
 
@@ -505,6 +504,8 @@ def main_loop():
       4. 新 StarDebateApp 检测到 "restarting" 状态 → 显示成功通知
     """
     project_root = get_resource_root()
+    # 先执行用户目录创建与首启迁移，保证后续读取的是迁移后的用户配置
+    ensure_config_dir()
     # 上次修复若异常终止，活动标记只用于互斥；新进程启动时允许重新检查。
     try:
         os.remove(os.path.join(project_root, "_update_staging", "integrity.active"))

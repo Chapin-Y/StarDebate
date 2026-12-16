@@ -78,13 +78,11 @@ def _load_banner_colors() -> dict:
         "bar_end":        "#89b4fa",
     }
 
-    # ── 读取 config.json ────────────────────────────────────────
-    config_path = get_config_path("config/config.json")
+    # ── 读取当前主题（默认打底 + 用户覆盖）──────────────────────
     theme_name = None
     try:
-        with open(config_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-            theme_name = cfg.get("theme")
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme_name = get_theme_name("")
     except Exception:
         return fallback
 

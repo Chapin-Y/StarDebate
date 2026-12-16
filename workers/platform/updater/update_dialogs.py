@@ -56,10 +56,8 @@ def _load_updater_qss() -> str:
 
     try:
         # 读取当前主题名
-        cfg_path = get_config_path("config/config.json")
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        theme = cfg.get("theme", "notion_dark")
+        from workers.platform.app_config.config_paths import get_theme_name
+        theme = get_theme_name("notion_dark")
     except Exception:
         theme = "notion_dark"
 

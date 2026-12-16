@@ -82,6 +82,13 @@ _SCAN_CACHE_SECONDS = 60
 # ══════════════════════════════════════════════════════════════
 
 def get_default_config() -> dict:
+    from workers.platform.app_config.config_paths import get_page_defaults
+    data = get_page_defaults("storage")
+    if data:
+        out = dict(data)
+        out["checked_items"] = list(out.get("checked_items", list(SAFE_KEYS)))
+        out["last_scan_ts"] = float(out.get("last_scan_ts", 0.0))
+        return out
     return {
         "version": "1.0.0",
         "checked_items": list(SAFE_KEYS),
@@ -102,8 +109,9 @@ def collect_config(page_widget: QWidget) -> dict:
     checked = getattr(page_widget, "_checked_keys", None)
     if checked is None:
         return get_default_config()
+    defaults = get_default_config()
     return {
-        "version": "1.0.0",
+        "version": defaults.get("version", "1.0.0"),
         "checked_items": sorted(checked),
         "last_scan_ts": float(getattr(page_widget, "_last_scan_at", 0.0)),
     }

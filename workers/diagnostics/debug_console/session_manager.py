@@ -18,7 +18,7 @@ import os
 import time
 from typing import Optional
 
-from components.resources.res_path import get_resource_root
+from workers.platform.app_config.config_paths import get_config_path
 
 
 class SessionManager:
@@ -27,9 +27,7 @@ class SessionManager:
     _instance: Optional["SessionManager"] = None
 
     def __init__(self, config_path: str = None):
-        self._config_path = config_path or os.path.join(
-            get_resource_root(), "config", "debug_console.json"
-        )
+        self._config_path = config_path or get_config_path("config/debug_console.json")
         self._sessions: dict[str, dict] = {}
         self._load()
 

@@ -68,10 +68,12 @@ _BETA_CONFIRM_MESSAGE = (
 
 
 def get_default_config() -> dict:
+    from workers.platform.app_config.config_paths import load_defaults, get_default_section
+    about = get_default_section("pages").get("about", {})
     return {
-        "version": "1.2.0",
-        "developer_mode": False,
-        "disabled_features": ["debug_console"],
+        "version": load_defaults().get("version", "1.0.0"),
+        "developer_mode": about.get("developer_mode", False),
+        "disabled_features": list(about.get("disabled_features", [])),
     }
 
 
@@ -250,7 +252,7 @@ def _build_page_impl(parent_dialog, current_config: dict) -> QWidget:
     page = SettingsPageBase(parent_dialog, "关于", "查看应用信息与版本管理")
 
     page._version_card = VersionCard(
-        current_config.get("version", "1.2.0"),
+        current_config.get("version") or get_default_config()["version"],
         on_check=lambda: _on_github_check(parent_dialog),
         parent=page,
     )
@@ -458,7 +460,7 @@ def _build_developer_group(page: SettingsPageBase, parent_dialog, current_config
     )
     group.addSettingCard(page._dev_mode_btn)
 
-    disabled = current_config.get("disabled_features", ["debug_console"])
+    disabled = current_config.get("disabled_features", [])
     page._dev_mode_features = disabled
     feature_names = {"debug_console": "调试台"}
     disabled_text = "、".join(feature_names.get(item, item) for item in disabled) or "无"
@@ -471,19 +473,14 @@ def _build_developer_group(page: SettingsPageBase, parent_dialog, current_config
 
 
 def collect_config(page_widget: QWidget) -> dict:
-    from workers.platform.app_config.config_paths import get_config_path
+    from workers.platform.app_config.config_paths import load_app_config
 
-    save_path = get_config_path("config/config.json")
-    try:
-        with open(save_path, "r", encoding="utf-8") as f:
-            full = json.load(f)
-    except Exception:
-        full = get_default_config()
+    full = load_app_config()
 
     button = getattr(page_widget, "_dev_mode_btn", None)
     if button is not None:
         full["developer_mode"] = button.isChecked()
-    full["disabled_features"] = getattr(page_widget, "_dev_mode_features", ["debug_console"])
+    full["disabled_features"] = getattr(page_widget, "_dev_mode_features", [])
     return full
 
 
@@ -613,14 +610,9 @@ def _refresh_version_card(page) -> None:
 
 
 def _write_config_flag(key: str, value) -> None:
-    from workers.platform.app_config.config_paths import get_config_path
     try:
-        cfg_path = get_config_path("config/config.json")
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        cfg[key] = value
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        from workers.platform.app_config.config_paths import save_app_config_updates
+        save_app_config_updates({key: value})
     except Exception:
         _logger.warning("保存配置项 %s 失败", key, exc_info=True)
 

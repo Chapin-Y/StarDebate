@@ -60,14 +60,8 @@ def load_theme_colors(project_root: str) -> Tuple[Dict[str, str], bool]:
     就整体回退到 notion_light 的硬编码值（用户确认的口径）。
     """
     try:
-        config_path = os.path.join(project_root, "config", "config.json")
-        if not os.path.isfile(config_path):
-            from workers.platform.app_config.config_paths import get_config_path
-            config_path = get_config_path("config/config.json")
-
-        with open(config_path, "r", encoding="utf-8") as f:
-            config = json.load(f)
-        theme_name = config.get("theme", "notion_light")
+        from workers.platform.app_config.config_paths import load_app_config
+        theme_name = load_app_config().get("theme", "notion_light")
 
         theme_path = os.path.join(
             project_root, "style", "themes", str(theme_name), "theme.json"

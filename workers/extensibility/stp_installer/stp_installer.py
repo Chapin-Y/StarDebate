@@ -36,12 +36,10 @@ STP_COMMENT = "StarPlugin"
 
 
 def _get_app_version() -> str:
-    """从 config/config.json 读取当前版本号"""
+    """读取随包默认配置的当前版本号"""
     try:
-        cfg = get_config_path("config/config.json")
-        if os.path.isfile(cfg):
-            with open(cfg, "r", encoding="utf-8") as f:
-                return json.load(f).get("version", "1.0.0")
+        from workers.platform.app_config.config_paths import load_defaults
+        return str(load_defaults().get("version", "1.0.0"))
     except Exception:
         pass
     return "1.0.0"
