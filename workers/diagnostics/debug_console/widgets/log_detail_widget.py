@@ -26,7 +26,7 @@ from PyQt5.QtGui import QFont, QFontMetrics
 from components.theme.theme_colors import tc
 from .. import ui_metrics as M
 from ..log_entry import LogEntry
-from .debug_ui_kit import LEVEL_COLOR_KEY, LevelBadge, icon
+from .debug_ui_kit import LEVEL_COLOR_KEY, LevelBadge, icon, set_hover_icon
 
 _ZWSP = "\u200b"  # 零宽空格：给长路径制造可断行点，显示与复制均不可见
 
@@ -231,7 +231,7 @@ class LogDetailWidget(QWidget):
         self._btn_copy.setObjectName("debugGhostBtn")
         self._btn_copy.setCursor(Qt.PointingHandCursor)
         self._btn_copy.setFixedHeight(30)
-        self._btn_copy.setIcon(icon("copy.svg", 16, "subtext"))
+        set_hover_icon(self._btn_copy, "copy.svg", 16)
         self._btn_copy.clicked.connect(self._on_copy)
         copy_row = QHBoxLayout()
         copy_row.setContentsMargins(0, 0, 0, 0)

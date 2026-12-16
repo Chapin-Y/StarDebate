@@ -24,7 +24,7 @@ from PyQt5.QtGui import QFont
 from ..watch_rule_registry import WatchRuleRegistry, CATEGORY_LABELS
 from .debug_ui_kit import (
     StatCard, CardFrame, section_label, muted_label,
-    group_icon, icon,
+    group_icon, icon, set_hover_icon,
 )
 from .ai_summary_card import AISummaryCard
 
@@ -125,7 +125,7 @@ class MonitoringView(QWidget):
         self._btn_manage.setObjectName("debugGhostBtn")
         self._btn_manage.setCursor(Qt.PointingHandCursor)
         self._btn_manage.setFixedHeight(30)
-        self._btn_manage.setIcon(icon("debug_config.svg", 16, "subtext"))
+        set_hover_icon(self._btn_manage, "debug_config.svg", 16)
         self._btn_manage.clicked.connect(self.manage_requested.emit)
         heading.addWidget(self._btn_manage, 0, Qt.AlignTop)
         lay.addLayout(heading)

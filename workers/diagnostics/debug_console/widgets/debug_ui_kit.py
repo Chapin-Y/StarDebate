@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget, QLabel, QFrame, QVBoxLayout, QHBoxLayout, QSizePolicy,
     QGraphicsDropShadowEffect,
 )
-from PyQt5.QtCore import Qt, QRectF, QSize, QPoint, pyqtSignal
+from PyQt5.QtCore import Qt, QRectF, QSize, QPoint, pyqtSignal, QObject, QEvent
 from PyQt5.QtGui import QFont, QPainter, QColor, QPainterPath, QIcon, QFontMetrics, QPixmap
 
 from components.theme.theme_colors import tc
@@ -81,6 +81,44 @@ def group_icon(category: str, size: int = 14,
                color_key: str = "text") -> QIcon:
     return icon(GROUP_ICON_SVG.get(category, "log.svg"), size=size,
                 color_key=color_key)
+
+
+class _HoverIconFilter(QObject):
+    """鼠标进入/离开时切换按钮图标着色（QSS 的 color 不影响 QIcon）。
+
+    图标在进入/离开瞬间按当前主题重新渲染，主题切换后无需重装修过滤器。
+    """
+
+    def __init__(self, btn, svg_name, size, normal_key, hover_key):
+        super().__init__(btn)
+        self._btn = btn
+        self._svg = svg_name
+        self._size = size
+        self._normal_key = normal_key
+        self._hover_key = hover_key
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Enter:
+            self._btn.setIcon(icon(self._svg, self._size, self._hover_key))
+        elif event.type() == QEvent.Leave:
+            self._btn.setIcon(icon(self._svg, self._size, self._normal_key))
+        return False
+
+
+def set_hover_icon(btn, svg_name: str, size: int = 16,
+                   normal_key: str = "subtext",
+                   hover_key: str = "accent_blue") -> None:
+    """给按钮装图标：常态 normal_key 着色，悬浮时切到 hover_key。
+
+    与 debugGhostBtn 等 QSS 的 :hover { color: @accent_blue@ } 保持一致。
+    """
+    try:
+        btn.setIcon(icon(svg_name, size, normal_key))
+        filt = _HoverIconFilter(btn, svg_name, size, normal_key, hover_key)
+        btn.setAttribute(Qt.WA_Hover, True)
+        btn.installEventFilter(filt)
+    except Exception:
+        pass
 
 
 # ── emoji → SVG 映射（日志/命令输出文本里的 status 图标）──────────
