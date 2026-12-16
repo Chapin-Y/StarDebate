@@ -86,6 +86,8 @@ class AppConfigManager:
         defaults = {
             "version": "1.0.0",
             "last_project": "",
+            # 最近打开的项目路径列表（LRU，最新在前，上限 _RECENT_MAX，v6.8.x 新增）
+            "recent_projects": [],
             "theme": self.DEFAULT_THEME,
             "simplify_tree_names": True,
             "show_ai_status_button": False,
@@ -128,6 +130,38 @@ class AppConfigManager:
         """从 JSON 配置文件读取最后打开的项目路径"""
         return self.load_full_config().get("last_project") or None
 
+    # ---------- 最近打开的项目（recent_projects，v6.8.x 新增）----------
+
+    #: recent_projects 列表上限（LRU，超出丢弃最旧）
+    _RECENT_MAX = 8
+
+    def get_recent_projects(self) -> list:
+        """返回最近打开的项目路径列表（最新在前）。始终返回去空后的副本。"""
+        raw = self.load_full_config().get("recent_projects") or []
+        if not isinstance(raw, list):
+            return []
+        return [str(p) for p in raw if isinstance(p, str) and p.strip()]
+
+    def add_recent_project(self, project_path: str):
+        """记录一次主动打开/新建的项目：去重置顶，LRU，上限 _RECENT_MAX。
+
+        仅在用户主动「打开项目 / 新建项目 / 切换历史项目」时调用；
+        启动自动恢复与资料池自动切换不写入。
+        """
+        if not project_path:
+            return
+        norm = os.path.normcase(os.path.abspath(project_path))
+        items = self.get_recent_projects()
+        # 去重：移除所有指向同一路径的旧条目（大小写/分隔符差异）
+        kept = [p for p in items if os.path.normcase(os.path.abspath(p)) != norm]
+        # 用规范化后的绝对路径入队，保证去重与展示一致
+        kept.insert(0, os.path.abspath(project_path))
+        self.save_config(recent_projects=kept[: self._RECENT_MAX])
+
+    def clear_recent_projects(self):
+        """清空最近项目记录。"""
+        self.save_config(recent_projects=[])
+
     def auto_load_last_project(self):
         """启动时自动加载上次打开的项目"""
         last_path = self.load_config()
@@ -136,7 +170,11 @@ class AppConfigManager:
             self._mw._update_status(f"已恢复项目: {os.path.basename(last_path)}")
         else:
             self._mw._project_explorer.populate_tree()
-            self._mw._update_status("就绪")
+            if last_path and not os.path.isdir(last_path):
+                # 上次项目已被移动/删除：状态栏提示，用户可从「文件 ▸ 打开最近项目」重选
+                self._mw._update_status(f"上次项目不存在: {last_path}")
+            else:
+                self._mw._update_status("就绪")
 
     # ========== API 配置 (api_config.json, 透明加密) ==========
 

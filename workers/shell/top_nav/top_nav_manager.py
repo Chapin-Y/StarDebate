@@ -174,6 +174,17 @@ class TopNavManager:
             if si.item_type == "separator":
                 menu.addSeparator()
                 has_items = True
+            elif getattr(si, "submenu", False):
+                # ★ 二级子菜单（如「打开最近项目 ▸」）：弹出前动态填充
+                sub_menu = QMenu(si.text, self._mw)
+                sub_menu.setObjectName("topNavMenu")
+                populate = getattr(self._mw, si.populate_callback, None) if si.populate_callback else None
+                if callable(populate):
+                    # aboutToShow 每次展开前重建内容，保证反映最新历史/失效状态
+                    sub_menu.aboutToShow.connect(lambda m=sub_menu, fn=populate: fn(m))
+                menu.addMenu(sub_menu)
+                self._menus[f"{item.id}/{si.id}"] = sub_menu
+                has_items = True
             else:
                 action = menu.addAction(si.text)
                 self._actions[f"{item.id}/{si.id}"] = action

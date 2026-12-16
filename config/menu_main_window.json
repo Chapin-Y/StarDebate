@@ -22,12 +22,13 @@
             "items": [
                 {"id": "new_project",  "type": "sub_menu", "text": "创建项目", "position": 1, "callback": "_on_create_project"},
                 {"id": "open_project", "type": "sub_menu", "text": "打开项目", "position": 2, "callback": "_on_open_project"},
-                {"id": "sep_file_1",   "type": "separator",  "position": 3},
-                {"id": "export_stardebate", "type": "sub_menu", "text": "导出 .stardebate", "position": 4, "callback": "_on_export_stardebate"},
-                {"id": "import_stardebate", "type": "sub_menu", "text": "导入 .stardebate", "position": 5, "callback": "_on_import_stardebate"},
-                {"id": "edit_stardebate", "type": "sub_menu", "text": "编辑 .stardebate", "position": 6, "callback": "_on_edit_stardebate"},
-                {"id": "sep_file_2",   "type": "separator",  "position": 7},
-                {"id": "exit_app",     "type": "sub_menu", "text": "退出",     "position": 8, "callback": "_on_exit_app"}
+                {"id": "recent_projects_menu", "type": "sub_menu", "text": "打开最近项目", "position": 3, "submenu": true, "populate_callback": "_populate_recent_projects"},
+                {"id": "sep_file_1",   "type": "separator",  "position": 4},
+                {"id": "export_stardebate", "type": "sub_menu", "text": "导出 .stardebate", "position": 5, "callback": "_on_export_stardebate"},
+                {"id": "import_stardebate", "type": "sub_menu", "text": "导入 .stardebate", "position": 6, "callback": "_on_import_stardebate"},
+                {"id": "edit_stardebate", "type": "sub_menu", "text": "编辑 .stardebate", "position": 7, "callback": "_on_edit_stardebate"},
+                {"id": "sep_file_2",   "type": "separator",  "position": 8},
+                {"id": "exit_app",     "type": "sub_menu", "text": "退出",     "position": 9, "callback": "_on_exit_app"}
             ]
         },
         {

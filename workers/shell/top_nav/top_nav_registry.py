@@ -26,6 +26,10 @@ class TopNavSubItem:
     callback: str = ""                    # 回调方法名（主窗口方法）
     plugin_id: str = ""                   # 所属插件ID（插件动态注入时设置，空=内置）
     dev_feature_id: str = ""              # 开发者模式功能ID（空=始终可见，非空=按开发者模式过滤）
+    # ★ v6.8.x：二级子菜单（如「打开最近项目 ▸」）。submenu=True 时本项渲染为
+    #   嵌套 QMenu，弹出前调用 populate_callback（主窗口方法名）动态填充内容。
+    submenu: bool = False
+    populate_callback: str = ""
 
 
 @dataclass
@@ -147,6 +151,8 @@ class TopNavRegistry:
                     callback=sub.get("callback", ""),
                     plugin_id=sub.get("plugin_id", ""),
                     dev_feature_id=sub.get("dev_feature_id", ""),
+                    submenu=bool(sub.get("submenu", False)),
+                    populate_callback=sub.get("populate_callback", ""),
                 ))
 
             item = TopNavItem(
@@ -180,13 +186,26 @@ class TopNavRegistry:
             if item.item_type == "button" and item.callback:
                 d["callback"] = item.callback
             if item.item_type == "menu_button":
-                d["items"] = [
-                    {
+                def _sub_dict(si: "TopNavSubItem") -> dict:
+                    d = {
                         "id": si.id,
                         "type": si.item_type,
                         "text": si.text,
                         "position": si.position,
-                    } | ({"callback": si.callback} if si.callback else {})
+                    }
+                    if si.callback:
+                        d["callback"] = si.callback
+                    if si.plugin_id:
+                        d["plugin_id"] = si.plugin_id
+                    if si.dev_feature_id:
+                        d["dev_feature_id"] = si.dev_feature_id
+                    if si.submenu:
+                        d["submenu"] = True
+                    if si.populate_callback:
+                        d["populate_callback"] = si.populate_callback
+                    return d
+                d["items"] = [
+                    _sub_dict(si)
                     for si in sorted(item.menu_items, key=lambda x: x.position)
                 ]
             result.append(d)

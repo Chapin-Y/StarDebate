@@ -19,6 +19,10 @@ class ProjectMenuMixin:
         """打开项目 → 委托至 ProjectExplorerManager"""
         self._project_explorer.open_project_dialog()
 
+    def _populate_recent_projects(self, menu):
+        """「文件 ▸ 打开最近项目」二级菜单动态填充（TopNav aboutToPopup 回调）。"""
+        self._project_explorer.populate_recent_menu(menu)
+
     def _on_exit_app(self):
         """退出应用 → 触发关闭流程（closeEvent → cleanup → GlueCodeMixin）"""
         self.close()

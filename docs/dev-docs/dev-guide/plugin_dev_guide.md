@@ -1309,6 +1309,32 @@ TitleBar (标题栏+菜单栏融合, 42px)   ← ★ v2.0 融合后
 - `edit_menu` — 编辑菜单
 - `view_menu` — 视图菜单
 
+#### 二级子菜单（v6.8.x 新增）
+
+`menu_main_window.json` 的 `items[]` 子项新增两个可选字段，用于声明一个**悬停展开的二级子菜单**（如「文件 ▸ 打开最近项目 ▸」），内容在每次展开前动态生成：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `submenu` | `bool` | 为 `true` 时该子项渲染为嵌套 `QMenu`（带 ▸ 箭头），而非普通动作项 |
+| `populate_callback` | `str` | 主窗口方法名；子菜单 `aboutToShow` 时被调用，签名 `fn(menu: QMenu)`，由该方法 `menu.clear()` 后重建条目 |
+
+```jsonc
+{"id": "recent_projects_menu", "type": "sub_menu", "text": "打开最近项目",
+ "position": 3, "submenu": true, "populate_callback": "_populate_recent_projects"}
+```
+
+#### 最近打开项目 API（v6.8.x 新增，config.json）
+
+`AppConfigManager` 暴露三个方法（`mw._app_cfg`），并写入 `config.json` 的 `recent_projects` 数组（LRU，最新在前，上限 8，按绝对路径大小写归一去重）：
+
+| 方法 | 说明 |
+|------|------|
+| `get_recent_projects() -> list[str]` | 读取最近项目路径列表（副本） |
+| `add_recent_project(path)` | 主动打开/新建/切换项目时记录，去重置顶 |
+| `clear_recent_projects()` | 清空记录 |
+
+> 仅**用户主动**「打开项目 / 新建项目 / 切换历史项目」会调用 `add_recent_project`；启动自动恢复（`auto_load_last_project`）与资料池自动切换**不写入**，避免频繁重启刷动列表。相关 UI 见 `ProjectExplorerManager.populate_recent_menu / open_recent_project`。
+
 #### `api.register_top_nav_button(text, tooltip, callback, btn_id="", emoji="")`
 
 在顶部导航栏的插件区注册一个文本按钮。

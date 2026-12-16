@@ -330,6 +330,7 @@ class ProjectExplorerManager:
             self._mw._update_status(f"项目已创建: {project_path}")
             self._mw._build_tree_from_path(project_path)
             self._mw._save_config(project_path)
+            self._record_recent(project_path)
             _monitor(f"创建项目: {project_path}")
         except OSError as e:
             CustomDialog.error(self._mw, "创建失败", f"无法创建项目:\n{str(e)}")
@@ -346,6 +347,129 @@ class ProjectExplorerManager:
         self._expanded_keys.clear()
         self._mw._build_tree_from_path(folder)
         self._mw._save_config(folder)
+        self._record_recent(folder)
+
+    # ══════════════════════════════════════════════════════════
+    #  最近项目（v6.8.x：文件 ▸ 打开最近项目）
+    # ══════════════════════════════════════════════════════════
+
+    def _record_recent(self, project_path: str):
+        """把主动打开/新建的项目写入 recent_projects（LRU 去重置顶）。"""
+        try:
+            self._mw._app_cfg.add_recent_project(project_path)
+            _monitor(f"记录最近项目: {project_path}")
+        except Exception as exc:
+            _monitor(f"记录最近项目失败: {exc!r}")
+
+    def populate_recent_menu(self, menu: "QMenu"):
+        """填充「打开最近项目」二级菜单（每次展开前重建，保证状态最新）。
+
+        条目：文件夹名 + 当前项目打点 + 完整路径 tooltip；
+        失效路径置灰不可点；底部提供「清除最近项目记录」。
+        列表为空时仅显示置灰提示行。
+        """
+        menu.clear()
+        try:
+            recents = self._mw._app_cfg.get_recent_projects()
+        except Exception:
+            recents = []
+        current = os.path.normcase(os.path.abspath(self._root_path)) \
+            if self._root_path else ""
+        if not recents:
+            empty = menu.addAction("暂无最近项目")
+            empty.setEnabled(False)
+            return
+        for path in recents:
+            name = os.path.basename(os.path.normpath(path)) or path
+            exists = os.path.isdir(path)
+            is_current = exists and os.path.normcase(os.path.abspath(path)) == current
+            text = f"● {name}" if is_current else f"    {name}"
+            action = menu.addAction(text)
+            if not exists:
+                action.setEnabled(False)
+                action.setToolTip(f"{path}\n（路径已失效，项目被移动或删除）")
+            elif is_current:
+                action.setToolTip(f"{path}\n（当前项目）")
+            else:
+                action.setToolTip(path)
+                action.triggered.connect(
+                    lambda checked=False, p=path: self.open_recent_project(p))
+        # 底部：清除记录
+        menu.addSeparator()
+        clear = menu.addAction("清除最近项目记录")
+        clear.setToolTip("清空本列表（不影响磁盘上的项目文件）")
+        clear.triggered.connect(self._on_clear_recent_projects)
+
+    def _on_clear_recent_projects(self):
+        """清除最近项目记录（带确认）。"""
+        if CustomDialog.confirm(
+                self._mw, "清除记录", "确定要清除全部最近项目记录吗？",
+                ok_text="清除", cancel_text="取消"):
+            try:
+                self._mw._app_cfg.clear_recent_projects()
+                self._mw._update_status("已清除最近项目记录")
+                _monitor("清除最近项目记录")
+            except Exception as exc:
+                _monitor(f"清除最近项目记录失败: {exc!r}")
+
+    @trace_feature("切换最近项目")
+    def open_recent_project(self, path: str):
+        """点击历史项目：未保存检查 → 复用完整打开流程切换。"""
+        if not os.path.isdir(path):
+            CustomDialog.warning(self._mw, "项目不存在", f"该路径已失效：\n{path}")
+            return
+        if os.path.normcase(os.path.abspath(path)) == os.path.normcase(
+                os.path.abspath(self._root_path or "")):
+            return  # 已是当前项目
+        if not self._confirm_unsaved_switch(path):
+            return
+        # 与打开对话框一致：迁移检测 → 重建树 → 持久化 + 历史置顶
+        self._maybe_migrate_manifest(path)
+        self._mw._update_status(f"已切换项目: {path}")
+        self._expanded_keys.clear()
+        self._mw._build_tree_from_path(path)
+        self._mw._save_config(path)
+        self._record_recent(path)
+
+    def _confirm_unsaved_switch(self, target_path: str) -> bool:
+        """当前有未保存的 .stardebate 编辑内容时弹三选项；返回是否继续切换。"""
+        try:
+            editor = getattr(self._mw, "_stdb_editor_mgr", None)
+            if editor is None or not editor.open_files:
+                return True
+            dirty_files = [fp for fp in editor.open_files if editor.is_dirty(fp)]
+            if not dirty_files:
+                return True
+            names = "\n".join(os.path.basename(fp) for fp in dirty_files[:5])
+            if len(dirty_files) > 5:
+                names += f"\n… 等 {len(dirty_files)} 个文件"
+            choice = CustomDialog.question(
+                self._mw, "切换项目",
+                f"当前项目有未保存的编辑内容：\n{names}\n\n"
+                f"切换到「{os.path.basename(os.path.normpath(target_path))}」前是否保存？",
+                buttons=[("取消", "cancel"), ("丢弃并切换", "discard"), ("保存并切换", "save")],
+            )
+            if choice == "save":
+                results = editor.save_all()
+                failed = [r for r in results if not r.get("success")]
+                if failed:
+                    CustomDialog.error(
+                        self._mw, "保存失败",
+                        f"{len(failed)} 个文件保存失败，已取消切换:\n"
+                        f"{failed[0].get('error') or '未知错误'}")
+                    return False
+                return True
+            if choice == "discard":
+                try:
+                    editor.close_all(save=False)
+                except Exception as exc:
+                    _monitor(f"丢弃未保存内容失败: {exc!r}")
+                _monitor(f"丢弃未保存内容切换项目: {len(dirty_files)} 个文件")
+                return True
+            return False
+        except Exception as exc:
+            _monitor(f"未保存检查失败: {exc!r}")
+            return True
 
     def _maybe_migrate_manifest(self, folder: str):
         """打开项目时检测 manifest；仅确认后备份并迁移，失败不阻断打开。"""
