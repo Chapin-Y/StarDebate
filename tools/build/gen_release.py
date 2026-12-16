@@ -589,8 +589,20 @@ def compile_iss(iss_path: str, out_dir: str) -> str | None:
     if rc != 0:
         print(f"  [iss] 编译失败:\n{err or out}")
         return None
-    # 找产物
-    for fname in os.listdir(out_dir):
+    # 找产物：优先按 ISS 中的 MyAppVersion 精确定位，避免 dist/ 中旧版本 Setup 被误选
+    expected_name = None
+    try:
+        with open(iss_path, "r", encoding="utf-8") as f:
+            ver_m = re.search(r'#define\s+MyAppVersion\s+"([^"]+)"', f.read())
+        if ver_m:
+            expected_name = f"StarDebate_v{ver_m.group(1)}_Setup.exe"
+    except OSError:
+        pass
+    if expected_name:
+        expected_path = os.path.join(out_dir, expected_name)
+        if os.path.isfile(expected_path):
+            return expected_path
+    for fname in sorted(os.listdir(out_dir)):
         if fname.lower().endswith(".exe") and "setup" in fname.lower():
             return os.path.join(out_dir, fname)
     return None
