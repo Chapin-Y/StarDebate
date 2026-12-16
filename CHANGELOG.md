@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [6.8.1] - 2026-12-16
+
+### Added
+
+- 个人配置改为保存在用户目录的 `%APPDATA%\StarDebate\config`，覆盖安装或更新程序不再覆盖你的个人设置与 API 密钥
+- 首次启动新版会自动迁移旧版安装目录中的个人配置与 API 密钥，原有设置无需重新填写
+
+### Changed
+
+- 随包默认配置独立存放，应用升级后新增或调整的默认选项会自动生效，同时保留你的个人修改
+- 安装包与更新包不再包含个人配置文件与 API 密钥，分享或上传更新包时不会带上你的私人配置
+
+### Fixed
+
+- 修复覆盖安装或更新程序后，个人设置与 API 密钥可能被安装目录中的默认配置覆盖或重置的问题
+
 ## [6.8.0] - 2026-12-16
 
 ### Added
@@ -64,5 +80,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - 修复启动时屏幕中央短暂闪现带标题栏小窗口、设置窗口标题图标不随主题变色、启动控制台刷出约 30 行告警的问题
 - 安装包卸载更干净：卸载时询问是否保留 config 配置文件夹，程序运行产生的日志、插件、缓存与更新残留一并清理
 
-[Unreleased]: https://github.com/Chapin-Y/StarDebate/compare/v6.8.0...HEAD
+[Unreleased]: https://github.com/Chapin-Y/StarDebate/compare/v6.8.1...HEAD
+[6.8.1]: https://github.com/Chapin-Y/StarDebate/compare/v6.8.0...v6.8.1
 [6.8.0]: https://github.com/Chapin-Y/StarDebate/releases/tag/v6.8.0

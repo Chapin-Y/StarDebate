@@ -2,6 +2,32 @@
   "schema": 1,
   "versions": [
     {
+      "version": "v6.8.1",
+      "prerelease": false,
+      "items": [
+        {
+          "type": "new",
+          "text": "个人配置改为保存在用户目录的 `%APPDATA%\\StarDebate\\config`，覆盖安装或更新程序不再覆盖你的个人设置与 API 密钥"
+        },
+        {
+          "type": "new",
+          "text": "首次启动新版会自动迁移旧版安装目录中的个人配置与 API 密钥，原有设置无需重新填写"
+        },
+        {
+          "type": "opt",
+          "text": "随包默认配置独立存放，应用升级后新增或调整的默认选项会自动生效，同时保留你的个人修改"
+        },
+        {
+          "type": "fix",
+          "text": "修复覆盖安装或更新程序后，个人设置与 API 密钥可能被安装目录中的默认配置覆盖或重置的问题"
+        },
+        {
+          "type": "refactor",
+          "text": "安装包与更新包不再包含个人配置文件与 API 密钥，分享或上传更新包时不会带上你的私人配置"
+        }
+      ]
+    },
+    {
       "version": "v6.8.0",
       "prerelease": false,
       "items": [
