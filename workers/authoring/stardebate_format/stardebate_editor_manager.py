@@ -460,12 +460,14 @@ class StardebateEditorManager:
             meta = data.get("meta", {})
             app_version = meta.get("app_version", "2.3.0")
 
-            # 使用 StardebateCompiler 打包加密
-            file_bytes = self._compiler.pack(modules, password=password, app_version=app_version)
+            from components.widgets.loading_banner import loading_block
+            with loading_block("正在保存文档…", sub=os.path.basename(file_path), timeout=20):
+                # 使用 StardebateCompiler 打包加密
+                file_bytes = self._compiler.pack(modules, password=password, app_version=app_version)
 
-            # 写入磁盘
-            with open(file_path, "wb") as f:
-                f.write(file_bytes)
+                # 写入磁盘
+                with open(file_path, "wb") as f:
+                    f.write(file_bytes)
 
             # 更新内存状态
             data["password"] = password

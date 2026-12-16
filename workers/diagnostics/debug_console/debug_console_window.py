@@ -1037,7 +1037,7 @@ class DebugConsoleWindow(QDialog):
     def _on_theme_selected(self, name: str):
         try:
             if self._main_window and hasattr(self._main_window, "_app_cfg"):
-                self._main_window._app_cfg.switch_theme(name)
+                self._main_window._app_cfg.switch_theme(name, host=self)
             self._load_style()
             if "theme" in self._panels:
                 self._panels["theme"].set_current(name)

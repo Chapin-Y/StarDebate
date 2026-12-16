@@ -635,14 +635,63 @@ class AppConfigManager:
             )
         return content
 
-    def switch_theme(self, theme_name: str):
-        """切换主题：保存到 config.json 并立即应用样式"""
+    def _theme_display_name(self, theme_name: str) -> str:
+        """读取主题显示名（theme.json 的 name 字段），失败返回空串。"""
+        path = os.path.join(self.get_themes_dir(), theme_name, "theme.json")
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return str(json.load(f).get("name") or "")
+        except Exception:
+            return ""
+
+    def switch_theme(self, theme_name: str, host=None):
+        """切换主题：保存到 config.json 并立即应用样式。
+
+        切换期间显示 LoadingBanner 快进遮罩（同步阻塞主线程，切换前先刷出首帧）：
+        主文案「正在切换主题…」，副文案=主题显示名，超时 20s；切换抛异常时
+        转失败终态（解除模态、停留后淡出）后继续抛出。
+
+        Args:
+            theme_name: 目标主题目录名
+            host: 遮罩居中宿主窗口（设置页传主窗、调试台传调试台窗口）；
+                  缺省由 LoadingBanner 取 activeWindow 回退主窗
+        """
         if not theme_name:
             return
         theme_dir = os.path.join(self.get_themes_dir(), theme_name)
         if not os.path.isdir(theme_dir):
             self._mw._update_status(f"主题 '{theme_name}' 不存在")
             return
+        banner_tid = None
+        close_loading = None
+        try:
+            from components.widgets.loading_banner import show_loading, close_loading
+            banner_tid = show_loading(
+                "正在切换主题…", sub=self._theme_display_name(theme_name),
+                timeout=20, host=host, fast=True,
+            )
+        except Exception:
+            banner_tid = None
+            close_loading = None
+        try:
+            self._apply_theme_switch(theme_name)
+        except BaseException as e:
+            if banner_tid is not None and close_loading is not None:
+                try:
+                    close_loading(banner_tid, failed=True,
+                                  message=str(e) or "主题切换失败")
+                except Exception:
+                    pass
+            raise
+        else:
+            if banner_tid is not None and close_loading is not None:
+                try:
+                    close_loading(banner_tid)
+                except Exception:
+                    pass
+
+    def _apply_theme_switch(self, theme_name: str):
+        """主题切换本体（由 switch_theme 包浮窗后调用）。"""
         # 保存到配置
         self.save_config(theme=theme_name)
         # 刷新全局色板缓存（确保 tc() 返回新主题颜色）
@@ -695,6 +744,12 @@ class AppConfigManager:
                 self._mw._vcs_mgr.refresh_theme()
             except Exception:
                 pass
+        # 刷新通用加载浮窗配色（若当前正在显示）
+        try:
+            from components.widgets.loading_banner import refresh_loading_theme
+            refresh_loading_theme()
+        except Exception:
+            pass
         self._mw._update_status(f"主题已切换: {theme_name}")
 
     # ========== 版本显示 ==========

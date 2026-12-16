@@ -619,7 +619,7 @@ python tools/verify/qss_color_reference.py --json
 
 **加载顺序：**
 1. 应用启动 → `StarDebate.py` 调用 `self._app_cfg.apply_style()`（从 `config.json` 读取 `theme`）
-2. 用户切换主题 → `switch_theme(name)` 写入 `config.json` + `theme_colors.refresh()` + `apply_style(name)`
+2. 用户切换主题 → `switch_theme(name, host)` 写入 `config.json` + `theme_colors.refresh()` + `apply_style(name)`；切换期间显示 LoadingBanner 快进入场遮罩（主文案「正在切换主题…」、副文案=主题显示名、20s 超时、`fast=True` 先刷首帧再同步切换；抛异常转失败终态后继续抛出）。`host` 为遮罩居中宿主：设置页回调传主窗，调试台命令/主题面板传调试台窗口；不传时取 `activeWindow()` 回退主窗
 3. 切换过程中同时刷新：SVG 渲染器颜色 / 导航栏图标 / 标题栏按钮 / 悬浮卡片
 
 **容错机制：**

@@ -1,0 +1,26 @@
+/* 通用加载浮窗 LoadingBanner —— 独立顶层窗口样式
+   由 components/widgets/loading_banner.py 自行加载（参考 debug_console.qss 用法）
+   调色走模板占位符机制，深/浅主题自动适配 */
+
+#loadingBannerCard {
+    background-color: @surface@;
+    border: 1px solid @border@;
+    border-radius: 16px;
+}
+
+#loadingBannerTitle {
+    color: @text@;
+    background-color: transparent;
+    border: none;
+    font-family: "HarmonyOS Sans SC";
+    font-size: 13pt;
+    font-weight: 600;
+}
+
+#loadingBannerSub {
+    color: @subtext@;
+    background-color: transparent;
+    border: none;
+    font-family: "HarmonyOS Sans SC";
+    font-size: 11pt;
+}

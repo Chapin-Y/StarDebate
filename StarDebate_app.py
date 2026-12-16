@@ -1034,7 +1034,10 @@ class StarDebateApp(
         try:
             from workers.shell.settings import SettingsDialog
             ver = self._app_cfg.get_app_version()
-            dlg = SettingsDialog(self, app_version=ver, theme_change_callback=self._app_cfg.switch_theme)
+            dlg = SettingsDialog(
+                self, app_version=ver,
+                theme_change_callback=lambda t, h=self: self._app_cfg.switch_theme(t, host=h),
+            )
             # 保存后同步标题栏「登录网页 DeepSeek」按钮（其显隐读磁盘 provider_type）
             if hasattr(self, "_refresh_web_login_btn"):
                 dlg.saved.connect(self._refresh_web_login_btn)
@@ -1519,6 +1522,13 @@ class StarDebateApp(
         5. 关闭日志客户端
         → super() → QtEventsMixin 保存 .stardebate / 关闭插件管理器 / 恢复 stderr / 停止崩溃监控
         """
+        # ── 0. 强制关闭置顶模态加载浮窗（ApplicationModal 会挂住退出链路）──
+        try:
+            from components.widgets.loading_banner import shutdown_loading
+            shutdown_loading()
+        except Exception:
+            pass
+
         # ── 1. 停止定时器 + 断开信号 ──────────────────────────
         try:
             if hasattr(self, '_visibility_timer') and self._visibility_timer:

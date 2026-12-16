@@ -59,7 +59,7 @@ class ProjectMenuMixin:
             from workers.shell.settings import SettingsDialog
             dialog = SettingsDialog(
                 self, current_version,
-                theme_change_callback=self._app_cfg.switch_theme,
+                theme_change_callback=lambda t, h=self: self._app_cfg.switch_theme(t, host=h),
                 initial_page_id=page_id or "",
             )
             dialog.saved.connect(self._app_cfg.refresh_version_display)

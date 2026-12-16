@@ -986,7 +986,7 @@ class CommandHandler:
             return
         if mw and hasattr(mw, "_app_cfg"):
             try:
-                mw._app_cfg.switch_theme(args)
+                mw._app_cfg.switch_theme(args, host=getattr(mw, "_debug_console_win", None))
                 log_fn("INFO", f"主题已切换为: {args}")
             except Exception as e:
                 log_fn("ERROR", f"切换主题失败: {e}")
